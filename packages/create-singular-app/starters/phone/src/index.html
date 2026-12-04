@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>{{title}}</title>
+    <style>
+      :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+      body { margin: 0; padding: max(24px, env(safe-area-inset-top)) 20px 24px; }
+      h1 { font-size: 22px; margin: 0 0 4px; }
+      .sub { opacity: .7; margin: 0 0 20px; }
+      button, input { font: inherit; padding: 12px 14px; border-radius: 10px; border: 1px solid #8884; }
+      button { background: #171717; color: #fafafa; width: 100%; }
+      form { display: flex; flex-direction: column; gap: 8px; margin: 16px 0; }
+      li { padding: 6px 0; }
+      .live { color: #16a34a; }
+      .error { color: #dc2626; }
+      .offline { background: #fef3c7; color: #92400e; padding: 8px 12px; border-radius: 8px; }
+    </style>
+  </head>
+  <body>
+    <h1>{{title}}</h1>
+    <p class="sub" id="who">Not signed in.</p>
+    <p class="offline" id="offline" hidden>No connection. What you add is kept and sent when it is back.</p>
+    <button id="sign-in" hidden>Sign in</button>
+    <div id="app" hidden>
+      <form id="add"><input id="text" placeholder="A note" required /><button>Add</button></form>
+      <ul id="notes"></ul>
+      <p class="live" id="heard"></p>
+    </div>
+    <p class="error" id="error"></p>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

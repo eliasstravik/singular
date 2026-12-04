@@ -1,0 +1,39 @@
+{
+  "name": "@eliasstravik/singular-client",
+  "version": "0.1.14",
+  "description": "Call a Singular from an app, a station or a script: sign in (browser, code or key), typed tools, Live, a queue for no signal, and device orders.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eliasstravik/singular.git"
+  },
+  "bugs": {
+    "url": "https://github.com/eliasstravik/singular/issues"
+  },
+  "homepage": "https://github.com/eliasstravik/singular#readme",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "oauth4webapi": "3.8.9"
+  },
+  "files": [
+    "src",
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "esbuild src/index.ts --format=esm --target=es2022 --outfile=dist/index.js",
+    "prepublishOnly": "node -e \"if (process.env.SINGULAR_RELEASE !== 'yes') { console.error('Not published: a release is a tag on main; the publish workflow sets SINGULAR_RELEASE=yes (AGENTS.md, Versions).'); process.exit(1) }\""
+  }
+}

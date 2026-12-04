@@ -1,0 +1,6 @@
+{
+  "name": "hosting",
+  "title": "Hosting",
+  "about": "Where the real one runs: the container, deploy, backup, restore, update and the safe start. The real one follows the repo's main branch: a plugin change loads by itself once its checks pass; a new base line in the lock file is built and switched to only when it starts.",
+  "main": "index.ts"
+}

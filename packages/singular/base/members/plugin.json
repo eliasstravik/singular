@@ -1,0 +1,6 @@
+{
+  "name": "members",
+  "title": "Members",
+  "about": "The people of this business and who may use what: email and password, a second step for owners and admins, sessions, the one-time owner link, invitation and reset links, four roles, and Share on every plugin.",
+  "main": "index.ts"
+}

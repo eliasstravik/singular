@@ -1,0 +1,172 @@
+# Singular's own checks, on every pull request and every push to main. Main stays green: a red check blocks the merge
+# once main is protected (Settings, Branches: require the "checks" check).
+#
+# The tests run in four parallel shares (scripts/test-shard.ts spreads the files by how long each took), each test with
+# a time limit, so a hung test fails in minutes instead of holding the job. The job named "checks" is the one to
+# require: it passes only when every other job passed.
+name: checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "31 3 * * *"
+  workflow_dispatch:
+    inputs:
+      heavy:
+        description: Run the large backup, restore and update drills
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+concurrency:
+  # A newer push to the same pull request replaces the run before; on main every push runs to the end.
+  group: checks-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  NODE_OPTIONS: --max-old-space-size=4096
+jobs:
+  static:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    name: types, lint, audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Types
+        run: npm run typecheck && npm run typecheck:ui -w packages/singular
+      - name: Lint
+        run: npm run lint
+      - name: Known holes in what ships
+        run: npm audit --omit=dev --audit-level=high
+
+  tests:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    name: tests ${{ matrix.share }}/4
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      # bubblewrap: the system's own sandbox the real mode walls plugin processes in.
+      - run: sudo apt-get install -y --no-install-recommends bubblewrap
+      - run: npm ci
+      - name: Tests (they check the web app's build and the agent plugin match their source too)
+        run: node scripts/test-shard.ts ${{ matrix.share }}/4
+
+  postgres:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    # The real mode on a real Postgres server (the tests above use the embedded one).
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: singular
+          POSTGRES_PASSWORD: singular
+          POSTGRES_DB: singular
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U singular" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      SINGULAR_TEST_DATABASE_URL: postgres://singular:singular@127.0.0.1:5432/singular
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: sudo apt-get install -y --no-install-recommends bubblewrap
+      # pg_dump and pg_restore of the server's version, for the restore test (the box has the same).
+      - name: Postgres 17's client tools
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client-17
+          echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
+      - run: npm ci
+      - run: node --no-wasm-code-gc --import ./packages/singular/src/register.js --test --test-concurrency=1 --test-timeout=240000 packages/singular/test/postgres.test.ts
+
+  packed:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    name: packed install
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node --no-wasm-code-gc --import ./packages/singular/src/register.js --test packages/singular/test/packed.smoke.ts
+
+  gate:
+    name: ready gate
+    runs-on: ubuntu-latest
+    # The large drills (two 1.5 GB backups and restores) take about half an hour more.
+    timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.heavy) && 75 || 30 }}
+    env:
+      SINGULAR_GATE_HEAVY: ${{ (github.event_name == 'schedule' || inputs.heavy) && '1' || '0' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: sudo apt-get install -y --no-install-recommends bubblewrap
+      # The large drills hold a 1.5 GB file, a 3 GB backup and a scratch restore at once: more than a runner has free.
+      - name: Make disk room for the large drills
+        if: env.SINGULAR_GATE_HEAVY == '1'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+      - run: npm ci
+      - name: Start throwaway Postgres on loopback
+        run: |
+          db=$(docker run --rm -d -p 127.0.0.1::5432 -e POSTGRES_USER=singular -e POSTGRES_PASSWORD=singular -e POSTGRES_DB=singular postgres:17)
+          echo "GATE_POSTGRES=$db" >> "$GITHUB_ENV"
+          port=$(docker port "$db" 5432/tcp | cut -d: -f2)
+          for attempt in {1..60}; do
+            if docker exec "$db" pg_isready -h 127.0.0.1 -U singular -d singular; then
+              echo "SINGULAR_TEST_DATABASE_URL=postgres://singular:singular@127.0.0.1:$port/singular" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
+      - run: npm run gate
+      - name: Remove throwaway Postgres
+        if: always() && env.GATE_POSTGRES != ''
+        run: docker stop "$GATE_POSTGRES"
+
+  checks:
+    # The one check to require on main: green only when every job above is.
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'push')
+    needs: [static, tests, postgres, packed, gate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Every job passed
+        run: |
+          echo '${{ toJSON(needs) }}'
+          test "${{ needs.static.result }}" = success
+          test "${{ needs.tests.result }}" = success
+          test "${{ needs.postgres.result }}" = success
+          test "${{ needs.packed.result }}" = success
+          test "${{ needs.gate.result }}" = success

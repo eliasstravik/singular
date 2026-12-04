@@ -1,0 +1,119 @@
+{
+  "name": "@eliasstravik/singular",
+  "version": "0.1.14",
+  "description": "Singular: the framework for a business's own app. The loader, the base pack and the singular command, in one package.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eliasstravik/singular.git"
+  },
+  "bugs": {
+    "url": "https://github.com/eliasstravik/singular/issues"
+  },
+  "homepage": "https://github.com/eliasstravik/singular#readme",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "singular": "./bin/singular.js"
+  },
+  "exports": {
+    ".": {
+      "singular-source": "./src/index.ts",
+      "types": "./runtime/src/index.d.ts",
+      "default": "./runtime/src/index.js"
+    },
+    "./check": {
+      "singular-source": "./src/check.ts",
+      "types": "./runtime/src/check.d.ts",
+      "default": "./runtime/src/check.js"
+    },
+    "./package.json": "./package.json",
+    "./plugin.schema.json": "./plugin.schema.json"
+  },
+  "dependencies": {
+    "@better-auth/api-key": "1.7.29",
+    "@better-auth/cimd": "1.7.29",
+    "@better-auth/oauth-provider": "1.7.29",
+    "@better-auth/passkey": "1.7.29",
+    "@electric-sql/pglite": "0.6.1",
+    "@hono/node-server": "2.1.11",
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@oslojs/encoding": "1.0.0",
+    "@oslojs/otp": "1.1.0",
+    "@simplewebauthn/browser": "13.3.0",
+    "age-encryption": "0.3.1",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "aws4fetch": "1.0.20",
+    "better-auth": "1.7.29",
+    "croner": "10.0.1",
+    "esbuild": "0.28.2",
+    "hono": "4.13.23",
+    "intl-messageformat": "12.2.1",
+    "jose": "6.2.19",
+    "kysely": "0.29.9",
+    "libpg-query": "17.7.3",
+    "libsodium-wrappers": "0.7.15",
+    "node-pg-migrate": "9.0.0",
+    "oauth4webapi": "3.8.9",
+    "openid-client": "6.9.1",
+    "pg": "8.16.3",
+    "pg-boss": "12.40.1",
+    "pino": "9.14.0",
+    "qrcode-generator": "2.0.4",
+    "quickjs-emscripten-core": "0.32.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "standardwebhooks": "1.3.0",
+    "tailwindcss": "4.3.5",
+    "tar": "8.0.5",
+    "ws": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "files": [
+    "bin",
+    "runtime",
+    "client.schema.json",
+    "plugin.schema.json",
+    "messages",
+    "docs",
+    "skill",
+    "CHANGELOG.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "devDependencies": {
+    "@fontsource-variable/geist": "5.3.0",
+    "@fontsource-variable/geist-mono": "5.2.7",
+    "@readme/openapi-parser": "10.0.0",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/libsodium-wrappers": "^0.7.14",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@types/ws": "8.18.2",
+    "@ui-sdk/core": "0.1.0-beta.23",
+    "@ui-sdk/react": "0.1.0-beta.23",
+    "@vitejs/plugin-react": "5.2.0",
+    "axe-core": "4.11.0",
+    "cn": "0.5.2",
+    "lucide-react": "1.84.0",
+    "playwright-core": "1.64.1",
+    "react-day-picker": "10.0.2",
+    "recharts": "3.11.3",
+    "vite": "7.3.8"
+  },
+  "scripts": {
+    "build:ui": "vite build --config ui/vite.config.ts && node ui/server-kit.mjs && node ui/hash.mjs write",
+    "typecheck:ui": "tsc -p ui/tsconfig.json",
+    "prepublishOnly": "node -e \"if (process.env.SINGULAR_RELEASE !== 'yes') { console.error('Not published: a release is a tag on main; the publish workflow sets SINGULAR_RELEASE=yes (AGENTS.md, Versions).'); process.exit(1) }\"",
+    "prepack": "node build-package.mjs"
+  }
+}

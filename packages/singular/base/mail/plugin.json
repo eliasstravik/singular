@@ -1,0 +1,9 @@
+{
+  "name": "mail",
+  "title": "Mail",
+  "about": "Email the business sends: codes, receipts and news, through a queue with steady retries, a do-not-send list fed by bounces, and an unsubscribe on every news mail. In dev, mails are caught in a mailbox instead of sent.",
+  "main": "index.ts",
+  "accounts": ["mail"],
+  "category": "Business",
+  "icon": "Mail"
+}

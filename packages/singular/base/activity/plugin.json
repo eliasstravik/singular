@@ -1,0 +1,6 @@
+{
+  "name": "activity",
+  "title": "Activity",
+  "about": "One line for every change, send, spend and delete: who did it, or whose agent, or which trigger; the plugin; how it went. Kept until the owner deletes them; owners and admins read it in Settings.",
+  "main": "index.ts"
+}

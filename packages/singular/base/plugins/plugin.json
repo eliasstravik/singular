@@ -1,0 +1,6 @@
+{
+  "name": "plugins",
+  "title": "Plugins",
+  "about": "What this Singular has and where each plugin came from: add one from a repo (pinned in the lock file), Browse the public ones by their topic tag, switch one off or remove it, and build one through the agent connection.",
+  "main": "index.ts"
+}

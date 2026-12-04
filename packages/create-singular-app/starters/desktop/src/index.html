@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>{{title}}</title>
+    <style>
+      :root { color-scheme: light dark; font: 15px/1.5 system-ui, sans-serif; }
+      body { margin: 0; padding: 24px; max-width: 640px; }
+      h1 { font-size: 20px; margin: 0 0 4px; }
+      .sub { opacity: .7; margin: 0 0 20px; }
+      button, input { font: inherit; padding: 8px 12px; border-radius: 8px; border: 1px solid #8884; }
+      button { background: #171717; color: #fafafa; cursor: pointer; }
+      form { display: flex; gap: 8px; margin: 16px 0; }
+      input { flex: 1; }
+      li { padding: 4px 0; }
+      .live { color: #16a34a; }
+      .error { color: #dc2626; }
+    </style>
+  </head>
+  <body>
+    <h1>{{title}}</h1>
+    <p class="sub" id="who">Not signed in.</p>
+    <button id="sign-in" hidden>Sign in</button>
+    <div id="app" hidden>
+      <form id="add"><input id="text" placeholder="A note" required /><button>Add</button></form>
+      <ul id="notes"></ul>
+      <p class="live" id="heard"></p>
+    </div>
+    <p class="error" id="error"></p>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

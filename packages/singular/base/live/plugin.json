@@ -1,0 +1,8 @@
+{
+  "name": "live",
+  "title": "Live",
+  "about": "The live line to open pages: channels a plugin names, who may join them, who is there, and events the moment a tool sends them.",
+  "main": "index.ts",
+  "category": "Business",
+  "icon": "Radio"
+}

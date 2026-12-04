@@ -1,0 +1,6 @@
+{
+  "name": "agent",
+  "title": "Agent connection",
+  "about": "One address for every agent: each signs in once as its person with the standard sign-in for agents, then uses three tools, search, execute and show, as that person. Serves the installed version's skill and docs through search.",
+  "main": "index.ts"
+}

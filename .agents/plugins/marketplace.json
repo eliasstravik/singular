@@ -1,0 +1,12 @@
+{
+  "name": "singular",
+  "interface": { "displayName": "Singular" },
+  "plugins": [
+    {
+      "name": "singular",
+      "source": { "source": "local", "path": "./" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    }
+  ]
+}

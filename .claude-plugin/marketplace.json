@@ -1,0 +1,8 @@
+{
+  "name": "singular",
+  "description": "Singular: a business's own app, in a repo it owns, built by the agents its people already use.",
+  "owner": { "name": "Singular" },
+  "plugins": [
+    { "name": "singular", "source": "./", "description": "Start a Singular repo for a business, run it on this computer and build its plugins: the skill and the setup command." }
+  ]
+}

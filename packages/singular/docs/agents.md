@@ -1,0 +1,188 @@
+# Agents
+
+Singular has no agent inside. People use the agent they already have, through one plugin and the `singular` command.
+
+## The agent plugin
+
+Written once in the shared agent-plugin format (Agent Plugins 1.0) at the source repo's root, and repacked for the
+agent apps that use their own:
+
+| File | For |
+| --- | --- |
+| `plugin.json`, `mcp.json`, `skills/singular/` | the shared format |
+| `.claude-plugin/plugin.json`, `.mcp.json`, `commands/setup.md` | Claude and Claude Code |
+| `.codex-plugin/plugin.json` | ChatGPT and Codex |
+
+It holds one skill (set up, build, use, look after; the same skill each Singular serves from its own version) and one
+connection. As shipped, the connection starts `npx --no-install singular mcp` in the folder the agent works in: a
+business's repo. `npm run agent-plugin` repacks the files after `plugin.json` changes; a test checks they match.
+
+**For a whole team**, make a copy pointed at the business's own Singular and set it as installed for everyone in the
+agent app's organization settings; each person signs in as themselves:
+
+```
+npm run agent-plugin -- --address https://acme.example --out ../acme-agent-plugin
+```
+
+Three ways to get Singular, same result: the plugin; the skill alone (any agent with a shell); or only the address,
+added to the agent app as a remote tool server (the connection then serves the skill through `search`, as resources
+at `skill://<name>`, and through the protocol's skills extension, `io.modelcontextprotocol/skills`: `skills/list` gives
+each skill's `skill://<name>/SKILL.md` with its header and every file with its digest, `skills/get` one of them).
+Tool servers an account wraps (`wraps/`) are reached with the same SDK's client, at the newest version it speaks.
+
+## The connection
+
+`<address>/agent`, the standard MCP connection (Streamable HTTP; `singular mcp` on standard input and output), built on
+the official MCP SDK. The agent app registers itself, or names itself by its client ID document (an https address
+whose small JSON page gives its name and return addresses; the sign-in page shows that host beside the name), and its
+person says yes once in the browser (OAuth 2.1 with PKCE);
+the sign-in engine (Better Auth's OAuth provider, the same one Members and Users sign in with) is the authorization
+server at `<address>/sign-in/api` (its metadata also at `<address>/.well-known/oauth-authorization-server`), and
+`/agent` is the protected resource. Tokens are opaque and kept only as hashes; each sign-in's consent names its agent
+link, so every token carries what it may reach. A script's key (`tools.agent.make_key`) is the engine's API key, tied
+to one link. The older addresses `/agent/register`, `/agent/authorize` and `/agent/token` still answer, from the engine;
+from then on the agent is that person: same role, shares and approvals. An agent sees three tools, the Code Mode
+way: `search`, `execute` and `show`. Every other tool is a plugin's, found with `search` (as a typed function:
+`tools.notes.add(input: { text: string })`) and called from a program in `execute`. A send, spend or delete waits for the person's
+yes, every time; no tool answers an approval.
+
+## Agent links
+
+The person signs in to the running app and allows the connection to use it as them. Their current role,
+shared plugins and record permissions apply to searches, calls and screens. Human approvals remain part of the action.
+Old grants keep their existing limits. Code changes go through the team’s GitHub repository.
+
+A named link for a machine can be made with `tools.agent.make_link({ name, days })`. Its address is
+`<address>/agent/l/<id>`. The person using it signs in with their own account.
+
+`tools.agent.connections()` lists each agent app signed in (its link, what it reaches, its last use) and the links
+made ahead; `tools.agent.revoke({ connection })` ends one app's sign-in at once, `tools.agent.revoke({ link })` a link
+and every agent through it. Settings, You shows the same, with Revoke.
+
+## Keys for scripts and devices
+
+A script, a CI job, a phone app or a headset that cannot sign in in a browser uses a key. A key is always tied to one
+link made ahead and acts as its person through that link only: `tools.agent.make_key({ link, name, days })` (it asks
+first when an agent does it), or on the machine `singular key new <link id> --name CI [--days 30]`. On a real server
+the machine command uses the server's signed-up owner. It is shown once,
+kept only as a hash, and ends (90 days unless set, at most a year). Send it as `Authorization: Bearer <key>` to the
+link's address. Keys show among the agents signed in (`singular key list`, Settings, You); `singular key revoke <id>`
+or `tools.agent.revoke({ connection: <id> })` ends one at once. A key without a link is refused.
+
+## execute: the sandbox
+
+`execute({ code })` takes a JavaScript async function, like `async () => tools.notes.add({ text: "Hi" })` (a bare
+expression or a body with `return` works too), and runs it in QuickJS, a JavaScript engine compiled to WebAssembly:
+its own engine and memory, a fresh one for every run, with nothing of Singular's process inside it. The program
+sees only `tools.<plugin>.<tool>(input)` (and `call("plugin.tool", input)`), `approval(id)` and `console.log`: no
+network, no files, no modules, no timers, no `process`. Each tool call leaves the sandbox and runs on Singular's side
+as the person, through every guard (Share, role, the input's schema), and a send, spend or delete answers
+`{ waitingForApproval, id }` instead of running, as anywhere else. Limits per run: 5 minutes, 64 MB of memory, 1,000
+tool calls, a program of 50,000 characters, and an answer of 24,000 characters (past it, the answer is cut and says
+so). A refusal is an error the program can catch (`e.code`, `e.detail`); uncaught, it is `execute`'s answer.
+
+A tool can ask the person something small mid-call (`ctx.ask`): the agent hears `{ waitingForAnswer, id, question,
+fields }`, the person answers on the card in the chat or on Approvals (a skip answers no), and Singular runs the call
+again with the answer. A send asks for its yes first, then its question; the answer runs it with that yes. An agent
+app that can ask in the chat itself (MCP elicitation) gets the question there instead, and the call goes on with the
+answer in the same `execute`; declined there, the card waits as before.
+
+Feedback on Singular itself: the person writes it in Settings, You, and presses Hand to my agent; or an agent calls
+`tools.agent.feedback({ text, kind })` itself. It answers a prompt for the agent, which files an issue in the repo
+`singular.json` names as `"feedback": "owner/repo"` (by default, Singular's maker's), with the code host's own tool
+as the person. Nothing is sent from Singular; the issue holds only the words, the version and the person's role.
+
+Pictures and files come back too: when a program returns a file a tool saved (what `ctx.files.save` gives), a picture
+or a sound up to 1 MB comes to the agent as itself, beside the text, and any other file as a link that works for 15
+minutes.
+
+An agent can hear what happens instead of asking again and again (the protocol's draft events extension, in
+`capabilities.experimental.events`): `events/list` names what it may hear (`approval.answered`, `job.done`, and each
+plugin's own events as `<plugin>.*`, within its link), `events/subscribe` with `{ address, secret, events?, ttlSeconds? }`
+starts a subscription that ends by itself (a day by default, a week at most), and `events/unsubscribe` ends one.
+Each notice is a POST of `{ id, subscription, event, at, data }` signed the standard webhook way with the agent's
+secret (`webhook-id`, `webhook-timestamp`, `webhook-signature`). Notices go only to an https address on a host the owner
+or an admin allowed in the browser (`agent.event_hosts`, never through an agent).
+
+Longer work runs in the background: `execute({ code, background: true })` answers `{ job }` at once, and `job(id)` in
+a later program reads its state, answer, logs and how many tools it called. A background run goes on for up to an
+hour. When Singular restarts mid-run, it picks the run up from its start, answering each tool call it made before from
+its record, so no tool runs twice.
+
+`npx singular mcp` is the same connection on standard input and output, as the person on the computer. It goes
+through the dev running for the repo, or starts dev itself when none runs (and stops it when the agent app ends the
+connection): one copy, so every connection sees the same data and drafts, and a file changed in the repo reloads as it
+does in dev. Its links are whole addresses; `npx singular dev --address https://…` makes them the one other devices use.
+
+## Screens in the chat
+
+Where the chat app shows screens (an MCP App), `show` and `execute` name one page, `ui://singular/app`
+(`text/html;profile=mcp-app`). `show` puts a screen there: `"approvals"`, `"plugins"`, a Settings section (`"members"`,
+`"accounts"`, `"system"`, `"activity"`, `"settings"`), or a plugin's (`"notes"`, `"notes.list"`, opening on the same
+first screen as its page in the web app). The page's own tools, `call` (the person's clicks), `screen`, `answer`,
+`opened`, `next` and `embed`, are marked for the page only (`visibility: ["app"]`) and listed only to an agent app that
+says it shows MCP Apps when it connects (the `io.modelcontextprotocol/ui` extension), so an agent never sees them. The
+person's clicks in it run as them through the connection; an approval there (the card, or the Approvals page shown in
+the chat) answers only with a key that page alone gets, never the agent. Where it cannot show screens, the answer is a
+short text with the whole address to open.
+
+### A screen's own tools (app tools)
+
+An open screen offers tools for what is on it, the MCP Apps way (the page answers the chat app's `tools/list` and
+`tools/call`, and says when the list changes, as the screen does):
+
+- **Its plugin's tools, scoped to it**, with no work from the plugin's maker: `suggestions.done`, `notes.add` and so
+  on. Opened on one record (`show({ view: "deals.card", input: { id: 7 } })`), a tool that takes that field gets it
+  from the screen: "edit this row" needs no id.
+- **The screen's own**, added with the kit's `useAppTool` for what only the screen knows (filter the list, pick a row,
+  go to a tab). The Example plugin's list offers `filter`.
+
+Each runs in the screen, as the person, through `call`: every guard, and a send, spend or delete still waits for the
+person's yes (the approval card shows under the screen). The screen reads again after it.
+
+The same tools reach an agent that sees only `search`, `execute` and `show`, in every chat app: the page tells Singular
+what it shows and its own tools (`opened`), `search` lists them as `tools.screen.<name>(input)` (with the screen's
+title), and a program calls them like any tool; the page picks the call up (`next`, a short wait it repeats while it is
+in sight), runs it, and the program gets its answer (at most 20 seconds). An open screen also hears through `next` when
+an agent changed something with any tool, and reads again: the person sees the agent's work as it happens. A screen's
+plugin tools need no `tools.screen` name: the agent calls `tools.suggestions.done(…)` and the screen shows it.
+
+### Bigger: full screen or a side panel
+
+Each screen has Expand, shown only where the chat app lists `fullscreen` among its display modes. Expand asks for
+`fullscreen` straight from the click (a chat app may refuse a request that follows no click of the person's) and the
+whole Singular opens with its own navigation. Claude shows it as a side panel beside the chat (about half the chat,
+never under 320 pixels) or full screen; both report `fullscreen`, and the page follows the size the chat app gives
+(`containerDimensions`) and its safe edges: below 640 pixels the frame takes its phone layout, and below 400 its top
+bar keeps to what fits. The page declares `inline` and `fullscreen` (`availableDisplayModes`). It sets no
+`preferredDisplayMode` (a Claude-only setting on the page as a whole): screens open in the conversation, and the
+person expands one when they want room.
+
+### The whole site inside the chat (a deployed Singular)
+
+A Singular deployed with a real https address (not an IP or a private name) can open its own site inside the
+expanded page instead of drawing the screens itself: the page's resource names the site as the one frame it may hold
+(`_meta.ui.csp.frameDomains`) and asks for Claude's sandbox host for this connection (`_meta.ui.domain`: the first 32
+hex characters of the SHA-256 of `<address>/agent`, then `.claudemcpcontent.com`). The site's pages then let that host
+and `https://claude.ai`, and only them, frame them (`Content-Security-Policy: frame-ancestors`). On Expand the page asks
+for a one-time sign-in (`embed`, given to the page in `_meta`, never in the agent's text; a minute, used once), frames
+`<address>/_ui/embed` and hands it the sign-in by message to that origin alone; the site trades it for a session of
+that chat only (a `Partitioned`, `SameSite=None`, `Secure` cookie, a day) and opens the page that was on show. While it
+is open, the screen it shows still offers its tools to the chat's agent, and it hears of every change.
+
+Claude loads such a site only where it allows the connection's origin: a verified directory listing that names it, or
+a custom connector in an organization where Claude offers sites in views, after the person allows the origin in the
+conversation. Everywhere else (a computer's dev, other chat apps, a chat app that does not allow it) the frame never
+answers and the page draws the screens itself, as before.
+
+To try it in Claude: on a deployed Singular with a real https address, add `<address>/agent` (exactly so: the sandbox
+host is worked out from it) as a custom connector (claude.ai, Customize, Connectors, Add custom connector; a Team or
+Enterprise owner adds it under Organization settings), sign in once, and ask "show me my approvals". A screen's tools
+need Claude on the web with chat and Cowork in one, and a remote connector. On a computer where a business's repo is,
+Claude's desktop app can start the connection itself: add `npx --no-install singular mcp`, run in the repo's folder, as
+a local tool server (screens show; app tools and the site do not, there).
+
+## Agent apps at launch
+
+Claude and ChatGPT for chat, Claude Code and Codex for coding. Any other agent app connects by the address. Settings,
+You picks the app the hand-over button opens.
