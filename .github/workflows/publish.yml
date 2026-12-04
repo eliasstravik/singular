@@ -1,6 +1,6 @@
 # Publishes a tagged Singular release to the public npm registry, with provenance. See AGENTS.md, Versions.
 # A tag v<version> on main publishes the four packages at that version. npm's trusted publishing gives this workflow
-# short-lived credentials; NPM_TOKEN (in the npm environment) is only for the very first release.
+# short-lived credentials: no token is stored anywhere.
 name: publish
 on:
   push:
@@ -35,7 +35,6 @@ jobs:
       - name: Publish the four packages
         env:
           SINGULAR_RELEASE: "yes"
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           for p in singular client create-singular-app create-singular; do
             name=$(node -p "require('./packages/$p/package.json').name")
