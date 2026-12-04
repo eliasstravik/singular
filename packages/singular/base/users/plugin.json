@@ -1,0 +1,9 @@
+{
+  "name": "users",
+  "title": "Users",
+  "about": "The people the business serves, with an account on its Site: sign up and in with an email code, then a passkey (passwords when switched on), their own data (a copy, erasing, consents), the groups they belong to and who they act for. Never members of the team: they reach only the tools a plugin opens to users, on their own rows.",
+  "main": "index.ts",
+  "category": "Business",
+  "icon": "Users",
+  "places": { "users": { "tools": ["me", "my_data", "rename"] } }
+}

@@ -1,0 +1,41 @@
+# Reference: what a tool and a trigger get
+
+The second argument of a tool's `run(input, ctx)`, and of a trigger's `run(job, ctx)`, is `ctx`. A trigger's first is
+`job`. Every field is here; `src/types.ts` (`ToolCtx`, `Job`) is the source, and a test keeps this page complete.
+
+## ctx
+
+| Field | What it is |
+| --- | --- |
+| `person` | Who is acting: `{ id, name, role, kind }`. `kind` is `"member"` (works at the business; the default), `"user"` (someone the business serves, signed in on its Site) or `"device"` (a station on site acting as itself, through a client: its name, the role Guest, and its place). Only a member's role (Owner, Admin, Member or Guest) means anything. A trigger acts as its maker. |
+| `plugin` | This plugin's name. |
+| `mode` | `"dev"` or `"real"`. |
+| `via` | How the call came in: `"person"`, `"agent"` (their agent app) or `"public"` (someone outside, from a public page). |
+| `approved` | Set when the call runs from an approval: `{ id, by }` (the approval and who said yes). It already has its yes. |
+| `trigger` | Set when a trigger's job made the call (`plugin.trigger`): it runs with its maker's rights. |
+| `link` | Set when someone outside called from a public page opened with a private link: what the plugin kept with it. |
+| `need` | `need(name)`: what another plugin offers by name (Members offers `"people"`), or undefined when it is not here. Only the base pack's plugins get anything: a repo's own plugin always gets undefined and reaches others through their tools. |
+| `db` | This plugin's own tables: `query(sql, params)` (rows), `one(sql, params)` (a row or undefined), `tx(fn)` (several statements, all or nothing). One statement at a time. In a user's call the row rules of `"tables"` hold (only their own rows); `asPlugin.query`/`asPlugin.one` (also on the `tx` handle) step outside them on purpose, and `singular check` lists each use. |
+| `user` | Set when a user (someone the business serves) makes the call: `{ id, name, email, language, ids, groups, consents }`. `ids`: the users they may act for (themselves first); `groups`: the groups they are in; `consents.has("news")`. Never take a user's id from a tool's input. From Users. |
+| `live` | `live.send(channel, event, data)`: tell every open page listening on this plugin's channel (`"table.7"`) that something happened. From Live. |
+| `mail` | `mail.send(to, { kind, subject, text, html })`: queue an email to a user (`{ user: id }`) or an address. `kind` is `"needed"` (a code, a receipt) or `"news"` (needs the user's consent and carries an unsubscribe). Only from a tool that says Send or a trigger its maker said yes to; at most 200 an hour per plugin (`SINGULAR_MAIL_HOURLY`). From Mail. |
+| `device` | When a station calls: `{ id, name, client, place }`. Undefined for a person. From Clients. |
+| `devices` | Orders to a device: `devices.send(device, power, input, { within: "10 seconds" })` sends one to the named station and answers its answer, or fails at its time (it never happens late). The plugin lists `"device:<power>"` in its `permissions`, the owner said yes, and the device's client offers the power. `devices.list()` the devices that offer powers, online or not. From Clients. |
+| `notify` | `notify(user, { title, body, link })`: tell a user something: a nudge on their installed app when they have one, else an email. From Users. |
+| `files` | This plugin's own files, on the disk or in object storage: `save(data, { name, type })` gives `{ handle, name, type, size, at }`; `read(handle)` (with `data`), `info`, `remove`, `list`; `link(handle, { seconds })` an address a browser fetches it from (signed, for minutes); `uploadLink({ name, type, maxBytes, seconds })` gives `{ handle, url, method: "PUT", headers }` for a browser to send a big file straight there, then `done(handle)` keeps it (its size checked). |
+| `ask` | `ask({ question, fields })`: ask the person something small and go on with the answer (`{ field: value }`). The call stops and runs again from the start with the answer, so do nothing that cannot run twice before asking. |
+| `emit` | `emit(event, data)`: tell this plugin's event triggers (and other plugins' that listen) that something happened. From Triggers. |
+| `accounts` | Requests with an account's key, sent by the vault: `fetch(account, url, init)` and `ready(account)`. Only accounts named in `plugin.json`. From Accounts. |
+
+Other plugins of the base pack may give more fields; each is said in its own docs.
+
+## job
+
+| Field | What it is |
+| --- | --- |
+| `id` | This run's id. |
+| `input` | What started it: the event's data, or a webhook's `{ body, headers }`; null for a schedule. |
+| `step` | `step(name, fn)`: a named step. Its answer is kept, so a finished step is not run again, also after a restart; a failed one is tried again with growing waits, five times. |
+| `wait` | `wait(name, howLong)`: wait for a time (`"10 minutes"`, `"2 hours"`, `"1 day"`, milliseconds, or a date). Nothing runs meanwhile. |
+| `waitForYes` | `waitForYes(name, { title, about, from })`: wait for a person's yes on their Approvals page (the maker, or with `from: "admins"` the owner and admins). True for yes. |
+| `call` | `call(tool, input)`: run a tool as the trigger's maker, with their rights. Put it in a step so it does not run twice. |

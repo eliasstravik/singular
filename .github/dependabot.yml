@@ -1,0 +1,21 @@
+# Dependency updates as pull requests, once a week, grouped so they come as one or two pull requests, never a flood.
+# Each runs the checks like any other pull request; nothing merges without a person's yes.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      dev:
+        dependency-type: development
+      ship:
+        dependency-type: production
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

@@ -1,0 +1,6 @@
+{
+  "name": "accounts",
+  "title": "Accounts",
+  "about": "Stored sign-ins to outside services, kept in the vault beside the app: a pasted key, a tool server's own sign-in, or the business's own app entry at a service. Each is for everyone or for one member, and may only be used toward its own addresses. Plugins and agents use them through a handle, never seeing a key. Any tool server or described API becomes tools through one small file in a plugin's wraps/ folder.",
+  "main": "index.ts"
+}

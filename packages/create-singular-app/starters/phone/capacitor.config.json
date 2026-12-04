@@ -1,0 +1,8 @@
+{
+  "appId": "{{appId}}",
+  "appName": "{{title}}",
+  "webDir": "dist",
+  "plugins": {
+    "CapacitorHttp": { "enabled": true }
+  }
+}

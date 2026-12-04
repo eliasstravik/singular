@@ -1,0 +1,16 @@
+{
+  "name": "{{name}}",
+  "private": true,
+  "type": "module",
+  "description": "{{title}}: a station for {{business}}, on site. It signs in once with a code, then acts as itself.",
+  "scripts": {
+    "start": "node main.ts",
+    "dev": "node --watch main.ts"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@eliasstravik/singular-client": "{{clientVersion}}"
+  }
+}

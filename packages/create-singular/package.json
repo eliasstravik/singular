@@ -1,0 +1,36 @@
+{
+  "name": "@eliasstravik/create-singular",
+  "version": "0.1.14",
+  "description": "Starts a business's repo: npm create @eliasstravik/singular acme. The same as singular new acme.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eliasstravik/singular.git"
+  },
+  "bugs": {
+    "url": "https://github.com/eliasstravik/singular/issues"
+  },
+  "homepage": "https://github.com/eliasstravik/singular#readme",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "create-singular": "./bin/create-singular.js"
+  },
+  "dependencies": {
+    "@eliasstravik/singular": "0.1.14"
+  },
+  "files": [
+    "bin",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "prepublishOnly": "node -e \"if (process.env.SINGULAR_RELEASE !== 'yes') { console.error('Not published: a release is a tag on main; the publish workflow sets SINGULAR_RELEASE=yes (AGENTS.md, Versions).'); process.exit(1) }\""
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "singular",
+  "version": "0.1.14",
+  "description": "Start a Singular repo for a business, run it on this computer, build its plugins, put it live and use it from the chat: the skill, the connection and the setup command.",
+  "author": {
+    "name": "Singular"
+  },
+  "license": "MIT",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Singular",
+    "shortDescription": "A business's own app, in a repo it owns",
+    "longDescription": "Start a Singular repo for a business, run it on this computer with test data, build what it needs as plugins, put it live, and use it from the chat.",
+    "developerName": "Singular",
+    "category": "Productivity",
+    "capabilities": [
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "Set up Singular for my company",
+      "Build a Singular plugin for planning social media posts"
+    ]
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "name": "{{name}}",
+  "private": true,
+  "type": "module",
+  "description": "{{title}}: a phone app for {{business}} (Capacitor). It signs in in the system's browser and calls the business's Singular.",
+  "scripts": {
+    "web": "esbuild src/main.ts --bundle --format=esm --target=es2022 --outfile=dist/main.js --define:SINGULAR_ADDRESS=\\\"${SINGULAR_ADDRESS:-http://127.0.0.1:4100}\\\" && cp src/index.html dist/index.html",
+    "android": "node scripts/android.mjs",
+    "build:android": "npm run web && npm run android && cd android && ./gradlew assembleDebug --no-daemon -q",
+    "dev": "npm run web && npx cap run android"
+  },
+  "dependencies": {
+    "@aparajita/capacitor-secure-storage": "8.0.1",
+    "@capacitor/android": "8.0.2",
+    "@capacitor/app": "8.0.0",
+    "@capacitor/browser": "8.0.0",
+    "@capacitor/core": "8.0.2",
+    "@capacitor/preferences": "8.0.0",
+    "@eliasstravik/singular-client": "{{clientVersion}}"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.0.2",
+    "esbuild": "0.28.2"
+  }
+}

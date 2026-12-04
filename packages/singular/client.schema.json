@@ -1,0 +1,37 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://singular.invalid/client.schema.json",
+  "title": "A Singular client's client.json",
+  "description": "One client: a desktop app, a phone app, a station, a connector or another system that uses this Singular from outside. Plain data, read without running anything. Point a client.json at this file with \"$schema\": \"../../node_modules/@eliasstravik/singular/client.schema.json\".",
+  "type": "object",
+  "required": ["name", "title", "kind", "for"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string", "description": "This schema's address, for editors." },
+    "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$", "description": "Its folder's name, and how it signs in (its client id).", "x-problem": "\"name\" is lower case letters, digits and dashes, starting with a letter, at most 40 long, the same as its folder: not \"{value}\"." },
+    "title": { "type": "string", "minLength": 1, "maxLength": 60, "pattern": "\\S", "description": "Its name as people see it: on the \"Let it in?\" page, on a device's list, as the app's name.", "x-problem": "\"title\" is its name as people see it, at most 60 long." },
+    "about": { "type": "string", "maxLength": 300, "description": "One plain line about what it is for." },
+    "kind": { "enum": ["desktop", "phone", "station", "connector", "system", "tv", "extension", "other"], "description": "What it is: desktop, phone, station, connector, system, tv, extension or other.", "x-problem": "\"kind\" is one of: desktop, phone, station, connector, system, tv, extension, other." },
+    "for": { "enum": ["members", "device"], "description": "Who signs in through it: members (the team) or device (a station acting as itself).", "x-problem": "\"for\" is members or device." },
+    "reach": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The most it reaches: a ceiling over the rights of whoever signs in through it. Left out: every plugin they use.",
+      "x-problem": "\"reach\" is { \"plugins\": [\"<plugin>\"], \"tools\": [\"<plugin>.<tool>\"], \"readOnly\": true }.",
+      "properties": {
+        "plugins": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$" }, "x-problem": "\"reach.plugins\" lists plugins by name." },
+        "tools": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9_-]*$" }, "x-problem": "\"reach.tools\" lists tools as plugin.tool." },
+        "readOnly": { "type": "boolean", "x-problem": "\"reach.readOnly\" is true or false." }
+      }
+    },
+    "id": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+$", "description": "Its name at Apple and Google (a reversed domain): com.acme.gym.", "x-problem": "\"id\" is a reversed domain like com.acme.gym." },
+    "returns": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^(https://[^\\s#]+|http://(127\\.0\\.0\\.1|localhost|\\[::1\\])(:\\d+)?/[^\\s#]*|[a-z][a-z0-9+.-]*:/[^\\s#]*)$" }, "description": "Where its sign-in comes back to, exactly: an https link the app owns, an address on the computer itself (any port), or the app's own scheme.", "x-problem": "\"returns\" lists the addresses its sign-in comes back to: https://…, http://127.0.0.1/… (any port), or the app's own scheme (com.acme.gym:/back)." },
+    "offers": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$" }, "description": "The device powers it can give plugins (camera, bluetooth, system-audio, or a station's own orders like open-door).", "x-problem": "\"offers\" lists device powers by name, like \"bluetooth\" or \"open-door\"." },
+    "unattended": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9_-]*$" }, "description": "A system's sends, spends or deletes that run without a person's yes each time (the owner approves the list with the client).", "x-problem": "\"unattended\" lists tools as plugin.tool." },
+    "origins": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9+.-]*://[^/\\s]+$" }, "description": "Where its pages call from: other websites (a system's page: https://acme.com), or an app's own window (tauri://localhost, capacitor://localhost).", "x-problem": "\"origins\" lists where its pages call from, with no path: https://acme.com, tauri://localhost." },
+    "skills": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*(/[a-z][a-z0-9-]*)?$" }, "description": "A connector's skills, by name (a plugin's skill, or one in the client's own skills/ folder).", "x-problem": "\"skills\" lists skills by name." },
+    "words": { "type": "string", "maxLength": 1000, "description": "A connector's opening words to the agent, after Singular's own." },
+    "appleTeam": { "type": "string", "pattern": "^[A-Z0-9]{10}$", "description": "A phone client's Apple team id (from the Apple Developer account), for the file that proves its https return address is the app's own.", "x-problem": "\"appleTeam\" is the ten letters and digits of the Apple team." },
+    "androidFingerprints": { "type": "array", "items": { "type": "string", "pattern": "^([0-9A-F]{2}:){31}[0-9A-F]{2}$" }, "description": "A phone client's Android signing certificates, as SHA-256 fingerprints (AA:BB:…).", "x-problem": "\"androidFingerprints\" lists SHA-256 fingerprints like AA:BB:…, 32 pairs." }
+  }
+}

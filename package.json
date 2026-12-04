@@ -1,0 +1,40 @@
+{
+  "name": "singular-source",
+  "private": true,
+  "type": "module",
+  "description": "Singular's source. `npx -y github:eliasstravik/singular new <name>` starts a business's repo from here, with no registry.",
+  "bin": {
+    "singular": "packages/singular/bin/singular.js"
+  },
+  "files": [
+    "packages/singular/bin",
+    "packages/singular/src",
+    "packages/singular/base",
+    "packages/singular/template",
+    "packages/singular/package.json",
+    "packages/singular/LICENSE",
+    "packages/create-singular/bin",
+    "packages/create-singular/package.json",
+    "packages/create-singular/LICENSE",
+    "packages/create-singular-app"
+  ],
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "gate": "SINGULAR_GATE=1 node --no-wasm-code-gc --import ./packages/singular/src/register.js --test packages/singular/test/packed.smoke.ts",
+    "test": "node --no-wasm-code-gc --import ./packages/singular/src/register.js --test --test-concurrency=1 'test/**/*.test.ts' 'packages/*/test/**/*.test.ts'",
+    "typecheck": "tsc -p tsconfig.json",
+    "agent-plugin": "node --import ./packages/singular/src/register.js scripts/agent-plugin.ts",
+    "lint": "biome lint --diagnostic-level=error --max-diagnostics=100 .",
+    "test:shard": "node scripts/test-shard.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@types/node": "24.19.4",
+    "typescript": "6.0.3"
+  }
+}

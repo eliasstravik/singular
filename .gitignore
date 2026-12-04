@@ -1,0 +1,7 @@
+node_modules/
+*.tgz
+/out/
+.swc/
+.singular/
+
+/packages/singular/runtime/

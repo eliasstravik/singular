@@ -1,0 +1,113 @@
+# Working on Singular
+
+Singular is a framework for a business's own app: the framework, its base pack, the web app and the `singular` command.
+The GitHub repo is `eliasstravik/singular`; the folder on Elias's machine may still be called `workbench`.
+
+## Versions
+
+- Singular's version is one number for everything: `packages/singular`, `packages/create-singular-app`, `packages/create-singular` (and its
+  dependency on `@eliasstravik/singular`), `packages/client`, the agent plugin's `plugin.json` at the root (then `npm run agent-plugin`
+  repacks `.claude-plugin/plugin.json` and `.codex-plugin/plugin.json`), and `package-lock.json`'s copies.
+  `test/agent-plugin.test.ts` checks they match.
+- Never above 0.1.x until Elias says otherwise: the test fails on anything else.
+- New versions come from the public npm registry, with no token. Nothing is published from a task: tests use a stand-in
+  registry on 127.0.0.1 (`packages/singular/test/registry.ts`, `SINGULAR_REGISTRY`). `SINGULAR_VENDOR=1` packs the
+  framework into a new repo's `vendor/` instead, before a version is on the registry. Each version's entry goes in
+  `packages/singular/CHANGELOG.md` (`singular update` prints the ones it moves across).
+- A change goes under `## [Unreleased]` in `packages/singular/CHANGELOG.md` and leaves the version alone. The version
+  is raised once, at release, on Elias's go: by 0.0.1 (0.1.13 → 0.1.14), never more, and Unreleased becomes that
+  version's entry. An agent keeps a plugin by its version: until the release, an installed agent plugin stays cached as
+  the old code.
+
+## Releases
+
+The repo is public and the four packages are on the public npm registry (`publishConfig`: `access: public`,
+`provenance: true`). A release, on Elias's go: the version raised by 0.0.1 everywhere and merged to main, then a tag
+`v<version>` on that commit pushed. `.github/workflows/publish.yml` checks the tag matches the version and is on
+main, then publishes all four with npm's trusted publishing (short-lived credentials, no stored token).
+`prepublishOnly` refuses unless `SINGULAR_RELEASE=yes`, which only that workflow sets. The workspace root stays
+`"private": true`. Never write a client's name, a machine's name or a private address into the repo: it is public.
+
+## The agent plugin, the skill and the docs
+
+- The agent plugin is written once in the shared format at the root (`plugin.json`, `mcp.json`, `skills/`); after
+  changing `plugin.json` or the skill, run `npm run agent-plugin` (a test fails when the repacked files differ).
+- The skill's source is `packages/singular/skill/SKILL.md` (copied to `skills/singular/` by `npm run agent-plugin`);
+  the docs are `packages/singular/docs/`. Both ship in the package and each Singular serves them through `search`.
+- The Example plugin is `examples/suggestions/` (`packages/singular/test/example.test.ts` runs its checks).
+
+## No pop-ups
+
+Singular has no pop-ups: no dialog, alert dialog, sheet, drawer or anything with a backdrop, in the web app or the
+kit. A form or a question gets a new page instead, in the same tab with a back link: a tab where the page has tabs
+(Plugins: Installed, Browse, Add), else a page under it (`/settings/members/invite`, `/<plugin>/details/remove`;
+`ui/src/frame/where.ts`). A remove or delete is a `ConfirmCard` on its page. Menus, selects, popovers that pick
+something, tooltips and toasts stay. `packages/singular/test/no-popups.test.ts` fails when one comes back.
+
+## Testing
+
+- Node 24: `$HOME/.local/node-v24.21.0-linux-x64/bin` on Elias's machines (the system node may be older).
+- After pulling main, run `npm ci` before `npm test`: an old `node_modules` makes every test file fail at import (missing ws, ajv).
+- Hand-editing `singular.json` while `singular dev` runs races its watcher (it adds new `plugins/` folders itself): add the folder and let dev list it, or restart dev.
+- `npm test` runs every test; `npm run typecheck`. A package's tests run alone with
+  `node --import ./packages/singular/src/register.js --test packages/singular/test/<file>.test.ts`.
+- The web app (the frame and every screen) is `packages/singular/ui/`, built into `packages/singular/base/ui/dist/`,
+  which is committed and ships: after changing `ui/`, run `npm run build:ui -w packages/singular` (a test checks the
+  build matches the source). `npm run typecheck:ui -w packages/singular` checks it.
+- Tests make throwaway repos in the system temp folder (`test/helpers.ts`; `repo(…, { people: true })` adds Members,
+  Approvals and the Agent connection); `singular dev` in a test uses a port of its own (`--port`), never 4100 (so does
+  `singular mcp`, which starts dev itself when none runs). The real mode (everyone signs in) is tried with `serve(loader, port)` from `src/dev.ts` on a `Loader` in mode `"real"`.
+- Accounts: `singular dev` starts the vault as its own process (keys in `.singular/vault/`); tests start it in the same
+  process with `startVault` and point `SINGULAR_VAULT`/`SINGULAR_VAULT_TOKEN` at it, with a stand-in service on
+  127.0.0.1 (`test/accounts.test.ts`). `repo(…, { people: true, accounts: true })` adds the Accounts plugin.
+- Public pages, the installed app, nudges and work accounts: `test/public.test.ts`, with a stand-in push service and a
+  stand-in company login on 127.0.0.1 (the vault's `pushHosts` lets the stand-in take nudges). A real nudge or a real
+  Google or Microsoft sign-in needs a public address and an app entry there: not tried in tests.
+- Railway and Stations left the base pack.
+- Hosting's tests need no containers: the real mode runs on the embedded database with the vault in the same process.
+  The real one never fetches or builds code: CI builds the image on a merge to main, the machine's updater pulls it
+  (`hosting.test.ts` checks with stand-in git, docker and npm that it never runs them). A real `deploy` needs Docker:
+  try it from a scratch repo with a stand-in registry (`docker run -d -p 127.0.0.1:5077:5000 registry:2`), build and
+  push the repo's own Dockerfile there, then `deploy --image 127.0.0.1:5077/<name> --reach private:127.0.0.1:<free
+  port>` (never a public address; `--database embedded` for the small shape); run the updater script in its home by
+  hand to take a new image. Take it down afterwards (Settings, System, Delete, or `docker compose -p singular-<name>
+  down -v` and removing its updater timer (a system unit installed with sudo: remove it with sudo) and `~/.local/share/singular/<name>/`), and the stand-in registry.
+- Members and Users sign in through one engine, Better Auth (`src/auth-setup.ts`, `base/members/auth.ts`):
+  `test/people.test.ts` and `test/sign-in-engine.test.ts` (old passwords and sessions carried over, recovery codes, a
+  reset by mail caught in Mail's mailbox). Agents sign in through the same engine (its OAuth provider, client ID
+  documents and API keys): `test/agent.test.ts` (a client ID document through the vault's `docHosts` stand-in; sign-ins
+  from before carried over). Its tables come from Better Auth's own generator (`getMigrations`), written into a plugin's
+  migration file. A real passkey needs a browser: Chrome's virtual authenticator (the DevTools
+  protocol's `WebAuthn.addVirtualAuthenticator`) stands in for a fingerprint.
+- Files in object storage: `test/files.test.ts` with a stand-in S3 on 127.0.0.1 (`test/s3.ts`) that checks every
+  signature. Backups are age-locked tars: the `age` command opens one (`hosting.test.ts` uses it when it is on the
+  PATH, e.g. `~/.local/bin/age`).
+- Languages: English only, built in (`packages/singular/messages/en.json`, ICU messages); another language is a pack (a repo's
+  `languages/<tag>.json`, a plugin's `messages/<tag>.json`): `test/languages.test.ts`. No word is written in a screen's code
+  (`test/hard-coded.test.ts`). The screens test's
+  accessibility check drives a real headless browser (Playwright's own, `npx playwright-core install
+  chromium-headless-shell`, else the system's Chrome; the test says when it found none).
+- Clients (`base/clients/`, `src/clients.ts`, `src/client-new.ts`, `src/login.ts`, the starters in `packages/create-singular-app/`, the
+  client package `packages/client/`): `test/clients.test.ts` (the owner's yes, pairing by code, DPoP stations, the
+  HTTP door, device orders), `test/starters.test.ts` (client new, the station starter for real, login and call --at)
+  and `packages/client/test/`. The desktop (Tauri) and phone (Capacitor) starters need Rust and WebKitGTK, or JDK 21
+  and the Android SDK: build them in a scratch repo (`SINGULAR_VENDOR=1 singular new`, then `client new` and `client
+  build`), never in a test.
+- Code Mode (`search`, `execute`, `show`): `test/execute.test.ts`; the sandbox is `base/agent/sandbox.ts` (QuickJS in
+  WebAssembly), its limits in `LIMITS` (a test passes smaller ones to `runCode`).
+  Background runs, questions mid-call and files back to agents are tried there too; events to agents (a stand-in
+  receiver checks each notice's signature), skills in the shared format, agent links and feedback in `test/agent.test.ts`.
+- The web server routes on Hono (`src/router.ts`, `answer` in `src/dev.ts`); plugin handlers keep Node's req/res and
+  read their own body: `test/router.test.ts`.
+- Each non-base plugin runs in its own process (`src/isolate.ts`, `src/worker.ts`, `src/wire.ts`): `test/security.test.ts`
+  tries every way out. Never put `src/worker.ts` in a `pkill` pattern in the same shell command (it matches itself).
+- Admin never goes through an agent link (`base/agent/scope.ts`); groups and Share do, each change asking first.
+  `singular audit` (`src/audit.ts`) is tried in `test/command.test.ts`; roll back and groups in `test/plugins.test.ts`.
+- Screens in the chat (MCP Apps): `test/chat.test.ts` checks the protocol; `test/connector.test.ts` the full connector
+  (a screen's app tools through `search`/`execute`, open screens hearing changes, the deployed site in the chat's page
+  with its one-time sign-in and `frame-ancestors`). To see them for real, run the MCP Apps reference host
+  (`examples/basic-host` of the MCP Apps SDK, its servers on 127.0.0.1) against a scratch repo's `singular mcp` through
+  a small stdio-to-HTTP stand-in; never drive a provider's own chat app in Elias's account. The reference host listens
+  on every address by default: change its two `listen(` calls to `"127.0.0.1"` first. It never calls a view's own
+  tools: push each view's `AppBridge` onto `window.__apps` in its `newAppBridge` and call `listTools`/`callTool` from
+  the page as an agent would. A deployed site in the chat's page needs a real https name: not tried end to end.

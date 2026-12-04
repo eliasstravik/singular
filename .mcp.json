@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "singular": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "--no-install",
+        "singular",
+        "mcp"
+      ]
+    }
+  }
+}

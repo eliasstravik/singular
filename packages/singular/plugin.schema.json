@@ -1,0 +1,90 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://singular.invalid/plugin.schema.json",
+  "title": "A Singular plugin's plugin.json",
+  "description": "Plain data, read without running anything. Point a plugin.json at this file with \"$schema\": \"../../node_modules/@eliasstravik/singular/plugin.schema.json\" and an editor checks and completes it.",
+  "type": "object",
+  "required": ["name", "title", "about"],
+  "additionalProperties": false,
+  "properties": {
+    "runtime": { "enum": ["portable-v1", "application-v1", "node-v1"], "description": "Portable QuickJS, explicitly pinned application code, or Linux-isolated Node. Older manifests use Node." },
+    "$schema": { "type": "string", "description": "This schema's address, for editors." },
+    "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$", "description": "Its address and its tools' prefix.", "x-problem": "\"name\" must be lower case letters, digits and dashes, starting with a letter, at most 40 long: not \"{value}\"." },
+    "title": { "type": "string", "minLength": 1, "pattern": "\\S", "description": "Its name in the sidebar.", "x-problem": "\"title\" is missing." },
+    "about": { "type": "string", "minLength": 1, "pattern": "\\S", "description": "One plain line about what it does.", "x-problem": "\"about\" is missing." },
+    "reaches": { "type": "array", "items": { "type": "string" }, "description": "Addresses it reaches outside.", "x-problem": "\"reaches\" must be a list of text." },
+    "permissions": { "type": "array", "uniqueItems": true, "items": { "anyOf": [{ "enum": ["local-network"] }, { "type": "string", "pattern": "^device:[a-z][a-z0-9-]{0,39}$" }] }, "description": "What it may do beyond the wall, once the owner says yes: local-network, reach addresses on the machine or its private network (in reaches); device:<power>, use a power a client offers (device:bluetooth, device:camera, device:open-door).", "x-problem": "\"permissions\" is a list of: local-network, device:<power> (like device:bluetooth)." },
+    "uses": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9_-]*$", "x-problem": "\"uses\" names tools as plugin.tool, not \"{value}\"." }, "description": "Other plugins' tools it uses, as plugin.tool.", "x-problem": "\"uses\" must be a list of text." },
+    "accounts": { "type": "array", "items": { "type": "string" }, "description": "Accounts it needs.", "x-problem": "\"accounts\" must be a list of text." },
+    "main": { "type": "string", "not": { "pattern": "(^[\\\\/])|(^[A-Za-z]:)|(^|[\\\\/])\\.\\.([\\\\/]|$)" }, "description": "Code run when it starts, for a plugin that gives something to the others.", "x-problem": "\"main\" must be a file inside the plugin's folder." },
+    "category": { "type": "string", "minLength": 1, "maxLength": 30, "pattern": "\\S", "description": "Its group in the sidebar and on the Plugins page, in a word or two.", "x-problem": "\"category\" is a word or two, at most 30 long: its group in the sidebar." },
+    "icon": { "type": "string", "pattern": "^[A-Za-z0-9]{1,40}$", "description": "One of the kit's icons by name, like \"Calendar\".", "x-problem": "\"icon\" names one of the kit's icons, like \"Calendar\": letters and digits, at most 40." },
+    "places": { "$ref": "#/definitions/places" },
+    "tables": {
+      "type": "object",
+      "description": "The row rules for its tables, held by the database itself.",
+      "x-problem": "\"tables\" must be an object.",
+      "propertyNames": { "pattern": "^[a-z_][a-z0-9_]{0,62}$", "x-problem": "\"tables.{key}\": a table's name is lower case letters, digits and underscores." },
+      "additionalProperties": { "$ref": "#/definitions/table" }
+    }
+  },
+  "definitions": {
+    "screen": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$" },
+    "tool": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$" },
+    "column": { "type": "string", "pattern": "^[a-z_][a-z0-9_]{0,62}$" },
+    "table": {
+      "type": "object",
+      "x-problem": "\"{at}\" is { \"users\": \"own\" | \"group\" | \"read\", \"onErase\": \"delete\" }.",
+      "additionalProperties": false,
+      "properties": {
+        "users": { "enum": ["own", "group", "read"], "description": "own: a user reaches only their own rows; group: their groups' rows; read: read all, change none.", "x-problem": "\"{at}\" is \"own\", \"group\" or \"read\"." },
+        "owner": { "oneOf": [{ "$ref": "#/definitions/column" }, { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/column" } }], "description": "The owner column(s), \"user_id\" by default.", "x-problem": "\"{at}\" names the owner column, or a list of them for a row with two sides: [\"buyer\", \"seller\"]." },
+        "group": { "$ref": "#/definitions/column", "x-problem": "\"{at}\" names a column." },
+        "members": { "enum": ["own", "place"], "description": "own: a member who is not the owner or an admin reaches only their own rows; place: only the rows of the places (groups marked as places) they are in.", "x-problem": "\"{at}\" is \"own\" (a member who is not the owner or an admin reaches only their own rows) or \"place\" (only the rows of their places)." },
+        "member": { "$ref": "#/definitions/column", "x-problem": "\"{at}\" names a column." },
+        "place": { "$ref": "#/definitions/column", "description": "The place column, \"place_id\" by default: a group's id.", "x-problem": "\"{at}\" names a column." },
+        "onErase": { "oneOf": [{ "enum": ["delete", "keep"] }, { "type": "object", "required": ["clear"], "additionalProperties": false, "properties": { "clear": { "type": "array", "items": { "$ref": "#/definitions/column" } } } }], "x-problem": "\"{at}\" is \"delete\", \"keep\", or { \"clear\": [\"<column>\"] }." }
+      }
+    },
+    "places": {
+      "type": "object",
+      "x-problem": "\"places\" must be an object.",
+      "additionalProperties": false,
+      "properties": {
+        "sidebar": {
+          "x-problem": "\"places.sidebar\" is false, or { \"view\": \"<screen>\", \"count\": \"<tool>\" }.",
+          "oneOf": [{ "type": "boolean" }, { "type": "object", "additionalProperties": false, "properties": { "view": { "$ref": "#/definitions/screen", "x-problem": "\"places.sidebar.view\" names a screen: a file in views/, without .tsx." }, "count": { "$ref": "#/definitions/tool", "x-problem": "\"places.sidebar.count\" names one of the plugin's own tools, which answers with a number." } } }]
+        },
+        "settings": { "type": "object", "required": ["title", "view"], "additionalProperties": true, "properties": { "title": { "type": "string", "pattern": "\\S" }, "view": { "$ref": "#/definitions/screen" } }, "x-problem": "\"places.settings\" is { \"title\": \"<the section's name>\", \"view\": \"<screen>\" }." },
+        "chat": { "type": "object", "propertyNames": { "pattern": "^[a-z][a-z0-9_-]*$" }, "additionalProperties": { "$ref": "#/definitions/screen" }, "x-problem": "\"places.chat\" maps a tool to the screen that shows its answer in the chat: { \"<tool>\": \"<screen>\" }." },
+        "public": {
+          "x-problem": "\"places.public\" is true, or { \"tools\": [\"<tool>\"], \"accounts\": [\"<account>\"], \"front\": true }.",
+          "oneOf": [
+            { "const": true },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "tools": { "type": "array", "items": { "$ref": "#/definitions/tool" }, "x-problem": "\"places.public.tools\" lists the plugin's own tools its public pages may call, by name." },
+                "accounts": { "type": "array", "items": { "type": "string" }, "x-problem": "\"places.public.accounts\" lists the accounts its public pages may use (each also in \"accounts\")." },
+                "front": { "type": "boolean", "x-problem": "\"places.public.front\" is true when its public index page answers at the address's front page." }
+              }
+            }
+          ]
+        },
+        "app": { "oneOf": [{ "type": "boolean" }, { "type": "object", "required": ["view"], "additionalProperties": false, "properties": { "view": { "$ref": "#/definitions/screen" } } }], "x-problem": "\"places.app\" is false (no app of its own), or { \"view\": \"<screen>\" }: the page its own app opens on." },
+        "users": { "type": "object", "required": ["tools"], "additionalProperties": false, "properties": { "tools": { "type": "array", "items": { "$ref": "#/definitions/tool" } } }, "x-problem": "\"places.users\" is { \"tools\": [\"<tool>\"] }: the plugin's own tools a signed-in user may call (each on their own rows only)." },
+        "devices": { "type": "object", "required": ["tools"], "additionalProperties": false, "properties": { "tools": { "type": "array", "items": { "$ref": "#/definitions/tool" } } }, "x-problem": "\"places.devices\" is { \"tools\": [\"<tool>\"] }: the plugin's own tools a station on site may call, as itself (in its own place)." },
+        "site": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "nav": { "type": "array", "items": { "type": "object", "required": ["label", "href"], "properties": { "label": { "type": "string" }, "href": { "type": "string", "pattern": "^/" } } } },
+            "app": { "type": "object", "required": ["name"], "properties": { "name": { "type": "string" } } }
+          },
+          "x-problem": "\"places.site\" is { \"nav\": [{ \"label\": \"Book\", \"href\": \"/book\" }], \"app\": { \"name\": \"Book a class\" } }: its links in the Site's menu, and its own installable app on a sub-address."
+        }
+      }
+    }
+  }
+}

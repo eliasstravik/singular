@@ -1,0 +1,9 @@
+{
+  "name": "clients",
+  "title": "Clients",
+  "about": "Everything that uses this Singular from outside: desktop and phone apps, stations, connectors and other systems, each declared in clients/<name>/client.json and let in by the owner; the devices signed in through them; the plain HTTP door; device powers; builds to download.",
+  "main": "index.ts",
+  "category": "Team",
+  "icon": "Phone",
+  "places": { "devices": { "tools": ["answer", "orders"] } }
+}

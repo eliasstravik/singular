@@ -1,0 +1,6 @@
+{
+  "name": "triggers",
+  "title": "Triggers",
+  "about": "Work that runs unwatched, inside Singular, with the work list in its own database: schedules in the business's time zone, webhooks (the sender's signature checked first), events from plugins, and long jobs in named steps that survive a restart, wait for a time or for a person's yes, and try a failed step again. A trigger runs with its maker's rights, on the maker's one yes.",
+  "main": "index.ts"
+}

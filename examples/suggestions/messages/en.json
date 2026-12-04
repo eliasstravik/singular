@@ -1,0 +1,18 @@
+{
+  "suggestions.noneOpen": "No open suggestions",
+  "suggestions.noneOpenHint": "Share the page with anyone who has the link to let people outside drop one.",
+  "suggestions.filtered": "{shown} of {all} with “{words}” ·",
+  "suggestions.showAll": "Show all",
+  "suggestions.suggestion": "Suggestion",
+  "suggestions.done": "Done",
+  "suggestions.markedDone": "Marked done.",
+  "suggestions.delete": "Delete",
+  "suggestions.deleteConfirm": "Delete this suggestion for good?",
+  "suggestions.deleted": "Deleted.",
+  "suggestions.thanks": "Thank you",
+  "suggestions.inTheBox": "Your suggestion is in the box.",
+  "suggestions.sendAnother": "Send another",
+  "suggestions.box": "Suggestion box",
+  "suggestions.question": "What could we do better?",
+  "suggestions.send": "Send"
+}

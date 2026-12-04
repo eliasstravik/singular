@@ -1,0 +1,567 @@
+// Accounts: stored sign-ins to outside services, behind the vault. Singular keeps only the record (a name, a kind, who
+// it is for, where it may be used, its state) and the record's id, which is the handle the vault knows it by. Plugins
+// use an account through ctx.accounts.fetch(name, url): the vault adds the key on the way out, only toward the
+// account's addresses, and only for a plugin whose plugin.json names the account. A person adds one through a sign-in
+// link, opened in the browser: the link's page is the vault's own, so the key never passes through Singular.
+// Any tool server or described API becomes a plugin's tools through one small file in its wraps/ folder.
+import { randomBytes } from "node:crypto"
+import http from "node:http"
+import { brand } from "../../src/brand.ts"
+import { readConfig } from "../../src/config.ts"
+import { type Db, type Does, type Person, plugin, type PluginInfo, Refusal, type Schema, type ToolDef, type Via } from "../../src/index.ts"
+import { hostOf, KINDS, type Kind, LINK_MINUTES } from "../../src/keys.ts"
+import { type Manifest, readManifest } from "../../src/manifest.ts"
+import { type VaultClient, vaultClient } from "../../src/vault.ts"
+import { callApi, hashOf, type Listed, readApi, readWrap, ToolServer, wrapFiles } from "./wraps.ts"
+
+type People = {
+  person: (id: string) => Promise<Person | undefined>
+  admins: () => Promise<Person[]>
+  onRemoved: (fn: (id: string) => Promise<void> | void) => void
+}
+
+type Row = {
+  id: string
+  name: string
+  title: string
+  kind: Kind
+  for_member: string
+  service: string
+  allow: string[]
+  state: "waiting" | "connected" | "again"
+  why: string | null
+  made_by: string
+  /** Which one of several of one kind: "work", "personal". '' when it is the only one. */
+  label: string
+}
+
+/** What a plugin's code gets as ctx.accounts. */
+export type AccountsCtx = {
+  /**
+   * One request with an account's key, sent by the vault: the person's own account of that name, else everyone's.
+   * Several of one kind: name one by its label, "google:work", or { as: "work" }; else the agent link's choice.
+   */
+  fetch: (account: string, url: string, init?: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array; as?: string }) => Promise<Response>
+  /** Whether that account is there and signed in, for this person. */
+  ready: (account: string) => Promise<boolean>
+}
+
+/** What Accounts offers the other plugins' code and the machine, as need("accounts"). */
+export type AccountsApi = {
+  missing: (names: string[]) => string[]
+  /** Every account, for singular audit: its service, the hosts its key may go to (those outside the service's own), who uses it. Never a key. */
+  audit: () => Promise<{ id: string; name: string; label?: string; title: string; kind: string; forMember: string | null; state: string; service: string; hosts: string[]; outside: string[]; usedBy: string[] }[]>
+  /** singular revoke: wipe every stored sign-in, and say where each key is changed at its service. */
+  revoke: () => Promise<{ title: string; where: string; forWhom: string }[]>
+  /** Read the vault's states now. */
+  sync: () => Promise<void>
+}
+
+const isAdmin = (p: Person) => p.role === "Owner" || p.role === "Admin"
+const words = (l: string[]) => (l.length <= 1 ? (l[0] ?? "") : `${l.slice(0, -1).join(", ")} and ${l.at(-1)}`)
+
+export default plugin({
+  start(ctx) {
+    let dbv: Db | undefined
+    const db = () => (dbv ??= ctx.from<Db>("db"))
+    const people = () => ctx.need<People>("people")
+    const vault = (): VaultClient => {
+      const v = vaultClient()
+      if (!v) throw new Refusal("failed", `There is no vault here: ${brand.command} dev and the real one start one beside ${brand.name}.`)
+      return v
+    }
+    const business = () => {
+      try {
+        return readConfig(ctx.root).name
+      } catch {
+        return brand.name
+      }
+    }
+    const manifestOf = (p: PluginInfo): Manifest | undefined => {
+      try {
+        return readManifest(p.dir, { base: p.from === "base" })
+      } catch {
+        return undefined
+      }
+    }
+    /** The plugins whose plugin.json names an account, by title. */
+    const usedBy = (name: string) => ctx.plugins().filter((p) => manifestOf(p)?.accounts?.includes(name))
+    const nameOf = async (id: string) => (id ? ((await people()?.person(id))?.name ?? "someone who has left") : "")
+
+    // The names that have at least one record, kept here for the loader's sync question "what is missing".
+    let known = new Set<string>()
+    const remember = async () => {
+      known = new Set((await db().query<{ name: string }>("select distinct name from accounts")).map((r) => r.name))
+    }
+
+    const rows = () => db().query<Row>("select id, name, title, kind, for_member, service, allow, state, why, made_by, label from accounts order by title, for_member, label")
+    const row = (id: unknown) => db().one<Row>("select id, name, title, kind, for_member, service, allow, state, why, made_by, label from accounts where id = $1", [String(id ?? "")])
+
+    /**
+     * The record a person's call uses: their own account of that name, else everyone's. Several of one kind: the one
+     * with the label asked for; with none asked for, the call says which there are.
+     */
+    const recordFor = async (name: string, person?: Person, label?: string): Promise<Row | undefined> => {
+      const find = async () => {
+        const own = person ? await db().query<Row>("select * from accounts where name = $1 and for_member = $2 order by label", [name, person.id]) : []
+        const all = await db().query<Row>("select * from accounts where name = $1 and for_member = '' order by label", [name])
+        if (label !== undefined && label !== "") {
+          const hit = own.find((r) => r.label === label) ?? all.find((r) => r.label === label)
+          if (!hit) throw new Refusal("bad_input", `There is no ${name} account labelled "${label}". There are: ${labels([...own, ...all])}.`, { account: name, labels: [...own, ...all].map((r) => r.label) })
+          return hit
+        }
+        const pool = own.length ? own : all
+        if (pool.length > 1) throw new Refusal("bad_input", `There are several ${name} accounts: ${labels(pool)}. Say which one by its label (as: "${pool[0]!.label || pool[1]!.label}").`, { account: name, labels: pool.map((r) => r.label) })
+        return pool[0]
+      }
+      const r = await find()
+      if (!r || r.state === "connected") return r
+      // Signed in a moment ago on the vault's page: ask the vault before saying no.
+      await sync()
+      return find()
+    }
+
+    const settingsLink = (id?: string) => `/settings/accounts${id ? `?again=${encodeURIComponent(id)}` : ""}`
+
+    // ---------- the vault's states ----------
+
+
+    let syncing: Promise<void> | undefined
+    const sync = () =>
+      (syncing ??= (async () => {
+        try {
+          const v = vaultClient()
+          if (!v) return
+          const kept = new Map((await v.keys()).map((k) => [k.handle, k]))
+          for (const r of await rows()) {
+            const k = kept.get(r.id)
+            const state = !k ? "again" : k.state
+            if (state === r.state) continue
+            await db().query("update accounts set state = $2, why = $3, connected_at = case when $2 = 'connected' then now() else connected_at end, expires_at = $4 where id = $1", [r.id, state, k?.why ?? (k ? null : "The vault no longer holds it."), k?.expiresAt ?? null])
+            if (state === "again" && r.state === "connected") await askAgain(r)
+            if (state === "connected") await connected(r)
+          }
+        } catch (e: any) {
+          ctx.log(`could not read the vault: ${e?.message ?? e}`)
+        } finally {
+          syncing = undefined
+        }
+      })())
+
+    // An account that needs sign-in again: a line in Activity, and Settings, Accounts says so.
+    const askAgain = async (r: Row) => {
+      const used = usedBy(r.name).map((p) => p.title)
+      await ctx
+        .need<{ write: (l: { title: string; detail: string; plugin?: string; ok?: boolean }) => Promise<void> }>("activity")
+        ?.write({ title: `${r.title} needs sign-in again`, detail: ["Accounts", used.length ? `used by ${words(used)}: their calls that need it stop until then` : "no plugin uses it yet"].join(" · "), plugin: "accounts", ok: false })
+        .catch(() => {})
+    }
+
+    const connected = async (r: Row) => {
+      await remember()
+      // Plugins that use it load again: their wraps/ tools can be read now, and nothing is missing.
+      for (const p of usedBy(r.name)) if (p.from !== "base") await ctx.reload(p.name)
+    }
+
+    const timer = setInterval(() => void sync(), 30_000)
+    timer.unref()
+
+    // ---------- using an account ----------
+
+    const use = async (p: PluginInfo, person: Person | undefined, via: Via | undefined, trigger: string | undefined, asked: string, url: string, init: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array; as?: string } = {}, runsAs?: Record<string, string>) => {
+      // "google:work": the account named google, labelled work.
+      const [name, fromName] = String(asked).split(":") as [string, string | undefined]
+      const label = init.as ?? fromName ?? runsAs?.[name]
+      if (!manifestOf(p)?.accounts?.includes(name)) {
+        // Another plugin's account: refused, and written down.
+        await ctx
+          .need<{ write: (l: { title: string; detail: string; plugin?: string; ok?: boolean }) => Promise<void> }>("activity")
+          ?.write({ title: `${p.title} was refused: using the account "${name}"`, detail: [p.title, "Refused", "it does not name that account in its plugin.json"].join(" · "), plugin: p.name, ok: false })
+          .catch(() => {})
+        throw new Refusal("not_allowed", `${p.title} does not name the account "${name}" in its plugin.json. Add it: "accounts": ["${name}"].`)
+      }
+      // Someone outside, on a public page: only an account the manifest names for its public pages.
+      if (via === "public" && !((manifestOf(p)?.places?.public as any)?.accounts ?? []).includes(name)) throw new Refusal("not_allowed", `${p.title}'s public pages may not use ${name}: name it in places.public.accounts.`)
+      const r = await recordFor(name, person, label)
+      if (!r) throw new Refusal("needs_sign_in", `There is no ${name} account here yet. Add it in Settings, Accounts.`, { account: name, link: `${ctx.address()}${settingsLink()}` })
+      if (r.state !== "connected") throw new Refusal("needs_sign_in", `${r.title} needs sign-in again. Sign in in Settings, Accounts.`, { account: name, link: `${ctx.address()}${settingsLink(r.id)}` })
+      const body = init.body === undefined ? undefined : Buffer.from(init.body as any).toString("base64")
+      return sendAs(p, r.id, url, { method: init.method, headers: init.headers, body }, person, via, trigger)
+    }
+
+    ctx.give("accounts", (p, call): AccountsCtx => ({
+      fetch: (name, url, init) => use(p, call?.person, call?.via, call?.trigger, name, url, init, call?.as),
+      ready: async (asked) => {
+        const [name, label] = String(asked).split(":") as [string, string | undefined]
+        try {
+          return (await recordFor(name, call?.person, label ?? call?.as?.[name]))?.state === "connected"
+        } catch {
+          return false
+        }
+      },
+    }))
+
+    // ---------- wraps/: an outside service as tools ----------
+
+    const servers = new Map<string, ToolServer>()
+    ctx.provide("wraps", {
+      async tools(p: PluginInfo) {
+        const tools = new Map<string, ToolDef>()
+        const missing: string[] = []
+        const m = manifestOf(p)
+        for (const file of wrapFiles(p.dir)) {
+          const { wrap, problems } = readWrap(p.dir, file, m?.accounts ?? [])
+          if (!wrap) throw new Error(problems.join(" "))
+          const hash = hashOf(p.dir, file, wrap)
+          const send = (handle: string, url: string, init: { method?: string; headers?: Record<string, string>; body?: string }) => sendAs(p, handle, url, init)
+          const server = wrap.server ? (servers.get(`${p.name}/${file}/${wrap.server}`) ?? new ToolServer(wrap.server, send)) : undefined
+          if (server) servers.set(`${p.name}/${file}/${wrap.server}`, server)
+          let listed: Listed[] | undefined
+          let base = ""
+          // Read the tools with any signed-in record of the account: everyone's first.
+          const lister = await db().one<Row>("select * from accounts where name = $1 and state = 'connected' order by (for_member = '') desc, made_at limit 1", [wrap.account])
+          try {
+            if (wrap.server) {
+              if (!lister) throw new Error(`sign in to the account "${wrap.account}"`)
+              listed = await server!.list(lister.id, wrap)
+            } else {
+              const api = await readApi(p.dir, wrap, async (url) => {
+                if (!lister) throw new Error(`sign in to the account "${wrap.account}"`)
+                const r = await sendAs(p, lister.id, url, { method: "GET", headers: { accept: "application/json" } })
+                if (!r.ok) throw new Error(`${new URL(url).host} answered ${r.status}`)
+                return r.text()
+              })
+              listed = api.tools
+              base = api.base
+            }
+            await db().query("insert into wrapped (plugin, file, hash, tools) values ($1, $2, $3, $4::jsonb) on conflict (plugin, file) do update set hash = $3, tools = $4::jsonb, at = now()", [p.name, file, hash, JSON.stringify({ base, tools: listed })])
+          } catch (e: any) {
+            const kept = await db().one<{ tools: any }>("select tools from wrapped where plugin = $1 and file = $2 and hash = $3", [p.name, file, hash])
+            if (kept) {
+              listed = kept.tools.tools
+              base = kept.tools.base
+            } else {
+              const where = wrap.server ? new URL(wrap.server).host : wrap.api!
+              missing.push(`the tools from ${where} (${e?.message ?? e})`)
+              continue
+            }
+          }
+          for (const t of listed!) {
+            if (tools.has(t.name)) throw new Error(`wraps/${file} makes a tool "${t.name}" that another wraps file makes too. Give one a "prefix".`)
+            // Which of several accounts of its kind: "as", a label, when its own input has no field of that name.
+            const own = (t.input ?? { type: "object" }) as Schema
+            const asField = own.properties?.as ? undefined : "as"
+            const input: Schema = asField ? { ...own, type: "object", properties: { ...(own.properties ?? {}), as: { type: "string", description: `Which ${wrap.account} account, by its label, when there are several.` } } } : own
+            const def: ToolDef = {
+              does: t.does as Does,
+              ...(t.guessed ? { guessed: true as const } : {}),
+              about: t.about,
+              input,
+              run: async (given, tc) => {
+                const { as: label, ...rest } = (given ?? {}) as Record<string, unknown>
+                const input = asField ? rest : given
+                if (tc.via === "public" && !((m?.places?.public as any)?.accounts ?? []).includes(wrap.account)) throw new Refusal("not_allowed", `${p.title}'s public pages may not use ${wrap.account}: name it in places.public.accounts.`)
+                const r = await recordFor(wrap.account, tc.person, (asField ? (label as string | undefined) : undefined) ?? (tc as any).as?.[wrap.account])
+                if (!r) throw new Refusal("needs_sign_in", `There is no ${wrap.account} account here yet. Add it in Settings, Accounts.`, { account: wrap.account, link: `${ctx.address()}${settingsLink()}` })
+                if (r.state !== "connected") throw new Refusal("needs_sign_in", `${r.title} needs sign-in again. Sign in in Settings, Accounts.`, { account: wrap.account, link: `${ctx.address()}${settingsLink(r.id)}` })
+                const as = (handle: string, url: string, init: { method?: string; headers?: Record<string, string>; body?: string }) => sendAs(p, handle, url, init, tc.person, tc.via, tc.trigger)
+                if (wrap.server) return new ToolServer(wrap.server, as).call(r.id, t.remote, input)
+                return callApi(base, t, input ?? {}, r.id, as)
+              },
+            }
+            tools.set(t.name, def)
+          }
+        }
+        return { tools, missing }
+      },
+    })
+
+    /** A request with one record's key (a handle), through the vault, written down as one use. */
+    const sendAs = async (p: PluginInfo, handle: string, url: string, init: { method?: string; headers?: Record<string, string>; body?: string }, person?: Person, via?: Via, trigger?: string) => {
+      const r = await row(handle)
+      if (!r) throw new Refusal("needs_sign_in", "That account is not here any more.")
+      const trig = trigger ? (ctx.need<{ title: (id: string) => string | undefined }>("triggers")?.title(trigger) ?? trigger) : undefined
+      const who = trig ? `${trig}, ${person?.name === "You" ? "your" : `${person?.name ?? "its maker"}'s`} trigger,` : person ? `${person.name}${via === "agent" ? "'s agent" : ""}` : p.title
+      const a = await vault().use({ handle, plugin: p.name, who: who.replace(/,$/, ""), method: init.method, url, headers: init.headers, body: init.body })
+      let address = url
+      try {
+        const u = new URL(url)
+        address = `${u.host}${u.pathname}`
+      } catch {}
+      await db().query("insert into uses (account, member, via, plugin, address, result) values ($1, $2, $3, $4, $5, $6)", [handle, person?.id ?? null, via ?? null, p.name, address.slice(0, 500), a.ok ? String(a.status) : a.error])
+      // Every use is one Activity line: who (or whose agent, or which trigger), plugin, address, time, result.
+      await ctx
+        .need<{ write: (l: { title: string; detail: string; plugin?: string; member?: string; ok?: boolean }) => Promise<void> }>("activity")
+        ?.write({ title: `${who} used ${r.title}`, detail: [p.title, "Account", address.slice(0, 200), a.ok ? `answered ${a.status}` : a.message].join(" · "), plugin: p.name, ...(person ? { member: person.id } : {}), ok: a.ok && a.status < 400 })
+        .catch(() => {})
+      if (!a.ok) {
+        if (a.error === "needs_sign_in") {
+          void sync()
+          throw new Refusal("needs_sign_in", a.message, { account: r.name, link: `${ctx.address()}${settingsLink(r.id)}` })
+        }
+        throw new Refusal(a.error === "bad_input" ? "bad_input" : a.error === "not_allowed" ? "not_allowed" : "failed", a.message)
+      }
+      if (a.state !== "connected") void sync()
+      const empty = [101, 103, 204, 205, 304].includes(a.status)
+      return new Response(empty ? null : Buffer.from(a.body, "base64"), { status: a.status < 200 ? 200 : a.status, headers: a.headers })
+    }
+
+    ctx.onCheck((p) => {
+      const out: string[] = []
+      const m = manifestOf(p)
+      for (const f of wrapFiles(p.dir)) out.push(...readWrap(p.dir, f, m?.accounts ?? []).problems)
+      for (const a of m?.accounts ?? []) if (!/^[a-z][a-z0-9-]{0,39}$/.test(a)) out.push(`plugin.json: the account "${a}" is not a name: lower case letters, digits and dashes.`)
+      return out
+    })
+
+    // ---------- what people see and do ----------
+
+    const view = async (r: Row, me: Person) => {
+      const used = usedBy(r.name).map((p) => p.title)
+      const mine = r.for_member === me.id
+      const forWhom = !r.for_member ? "For everyone" : mine ? "Only you" : `Only ${(await nameOf(r.for_member)).split(" ")[0]}`
+      const line = [forWhom, used.length ? `used by ${words(used)}` : "no plugin uses it yet", ...(r.for_member && !mine ? ["you see that it exists, never what is in it"] : [])].join(" · ")
+      return {
+        id: r.id,
+        name: r.name,
+        ...(r.label ? { label: r.label } : {}),
+        title: r.title,
+        kind: r.kind,
+        line,
+        state: r.state,
+        ...(r.why && r.state === "again" ? { why: r.why } : {}),
+        // Signing in again: the person it is for; for everyone's, the owner and admins.
+        maySignIn: r.for_member ? mine : isAdmin(me),
+        mayRemove: mine || isAdmin(me),
+      }
+    }
+
+    const may = (me: Person) => {
+      if (me.role === "Guest") throw new Refusal("not_allowed", `Guests have no accounts here. Ask an admin.`)
+    }
+
+    const obj = (properties: Record<string, Schema>, required: string[] = Object.keys(properties)): Schema => ({ type: "object", properties, required })
+
+    ctx.tool("list", {
+      does: "View",
+      about: "The accounts you may see: each one's name, who it is for, which plugins use it, and whether it is signed in. Never a key.",
+      run: async (_i, tc) => {
+        may(tc.person)
+        await sync()
+        const all = await rows()
+        const seen = isAdmin(tc.person) ? all : all.filter((r) => r.for_member === tc.person.id)
+        return { accounts: await Promise.all(seen.map((r) => view(r, tc.person))), mayAddForEveryone: isAdmin(tc.person), minutes: LINK_MINUTES }
+      },
+    })
+
+    /** The card for an agent's add or new sign-in: what it is, who it is for and every address its key may go to. */
+    const addCard = (i: any, tc: { person: Person }) => {
+      let host = String(i?.address ?? "")
+      try {
+        host = hostOf(new URL(host).href)
+      } catch {}
+      const allow = Array.isArray(i?.addresses) && i.addresses.length ? i.addresses.map((a: unknown) => String(a).toLowerCase().trim()) : [host]
+      const forMe = i?.for === "me" || (!i?.for && !isAdmin(tc.person))
+      return {
+        kind: "Account",
+        title: `Add the account ${String(i?.title ?? "").slice(0, 60)}?`,
+        about: `Your agent asks to add ${String(i?.title ?? "an account")} (${i?.kind ?? "key"}) for ${forMe ? "you" : "everyone at the business"}. You then type the key or sign in on the vault's own page; your agent never sees it.\nService: ${String(i?.address ?? "")}\nIts key may go to: ${allow.join(", ")}`,
+      }
+    }
+    ctx.tool("add", {
+      does: "Edit",
+      asks: (i, tc) => addCard(i, tc),
+      activity: (i: any, r: any) => `added the account ${r?.title ?? i.title}${i.for === "me" ? " for themselves" : ""}`,
+      about:
+        "Add an account and get its sign-in link, for the person to open in the browser (single use, 30 minutes): never ask for a key in the chat. kind: key (a pasted key), server (a tool server's own sign-in), app (the business's own app entry at a service). name is what plugins call it in plugin.json. Only owners and admins add one for everyone.",
+      input: {
+        type: "object",
+        properties: {
+          title: { type: "string", description: "What people call it: Bookkeeping." },
+          label: { type: "string", description: 'For several accounts of one kind (five Google accounts): this one\'s label, like "work". A call picks one by it.' },
+          name: { type: "string", description: "What plugins call it in plugin.json: bookkeeping. From the title when left out." },
+          kind: { type: "string", enum: KINDS },
+          address: { type: "string", description: "The service's address: its API, or its tool server's address." },
+          for: { type: "string", enum: ["everyone", "me"], description: "Everyone at the business, or only you. Owners and admins: everyone when left out." },
+          addresses: { type: "array", items: { type: "string" }, description: "The hosts the key may be used toward (host or host:port). The service's own host when left out." },
+          header: { type: "string", description: "For a pasted key: the header it goes in, with {key} where it goes. Authorization: Bearer {key} when left out." },
+          scope: { type: "string", description: "For a sign-in at the service: the rights asked for." },
+          authorize: { type: "string", description: "For an app entry: where the service signs people in, when it does not say so itself." },
+          token: { type: "string", description: "For an app entry: where it hands over the sign-in, when it does not say so itself." },
+        },
+        required: ["title", "kind", "address"],
+      },
+      run: async (i: any, tc) => {
+        may(tc.person)
+        const forMe = i.for === "me" || (!i.for && !isAdmin(tc.person))
+        if (!forMe && !isAdmin(tc.person)) throw new Refusal("not_allowed", "Only owners and admins add an account for everyone. Add your own with for: me.")
+        const title = String(i.title).trim().slice(0, 80)
+        const name = String(i.name ?? title)
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^[^a-z]+|-+$/g, "")
+          .slice(0, 40)
+        if (!title || !name) throw new Refusal("bad_input", "Give the account a title, like Bookkeeping.")
+        let service: URL
+        try {
+          service = new URL(String(i.address))
+          if (!/^https?:$/.test(service.protocol)) throw new Error()
+        } catch {
+          throw new Refusal("bad_input", `"${i.address}" is not a service's address: it starts with https://.`)
+        }
+        const forMember = forMe ? tc.person.id : ""
+        const label = String(i.label ?? "")
+          .toLowerCase()
+          .trim()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "")
+          .slice(0, 30)
+        if (await db().one("select 1 from accounts where name = $1 and for_member = $2 and label = $3", [name, forMember, label])) throw new Refusal("bad_input", `There is a ${name} account${label ? ` labelled "${label}"` : ""} ${forMe ? "of yours" : "for everyone"} already. Sign in to it again, remove it first, or give this one a label (like "work").`)
+        const allow = Array.isArray(i.addresses) && i.addresses.length ? i.addresses.map((a: unknown) => String(a).toLowerCase().trim()).filter(Boolean) : [hostOf(service.href)]
+        for (const a of allow) if (!/^[a-z0-9.-]+(:\d{1,5})?$/.test(a)) throw new Refusal("bad_input", `"${a}" is not an address a key may go to: a host, or host:port.`)
+        const id = "acct_" + randomBytes(12).toString("base64url")
+        const link = await vault().link({ handle: id, kind: i.kind, title, service: service.href, allow, header: i.header, scope: i.scope, authorize: i.authorize, token: i.token, mark: business(), address: ctx.address() })
+        await db().query("insert into accounts (id, name, title, kind, for_member, service, allow, made_by, label) values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)", [id, name, title, i.kind, forMember, service.href, JSON.stringify(allow), tc.person.id, label])
+        await remember()
+        return { id, name, title, ...(label ? { label } : {}), link: link.link, endsAt: link.endsAt, message: `Open this link in your browser to sign in to ${title}. It works once, for ${LINK_MINUTES} minutes. Plugins name it as "${name}"${label ? `; a call picks this one as "${label}"` : ""}.` }
+      },
+    })
+
+    ctx.tool("again", {
+      does: "Edit",
+      asks: async (i: any) => {
+        const r = await row(i?.id)
+        return { kind: "Account", title: `Sign in to ${r?.title ?? "an account"} again?`, about: `Your agent asks for a new sign-in link for ${r?.title ?? "an account"}. You sign in on the vault's own page; your agent never sees the key.${r ? `\nIts key may go to: ${r.allow.join(", ")}` : ""}` }
+      },
+      activity: () => "made a new sign-in link for an account",
+      about: "A new sign-in link for an account that needs sign-in again (or was never signed in): single use, 30 minutes, opened in the browser.",
+      input: obj({ id: { type: "string" } }),
+      run: async (i: any, tc) => {
+        may(tc.person)
+        const r = await row(i.id)
+        if (!r || (r.for_member && r.for_member !== tc.person.id && !isAdmin(tc.person))) throw new Refusal("bad_input", "There is no such account.")
+        if (r.for_member ? r.for_member !== tc.person.id : !isAdmin(tc.person)) throw new Refusal("not_allowed", r.for_member ? `Only ${await nameOf(r.for_member)} signs in to their own account.` : "Only owners and admins sign in to an account for everyone.")
+        const link = await vault().link({ handle: r.id, kind: r.kind, title: r.title, service: r.service, allow: r.allow, mark: business(), address: ctx.address() })
+        return { id: r.id, link: link.link, endsAt: link.endsAt, message: `Open this link in your browser to sign in to ${r.title} again. It works once, for ${LINK_MINUTES} minutes.` }
+      },
+    })
+
+    ctx.tool("check", {
+      does: "View",
+      about: "Who an account is signed in as at its service (its email, name or login), when a plugin's wraps file names a check address for it. Never the key.",
+      input: obj({ id: { type: "string", description: "The account's id, from list." } }),
+      run: async (i: any, tc) => {
+        may(tc.person)
+        const r = await row(i.id)
+        if (!r || (r.for_member && r.for_member !== tc.person.id && !isAdmin(tc.person))) throw new Refusal("bad_input", "There is no such account.")
+        if (r.state !== "connected") return { id: r.id, title: r.title, state: r.state, signedInAs: null, message: `${r.title} is not signed in.` }
+        // The check address a plugin's wraps file names for this account.
+        let check: { url: string; p: PluginInfo } | undefined
+        for (const p of usedBy(r.name)) {
+          for (const f of wrapFiles(p.dir)) {
+            const w = readWrap(p.dir, f, manifestOf(p)?.accounts ?? []).wrap
+            if (w?.account === r.name && w.check) check = { url: w.check, p }
+          }
+        }
+        if (!check) return { id: r.id, title: r.title, state: r.state, signedInAs: null, message: `No plugin names a check address for ${r.title} (a wraps file's "check"), so who it is signed in as is not known here.` }
+        const a = await sendAs(check.p, r.id, check.url, { method: "GET", headers: { accept: "application/json" } }, tc.person, tc.via)
+        const j: any = await a.json().catch(() => ({}))
+        const pick = (o: any): string | undefined => {
+          if (!o || typeof o !== "object") return undefined
+          for (const k of ["email", "user", "login", "name", "username", "preferred_username"]) if (typeof o[k] === "string" && o[k]) return o[k]
+          for (const v of Object.values(o)) {
+            const got = typeof v === "object" ? pick(v) : undefined
+            if (got) return got
+          }
+          return undefined
+        }
+        const who = a.ok ? pick(j) : undefined
+        return { id: r.id, title: r.title, state: r.state, signedInAs: who ?? null, message: who ? `${r.title} is signed in as ${who}.` : `${new URL(check.url).host} answered ${a.status} without saying who.` }
+      },
+    })
+
+    ctx.tool("remove", {
+      does: "Delete",
+      activity: (_i: any, r: any) => `removed the account ${r?.removed ?? "an account"}`,
+      about: "Remove an account: the vault forgets its key, and plugins that use it stop being able to.",
+      input: obj({ id: { type: "string" } }),
+      run: async (i: any, tc) => {
+        may(tc.person)
+        const r = await row(i.id)
+        if (!r || (r.for_member && r.for_member !== tc.person.id && !isAdmin(tc.person))) throw new Refusal("bad_input", "There is no such account.")
+        if (!r.for_member && !isAdmin(tc.person)) throw new Refusal("not_allowed", "Only owners and admins remove an account for everyone.")
+        await vault().remove(r.id)
+        await db().query("delete from accounts where id = $1", [r.id])
+        await remember()
+        return { removed: r.title, message: `${r.title} is removed. Change its key at ${new URL(r.service).host} too if it should stop working there.` }
+      },
+    })
+
+    // A member who leaves takes their own accounts with them.
+    people()?.onRemoved(async (id) => {
+      for (const r of await db().query<Row>("select * from accounts where for_member = $1", [id])) {
+        await vaultClient()
+          ?.remove(r.id)
+          .catch(() => undefined)
+        await db().query("delete from accounts where id = $1", [r.id])
+      }
+      await remember()
+    })
+
+    ctx.provide("accounts", {
+      audit: async () =>
+        (await rows()).map((r) => {
+          const service = hostOf(r.service)
+          return { id: r.id, name: r.name, ...(r.label ? { label: r.label } : {}), title: r.title, kind: r.kind, forMember: r.for_member || null, state: r.state, service, hosts: r.allow, outside: r.allow.filter((h) => h !== service), usedBy: usedBy(r.name).map((p) => p.name) }
+        }),
+      missing: (names) => names.filter((n) => !known.has(n)).map((n) => `the account "${n}"`),
+      revoke: async () => {
+        // The states as the vault has them now (one signed in a moment ago is told about too).
+        await sync()
+        const wiped = await vault().revoke()
+        const all = await rows()
+        await db().query("update accounts set state = 'again', why = 'Wiped by revoke.'")
+        const out: { title: string; where: string; forWhom: string }[] = []
+        for (const r of all) {
+          if (r.state === "connected") await askAgain(r)
+          out.push({ title: r.title, where: r.kind === "key" ? `change its key at ${new URL(r.service).host}` : `take back the access given to ${business()} at ${new URL(r.service).host}`, forWhom: r.for_member ? await nameOf(r.for_member) : "everyone" })
+        }
+        // A handle the vault held that Singular has no record of still gets its line.
+        for (const w of wiped) if (!all.some((r) => r.id === w.handle)) out.push({ title: w.title, where: `change its key at ${new URL(w.service).host}`, forWhom: "unknown" })
+        return out
+      },
+      sync,
+    } satisfies AccountsApi)
+
+    ctx.onLoad(async (p) => {
+      if (p.name === "accounts") await remember()
+    })
+
+    // The sign-in link's pages are the vault's: here (dev, and a Singular without the web proxy in front) they are
+    // passed through untouched. The real one's web proxy sends /_vault/ straight to the vault.
+    ctx.route("/_vault/", async (req, res) => {
+      const v = process.env.SINGULAR_VAULT
+      if (!v) return false
+      const target = new URL(req.url ?? "/", v)
+      const headers = { ...req.headers }
+      delete headers.cookie
+      delete headers.authorization
+      headers.host = target.host
+      await new Promise<void>((resolve) => {
+        const up = http.request(target, { method: req.method, headers }, (r) => {
+          res.writeHead(r.statusCode ?? 502, r.headers)
+          r.pipe(res).on("finish", resolve)
+        })
+        up.on("error", () => {
+          if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain; charset=utf-8" })
+          res.end("The vault did not answer.")
+          resolve()
+        })
+        req.pipe(up)
+      })
+      return true
+    })
+  },
+})
+
+const labels = (rs: { label: string }[]) => rs.map((r) => (r.label ? `"${r.label}"` : "one with no label")).join(", ")

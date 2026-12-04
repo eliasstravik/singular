@@ -1,0 +1,21 @@
+{
+  "name": "{{name}}",
+  "private": true,
+  "type": "module",
+  "description": "{{title}}: a desktop app for {{business}} (Tauri 2). It signs in in the system's browser and shows what the business's Singular serves.",
+  "scripts": {
+    "web": "esbuild src/main.ts --bundle --format=esm --target=es2022 --outfile=dist/main.js --define:SINGULAR_ADDRESS=\\\"${SINGULAR_ADDRESS:-http://127.0.0.1:4100}\\\" && cp src/index.html dist/index.html",
+    "dev": "npm run web && tauri dev",
+    "build": "npm run web && tauri build --bundles deb"
+  },
+  "dependencies": {
+    "@eliasstravik/singular-client": "{{clientVersion}}",
+    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/plugin-http": "2.10.0",
+    "@tauri-apps/plugin-opener": "2.7.3"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0",
+    "esbuild": "0.28.2"
+  }
+}

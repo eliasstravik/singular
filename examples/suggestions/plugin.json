@@ -1,0 +1,12 @@
+{
+  "$schema": "../../packages/singular/plugin.schema.json",
+  "runtime": "application-v1",
+  "name": "suggestions",
+  "title": "Suggestions",
+  "about": "A suggestion box: anyone with the link drops an idea, the team sees the open ones, marks them done, and old done ones are tidied away each week. Singular's example plugin: one of every part.",
+  "places": {
+    "sidebar": { "view": "list", "count": "open" },
+    "chat": { "list": "list" },
+    "public": { "tools": ["send"] }
+  }
+}
