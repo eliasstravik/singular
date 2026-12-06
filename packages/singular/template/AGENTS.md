@@ -310,7 +310,7 @@ import { trigger } from "{{package}}"
 export default trigger({
   title: "Remind about old notes",
   on: { schedule: "0 9 * * 1-5" }, // every weekday at 09:00, in the business's time zone
-  does: "Send", // the most it does; it may always look and change data
+  does: "Send", // the most it does; it may always look and change data. Several: ["Spend", "Send"]
   about: "sends a reminder",
   async run(job, ctx) {
     const old = await job.step("find", () => ctx.db.query("select id, text from notes where at < now() - interval '30 days'"))
@@ -336,6 +336,8 @@ export default trigger({
   a step. What `run` answers in words shows as its last run.
 - It runs as its maker, with their rights, once they say yes to it on their Approvals page. A change to its code, or a new maker,
   asks again; until then it does not run. A trigger that says it does Edit may not call a Send, Spend or Delete tool.
+  One that does more than one risky thing lists them all, `does: ["Spend", "Send"]` for paid lookups whose answers it
+  emails: its yes names each ("At most it sends and spends"), and it may call only those.
 - Its plugin's Details page lists it: what starts it, what it does, who said yes, its last run, and On, Stopped or
   Needs a yes. `triggers.jobs` shows its latest runs and why one failed; `triggers.run` runs it once now;
   `triggers.start` starts it again after it stopped.

@@ -348,8 +348,11 @@ export type TriggerDef<I = any> = {
   /** Its name on the plugin's Details page, in a few words: "Remind late payers". */
   title: string
   on: TriggerOn
-  /** The most it does: View, Edit, Send, Spend or Delete. Its maker's yes is for that. */
-  does: Does
+  /**
+   * The most it does: View, Edit, Send, Spend or Delete, or a list when it does more than one risky thing, like
+   * ["Spend", "Send"] for a job that pays for lookups and emails the result. Its maker's yes is for all of them.
+   */
+  does: Does | Does[]
   /** What it does, in a few words for its Details line: "sends email". */
   about?: string
   /** The work. What it answers in words ("3 sent") shows as its last run. */

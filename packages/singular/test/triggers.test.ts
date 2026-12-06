@@ -7,7 +7,7 @@ import path from "node:path"
 import { test } from "node:test"
 import { createHmac } from "node:crypto"
 import { describe, due, parseCron } from "../base/triggers/cron.ts"
-import { actsAs, duration, type TriggersApi } from "../base/triggers/index.ts"
+import { actsAs, duration, effectsOf, mayDo, type TriggersApi } from "../base/triggers/index.ts"
 import { signStandard } from "../base/triggers/signature.ts"
 import type { ApprovalsApi } from "../base/approvals/index.ts"
 import { plainWords } from "../base/activity/index.ts"
@@ -569,6 +569,95 @@ export default tool({ does: "Edit", about: "Tidy.", run: async (_i, ctx) => { aw
     const p = r.plugins.find((x) => x.name === "notes")!
     assert.equal(p.state, "failed")
     assert.match(p.problem!, /triggers\/bad\.ts: "whenever" is not a schedule: five fields/)
+  } finally {
+    await loader.stop()
+    rm(root)
+  }
+})
+
+test("a trigger may say it does several risky things: its yes names them all, and it does no more", async () => {
+  assert.deepEqual(effectsOf("Send"), ["Send"])
+  assert.deepEqual(effectsOf(["Send", "Spend"]), ["Send", "Spend"])
+  assert.deepEqual(effectsOf(["Spend", "Edit", "Send", "Spend"]), ["Send", "Spend"], "the usual order, no repeats, View and Edit left out")
+  assert.deepEqual(effectsOf(["View", "Edit"]), ["Edit"])
+  assert.equal(effectsOf([]), undefined)
+  assert.equal(effectsOf(["Send", "Fly"]), undefined)
+  assert.equal(mayDo("Send", "Send"), true, "one kind, as before")
+  assert.equal(mayDo("Send", "Spend"), false)
+  assert.equal(mayDo(["Spend", "Send"], "Send"), true)
+  assert.equal(mayDo(["Spend", "Send"], "Delete"), false)
+  assert.equal(mayDo("Send, Spend", "Spend"), true, "a saved row's words")
+
+  const both = {
+    ...notes(),
+    "tools/look_up.ts": `import { tool } from "@eliasstravik/singular"
+export default tool({ does: "Spend", about: "A paid lookup.", run: async () => ({ boss: "Maja" }) })
+`,
+    "tools/mail.ts": `import { tool } from "@eliasstravik/singular"
+export default tool({ does: "Send", about: "Mail someone.", input: { type: "object", properties: { to: { type: "string" } } }, run: async (i, ctx) => { await ctx.db.query("insert into notes (text) values ($1)", ["mailed " + i.to]); return 1 } })
+`,
+    "tools/clear.ts": `import { tool } from "@eliasstravik/singular"
+export default tool({ does: "Delete", about: "Delete every note.", run: async (_i, ctx) => ({ deleted: (await ctx.db.query("delete from notes returning id")).length }) })
+`,
+    "tools/go.ts": `import { tool } from "@eliasstravik/singular"
+export default tool({ does: "Edit", about: "Go.", input: { type: "object", properties: { clear: { type: "boolean" } } }, run: async (i, ctx) => { await ctx.emit!("go", i); return 1 } })
+`,
+    "triggers/reach.ts": `import { trigger } from "@eliasstravik/singular"
+export default trigger({ title: "Reach out", on: { event: "go" }, does: ["Spend", "Send"], about: "looks up the boss and mails them",
+  async run(job) {
+    const boss = await job.step("look", () => job.call("notes.look_up"))
+    await job.step("mail", () => job.call("notes.mail", { to: boss.boss }))
+    if (job.input?.clear) await job.step("clear", () => job.call("notes.clear"))
+    return "1 mailed"
+  } })
+`,
+    "triggers/quiet.ts": `import { trigger } from "@eliasstravik/singular"
+export default trigger({ title: "Pay and send", on: { event: "never" }, does: ["Send", "Spend"], run() {} })
+`,
+  }
+  const s = await dev({ notes: both })
+  try {
+    await s.triggers.settle()
+    const asked = (await s.approvals.waiting()).filter((a) => a.kind === "Trigger")
+    const about = Object.fromEntries(asked.map((a) => [a.title, a.about]))
+    assert.match(about["Let Reach out run on its own?"]!, /it looks up the boss and mails them\. At most it sends and spends\. On its own it runs as you/)
+    assert.match(about["Let Pay and send run on its own?"]!, /it sends and spends\. On its own it runs as you/)
+    const list = (await s.loader.call("triggers.list", { plugin: "notes" }, OWNER)) as any[]
+    assert.deepEqual(
+      list.map((t) => [t.title, t.does]),
+      [
+        ["Pay and send", "Send, Spend"],
+        ["Reach out", "Send, Spend"],
+      ],
+    )
+    assert.match(list[0].line, /· sends and spends ·/)
+    assert.match(list[1].line, /· looks up the boss and mails them · at most it sends and spends ·/)
+    await s.yesToAll()
+
+    await s.loader.call("notes.go", {}, OWNER)
+    await s.triggers.settle()
+    let job = ((await s.loader.call("triggers.jobs", { plugin: "notes", trigger: "reach" }, OWNER)) as any[])[0]
+    assert.equal(job.state, "done", job.error)
+    let texts = ((await s.loader.call("notes.list", {}, OWNER)) as any[]).map((n) => n.text)
+    assert.ok(texts.includes("mailed Maja"), "it spent and sent")
+
+    await s.loader.call("notes.go", { clear: true }, OWNER)
+    await s.triggers.settle()
+    job = ((await s.loader.call("triggers.jobs", { plugin: "notes", trigger: "reach" }, OWNER)) as any[])[0]
+    assert.match(job.error, /says the most it does is Send and Spend, and notes.clear does Delete/)
+    texts = ((await s.loader.call("notes.list", {}, OWNER)) as any[]).map((n) => n.text)
+    assert.ok(texts.length >= 2, "nothing deleted")
+  } finally {
+    await s.close()
+  }
+
+  const root = repo({ notes: { ...notes(), "triggers/bad.ts": `import { trigger } from "@eliasstravik/singular"\nexport default trigger({ title: "Bad", on: { event: "go" }, does: [], run() {} })\n` } }, { people: true, triggers: true })
+  const loader = new Loader(root, { mode: "dev", log: () => {} })
+  try {
+    const r = await loader.start()
+    const p = r.plugins.find((x) => x.name === "notes")!
+    assert.equal(p.state, "failed")
+    assert.match(p.problem!, /triggers\/bad\.ts must say the most it does: .*or a list of them/)
   } finally {
     await loader.stop()
     rm(root)
