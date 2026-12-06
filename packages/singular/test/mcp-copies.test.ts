@@ -96,6 +96,7 @@ test("one agent file link serves the same file six times across two copies", asy
           fileStream: async () => ({ ...file, stream: Readable.from(["Share receipt"]) }),
         } : undefined,
         provide: (name: string, value: any) => { if (name === "connection") connection = value },
+        give: () => {},
         route: (path: string, fn: import("../src/types.ts").Handler) => { if (path === "/agent") route = fn },
         tool: () => {},
         onStarted: () => {},

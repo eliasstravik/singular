@@ -139,6 +139,12 @@ export type ToolCtx = {
    * shares the turns. A request through the account of the same name waits by itself.
    */
   limits?: { wait: (name: string) => Promise<number> }
+  /**
+   * From the Agent connection: run a program the plugin keeps (a saved workflow) in the sandbox, with only the functions
+   * it gives, by name. Given an id, the run is kept: taken up again (after a restart, a step tried again), it gets the
+   * answers its calls had and makes none twice. See docs/agents.md, "A plugin's programs".
+   */
+  sandbox?: SandboxCtx
   [given: string]: unknown
 }
 
@@ -173,6 +179,49 @@ export type ToolDef<I = any, O = any> = {
 export type Ask = { title?: string; about?: string; kind?: string; input?: unknown; spend?: number }
 
 /** One plugin's corner of the database. Every statement runs as the plugin's own role, in its own schema. */
+// ---------- the sandbox, for plugins (base/agent/programs.ts) ----------
+
+export type ProgramLimits = {
+  /** The whole run, calls included, in milliseconds: at most an hour. */
+  ms?: number
+  /** Calls to its functions in one run: at most 1,000. */
+  calls?: number
+  /** The program's own memory, in bytes: at most 64 MB. */
+  memory?: number
+  /** Its answer, as JSON: past this the run fails (too_big). At most 24,000 characters. */
+  answer?: number
+}
+
+export type ProgramRun = {
+  /** The program: an async function called with input, `async (row) => { … }`, or a body with return. */
+  code: string
+  /** What it is called with (JSON). */
+  input?: unknown
+  /** The only functions it may call, as globals by these names. Each gets the program's arguments (JSON). */
+  functions: Record<string, (...args: any[]) => unknown>
+  /** Keep the run under this id (in this plugin): taken up again with the same id, no call is made twice. */
+  id?: string
+  limits?: ProgramLimits
+}
+
+export type ProgramRan = ({ ok: true; result: unknown; logs: string[]; truncated?: boolean } | { ok: false; error: { code: string; message: string; detail?: unknown }; logs: string[] }) & {
+  /** Calls made to the functions this time. */
+  made: number
+  /** Calls answered from the run's record (taken up again), not made. */
+  replayed: number
+  /** The run had finished before: its answer, given again without running. */
+  kept?: boolean
+}
+
+export type SandboxCtx = {
+  /** Run a program with only these functions. Throws only what a function threw that is not an Error (a trigger's pause), or not_running when Singular stops; the run is then taken up again with the same id. */
+  run: (o: ProgramRun) => Promise<ProgramRan>
+  /** A kept run: how far it got. */
+  get: (id: string) => Promise<{ id: string; state: "running" | "done" | "failed"; result?: unknown; error?: unknown; calls: number; startedAt: string; endedAt?: string } | undefined>
+  /** Let go of a kept run and its record: the same id starts afresh. */
+  forget: (id: string) => Promise<void>
+}
+
 export type Db = {
   query: <T = any>(sql: string, params?: unknown[]) => Promise<T[]>
   one: <T = any>(sql: string, params?: unknown[]) => Promise<T | undefined>

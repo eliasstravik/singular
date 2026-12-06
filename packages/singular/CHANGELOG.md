@@ -67,6 +67,10 @@ once, by 0.0.1.
   counted; above either they ask as before. Approvals lists them under Allowed without asking, each with Revoke
   (`approvals.standing`, `approvals.revoke`).
 
+- The sandbox for plugins: `ctx.sandbox.run({ code, input, functions, id, limits })` runs a program a plugin keeps (a
+  saved workflow) with only the functions it gives, by name, and limits per run. Given an id, the run is kept: taken
+  up again after a restart or a stop, it gets the answers its calls had and makes none twice. Base plugins:
+  `need("sandbox").for(plugin)`.
 - Clients: desktop and phone apps, stations, connectors and other programs, each one folder `clients/<name>/` with a
   `client.json` (`client.schema.json`). The owner lets each one in on Approvals, and again when what it reaches
   changes; Settings, Clients lists them, what is signed in through each (End sign-in is a page of its own) and builds.
