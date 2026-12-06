@@ -19,7 +19,8 @@
   address browsers are also told to keep to https for a year), 30 days from
   last use; a form from another site is refused. Removing a member ends every session and agent connection of theirs.
 - **Share.** Checked on every tool call and every page, for people and their agents alike. A send, spend or delete by
-  an agent waits for its person's yes; no tool answers an approval. So does an agent's change to code (`plugins.save`,
+  an agent waits for its person's yes; no tool answers an approval. A paid call inside a standing yes runs at once:
+  only the person's own click makes one, for one tool, capped a run and a month, and revoking it asks again. So does an agent's change to code (`plugins.save`,
   `add`, `switch`: the card lists every file, each tool's label, the accounts and addresses, and runs only that exact
   draft), to who gets in (invitations, roles, reset links, the second step, handing over, Share's general access,
   Sharing outside, work accounts), to where it runs (`hosting.update`) and to a webhook's secret. A person's own click

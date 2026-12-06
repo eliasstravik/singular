@@ -122,16 +122,16 @@ export function setChatKeys(keys: Record<string, string> | undefined, link?: str
 }
 
 /** Answer an approval: the person's own click. In a chat it needs the card's own key. */
-export async function answer(id: string, yes: boolean, where: "approvals" | "page" | "chat", key?: string, values?: Record<string, string>) {
+export async function answer(id: string, yes: boolean, where: "approvals" | "page" | "chat", key?: string, values?: Record<string, string>, standing?: { perRun: number; perMonth: number }) {
   if (inChat) {
     const k = key ?? chatKeys.get(id)
     if (!k) throw new CallError("not_allowed", `This came after the screen opened: show it again, or answer it on the Approvals page${chatApprovals ? ` at ${chatApprovals}` : ""}.`)
-    const r = await bridge.callTool("answer", { id, yes, key: k, ...(values ? { values } : {}) })
+    const r = await bridge.callTool("answer", { id, yes, key: k, ...(values ? { values } : {}), ...(standing ? { standing } : {}) })
     const out = r.structuredContent ?? {}
     if (r.isError || out.ok === false) throw new CallError(out.error ?? "failed", out.message ?? "It did not work.")
     return out
   }
-  const res = await fetch("/_approvals/answer", { method: "POST", headers: { "content-type": "application/json", "x-singular": "1" }, body: JSON.stringify({ id, yes, where, ...(values ? { values } : {}) }) })
+  const res = await fetch("/_approvals/answer", { method: "POST", headers: { "content-type": "application/json", "x-singular": "1" }, body: JSON.stringify({ id, yes, where, ...(values ? { values } : {}), ...(standing ? { standing } : {}) }) })
   const r = await res.json()
   if (!r.ok) throw new CallError(r.error, r.message)
   return r.result

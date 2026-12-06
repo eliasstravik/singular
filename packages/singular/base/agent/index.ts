@@ -452,7 +452,7 @@ export default plugin({
         name: "answer",
         title: serverText("server.agent.answerAnApproval"),
         description: "For the approval card in the chat only: the person's own Approve or Decline. It needs the card's own key, which agents never get.",
-        inputSchema: { type: "object", properties: { id: { type: "string" }, yes: { type: "boolean" }, key: { type: "string" }, values: { type: "object", additionalProperties: { type: "string" } } }, required: ["id", "yes", "key"] },
+        inputSchema: { type: "object", properties: { id: { type: "string" }, yes: { type: "boolean" }, key: { type: "string" }, values: { type: "object", additionalProperties: { type: "string" } }, standing: { type: "object", properties: { perRun: { type: "number" }, perMonth: { type: "number" } }, required: ["perRun", "perMonth"] } }, required: ["id", "yes", "key"] },
         _meta: appOnly,
       },
       {
@@ -829,6 +829,13 @@ export default plugin({
     /** What `call` and `show` answer: what the agent reads, and for the chat's page only, what it draws (_meta). */
     type Out = { out: unknown; meta?: Record<string, unknown>; text?: string; items?: Item[] }
 
+    /** A call a standing yes approved at once: its answer as if it had run straight away, or its refusal. */
+    const ranUnderStanding = (card: { id: string; state: string; outcome?: unknown }) => {
+      const o = card.outcome as any
+      if (card.state === "done" && o?.ok) return { ok: true, result: o.result, approved: { id: card.id, standing: true } }
+      throw new Refusal((o?.error as any) ?? "failed", String(o?.message ?? "It did not run."), o?.detail)
+    }
+
     const call = async (person: Person, args: any, link: string, scope: Scope): Promise<Out> => {
       if (scope.grant || scope.id?.startsWith("l_")) {
         if (!(await liveGrant(person.id, scope))) throw new Refusal("not_allowed", "This connection has ended.")
@@ -875,8 +882,10 @@ export default plugin({
         const exact = asking?.input ?? input ?? {}
         const shown = input === undefined ? "" : ` ${JSON.stringify(input).slice(0, 300)}`
         const plain = known.about.replace(/\.$/, "")
-        const id = await approvals.ask({ tool, input: exact, person, answeredBy: "self", via: "agent", kind: asking?.kind ?? (ASKS.includes(known.does) ? known.does : "Change"), title: asking?.title ?? shortTitle(known.about), about: asking?.about ?? `Your agent asks: ${plain} (${tool}${shown})` })
+        const id = await approvals.ask({ tool, input: exact, person, answeredBy: "self", via: "agent", kind: asking?.kind ?? (ASKS.includes(known.does) ? known.does : "Change"), title: asking?.title ?? shortTitle(known.about), about: asking?.about ?? `Your agent asks: ${plain} (${tool}${shown})`, ...(asking?.spend !== undefined ? { spend: asking.spend } : {}) })
         const card = await approvals.get(id, person)
+        // Inside a standing yes of the person's: it ran at once, and this is its answer.
+        if (card && card.state !== "waiting") return { out: ranUnderStanding(card) }
         return {
           out: {
             waitingForApproval: true,
@@ -1007,7 +1016,8 @@ export default plugin({
       if (given.length !== Buffer.from(want).length || !timingSafeEqual(given, Buffer.from(want))) throw new Refusal("not_allowed", serverText("server.agent.onlyThePersonSOwnClick"))
       const approvals = ctx.need<ApprovalsApi>("approvals")
       if (!approvals) throw new Refusal("no_such_tool", serverText("server.agent.nothingHereHoldsApprovalsAddBase", { config: brand.config }))
-      return { out: await approvals.answer(id, person, !!args?.yes, "chat", args?.values && typeof args.values === "object" ? args.values : undefined) }
+      const standing = args?.standing && typeof args.standing === "object" ? { perRun: Number(args.standing.perRun), perMonth: Number(args.standing.perMonth) } : undefined
+      return { out: await approvals.answer(id, person, !!args?.yes, "chat", args?.values && typeof args.values === "object" ? args.values : undefined, standing) }
     }
 
     // ---------- the protocol ----------

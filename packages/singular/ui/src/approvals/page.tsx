@@ -97,8 +97,64 @@ export function ApprovalsPage() {
           </EmptyHeader>
         </Empty>
       )}
+      <Allowed />
       <History rows={l.data.answered} me={me} />
     </div>
+  )
+}
+
+type StandingView = { id: string; tool: string; plugin: string; perRun: number; perMonth: number; spentThisMonth: number; leftThisMonth: number; callsThisMonth: number; madeAt: string }
+
+/** The tools you said yes to in advance, with what they spent this month, each with Revoke. Hidden while there are none. */
+function Allowed() {
+  const f = useFormat()
+  const l = useTool<{ standing: StandingView[] }>("approvals.standing")
+  const [busy, setBusy] = React.useState<string | null>(null)
+  const rows = l.data?.standing ?? []
+  if (!rows.length) return null
+  const usd = (n: number) => f.money(n, "USD")
+  return (
+    <section aria-labelledby="allowed" className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <h2 id="allowed" className="text-base font-semibold">
+          {f.t("approvals.allowed")}
+        </h2>
+        <p className="max-w-[65ch] text-sm text-pretty text-muted-foreground">{f.t("approvals.allowedHint")}</p>
+      </div>
+      <ul className="divide-y rounded-lg border">
+        {rows.map((s) => (
+          <li key={s.id} className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:gap-4 sm:px-4">
+            <div className="grid min-w-0 flex-1 gap-1">
+              <p className="text-sm font-medium">
+                {s.plugin} <span className="font-mono text-xs font-normal text-muted-foreground">{s.tool}</span>
+              </p>
+              <p className="text-sm text-muted-foreground tabular-nums">{f.t("approvals.allowedCaps", { run: usd(s.perRun), month: usd(s.perMonth) })}</p>
+              <p className="text-xs text-muted-foreground tabular-nums">{f.t("approvals.allowedSpent", { spent: usd(s.spentThisMonth), month: usd(s.perMonth), calls: s.callsThisMonth })}</p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy === s.id}
+              onClick={async () => {
+                setBusy(s.id)
+                try {
+                  await call("approvals.revoke", { id: s.id })
+                  toast.success(f.t("approvals.revoked"))
+                  changed()
+                } catch (e: any) {
+                  toast.error(e.message)
+                } finally {
+                  setBusy(null)
+                }
+              }}
+            >
+              {busy === s.id ? <Spinner /> : null}
+              {f.t("approvals.revoke")}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
