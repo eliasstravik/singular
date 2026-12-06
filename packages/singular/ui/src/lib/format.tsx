@@ -7,6 +7,8 @@ import { enGB, enUS } from "react-day-picker/locale"
 import en from "../../../messages/en.json"
 import { type Format, type Lang, localeFor, makeFormat, type Messages, pickLang, setLanguages } from "../../../src/i18n-core.ts"
 import { useTool } from "./hooks"
+import { call } from "./api"
+import { hearWords, pluginMessages, setPluginMessages, wordsVersion } from "./words"
 
 export { LANGS, langName, type Lang, type Format } from "../../../src/i18n-core.ts"
 
@@ -64,11 +66,24 @@ export function roleName(f: Format, role: string): string {
   return name === key ? role : name
 }
 
+export { setPluginMessages } from "./words"
+
+/** Plugins whose words were asked for once, for a part drawn without a screen. */
+const asked = new Set<string>()
+
 /** A plugin's own words over the frame's: its messages/<lang>.json, a missing one in English, then the frame's. */
 export function usePluginFormat(plugin: string | undefined): Format {
   const base = useFormat()
-  const m = useTool<Partial<Record<Lang, Messages>>>(plugin ? "ui.messages" : null, plugin ? { plugin } : undefined)
-  return React.useMemo(() => (plugin && m.data ? makeFormat(base.lang, base.locale, { en: { ...FRAME.en, ...(m.data.en ?? {}) }, [base.lang]: { ...(FRAME[base.lang] ?? {}), ...(m.data[base.lang] ?? {}) } }, FRAME.en!) : base), [plugin, m.data, base])
+  const v = React.useSyncExternalStore(hearWords, wordsVersion, wordsVersion)
+  const m = plugin ? pluginMessages(plugin) : undefined
+  React.useEffect(() => {
+    if (!plugin || pluginMessages(plugin) || asked.has(plugin)) return
+    asked.add(plugin)
+    call<Partial<Record<Lang, Messages>>>("ui.messages", { plugin })
+      .then((x) => setPluginMessages(plugin, x ?? {}))
+      .catch(() => asked.delete(plugin))
+  }, [plugin])
+  return React.useMemo(() => (plugin && m ? makeFormat(base.lang, base.locale, { en: { ...FRAME.en, ...(m.en ?? {}) }, [base.lang]: { ...(FRAME[base.lang] ?? {}), ...(m[base.lang] ?? {}) } }, FRAME.en!) : base), [plugin, m, base, v])
 }
 
 /** The calendar's own words and first weekday, for the language and region in use. */
