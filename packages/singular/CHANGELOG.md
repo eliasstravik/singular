@@ -58,6 +58,10 @@ once, by 0.0.1.
   and `ctx.limits.wait(name)` waits its turn. At most that many start in any period across every job and box on the
   database; the rest wait, none fails. A request through the account of the same name (`ctx.accounts.fetch`, a
   `wraps/` tool) waits by itself.
+- A trigger may say it does several risky things: `does: ["Spend", "Send"]` for a job that pays for lookups and emails
+  the result. Its maker's yes on Approvals names every one (also beside its own `about` words), its Details line and
+  `triggers.list` too, and its job may call only tools that do those (or look and change data). One kind, `does:
+  "Send"`, works as before.
 - Clients: desktop and phone apps, stations, connectors and other programs, each one folder `clients/<name>/` with a
   `client.json` (`client.schema.json`). The owner lets each one in on Approvals, and again when what it reaches
   changes; Settings, Clients lists them, what is signed in through each (End sign-in is a page of its own) and builds.

@@ -18,7 +18,7 @@ import path from "node:path"
 import { brand } from "../../src/brand.ts"
 import { alertOut } from "../../src/alert.ts"
 import { logActor, requestLog } from "../../src/logline.ts"
-import { type Db, DOES, type Job, type Person, plugin, type PluginInfo, Refusal, type Schema, type TriggerDef } from "../../src/index.ts"
+import { type Db, DOES, type Does, type Job, type Person, plugin, type PluginInfo, Refusal, type Schema, type TriggerDef } from "../../src/index.ts"
 import { sendJson } from "../../src/page.ts"
 import type { ApprovalsApi } from "../approvals/index.ts"
 import type { StorageApi } from "../storage/index.ts"
@@ -41,7 +41,7 @@ const BODY_LIMIT = 1024 * 1024
 const QUEUE = "triggers"
 const SCHEDULES = "trigger-schedules"
 
-type Def = TriggerDef & { name: string; plugin: string; hash: string; kind: "schedule" | "webhook" | "event"; spec: string; cron?: Cron; signature?: Signature; event?: string }
+type Def = Omit<TriggerDef, "does"> & { does: string; effects: Does[]; name: string; plugin: string; hash: string; kind: "schedule" | "webhook" | "event"; spec: string; cron?: Cron; signature?: Signature; event?: string }
 
 type Row = {
   plugin: string
@@ -128,8 +128,36 @@ const DOES_WORDS: Record<string, string> = { View: "only looks", Edit: "changes 
 export const actsAs = (p: Person | undefined): Person | undefined => (p && (p.kind ?? "member") === "member" ? p : undefined)
 const starterOf = (p: Person): Starter => ({ id: p.id, name: p.name, role: p.role, ...(p.kind ? { kind: p.kind } : {}) })
 
-/** Whether a trigger that says it does `most` may run a tool that does `does`: looking and changing data always; a send, spend or delete only when it said so. */
-export const mayDo = (most: string, does: string) => does === "View" || does === "Edit" || does === most
+/** "a", "a and b", "a, b and c". */
+const and = (xs: string[]) => (xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`)
+
+/**
+ * What a trigger says it does, as a list in the usual order without repeats: "Send" or ["Spend", "Send"]. View and
+ * Edit leave a list that has a send, spend or delete, as they are always allowed; undefined when it is not one.
+ */
+export function effectsOf(does: unknown): Does[] | undefined {
+  const list = Array.isArray(does) ? does : [does]
+  if (!list.length || list.some((x) => !DOES.includes(x))) return undefined
+  const out = DOES.filter((x) => list.includes(x))
+  const risky = out.filter((x) => x !== "View" && x !== "Edit")
+  return risky.length ? risky : [out.at(-1)!]
+}
+
+/** What it does, in words: "sends", "sends and spends", "changes data". */
+const doesWords = (effects: readonly string[]) => and(effects.map((x) => DOES_WORDS[x]!))
+
+/** Its own words for what it does, then every send, spend or delete it may do; or those words alone. */
+const doesLine = (d: { about?: string; effects: readonly string[] }, glue: string) => {
+  const about = d.about?.trim()
+  const risky = d.effects.filter((x) => x !== "View" && x !== "Edit")
+  return about ? `${about}${risky.length ? `${glue}${doesWords(risky)}` : ""}` : doesWords(d.effects)
+}
+
+/**
+ * Whether a trigger that says it does `most` (one kind, or a list) may run a tool that does `does`: looking and
+ * changing data always; a send, spend or delete only when it said so.
+ */
+export const mayDo = (most: string | readonly string[], does: string) => does === "View" || does === "Edit" || (typeof most === "string" ? most.split(/,\s*/) : most).includes(does)
 
 let shutdown: (() => Promise<void>) | undefined
 
@@ -186,12 +214,13 @@ export default plugin({
         const d = (await ctx.importFresh(file, p.dir)).default as TriggerDef | undefined
         if (!d || typeof d.run !== "function") throw new Error(`${where} has no default export with a run function. Write: export default trigger({ title, on, does, run })`)
         if (typeof d.title !== "string" || !d.title.trim()) throw new Error(`${where} needs a "title": its name in a few words, like "Remind late payers".`)
-        if (!DOES.includes(d.does)) throw new Error(`${where} must say the most it does: ${DOES.join(", ")}.`)
+        const effects = effectsOf(d.does)
+        if (!effects) throw new Error(`${where} must say the most it does: ${DOES.join(", ")}, or a list of them, like ["Spend", "Send"].`)
         const on = d.on as Record<string, unknown> | undefined
         const keys = on && typeof on === "object" ? Object.keys(on) : []
         if (keys.length !== 1 || !["schedule", "webhook", "event"].includes(keys[0]!)) throw new Error(`${where} needs "on": { schedule: "0 9 * * 1-5" }, { webhook: "standard" } or { event: "paid" }.`)
         const kind = keys[0] as Def["kind"]
-        const base: Def = { ...d, name: m[1]!, plugin: p.name, hash: createHash("sha256").update(fs.readFileSync(file)).digest("hex").slice(0, 16), kind, spec: "" }
+        const base: Def = { ...d, does: effects.join(", "), effects, name: m[1]!, plugin: p.name, hash: createHash("sha256").update(fs.readFileSync(file)).digest("hex").slice(0, 16), kind, spec: "" }
         if (kind === "schedule") {
           try {
             base.cron = parseCron(String(on!.schedule))
@@ -260,7 +289,8 @@ export default plugin({
       const ap = approvals()
       if (!ap) return
       if (r.asked) await ap.withdraw(r.asked).catch(() => {})
-      const does = d.about?.trim() || DOES_WORDS[d.does]!
+      // Every risky thing it may do is named, also when its own words say what it does.
+      const does = doesLine(d, ". At most it ")
       const id = await ap.ask({
         tool: "triggers.approve",
         input: { plugin: d.plugin, trigger: d.name, hash: d.hash },
@@ -491,7 +521,7 @@ export default plugin({
         },
         call: async (tool, input) => {
           const t = ctx.tools().find((x) => x.name === tool)
-          if (t && !mayDo(d.does, t.does)) throw new Refusal("not_allowed", `${d.title} says the most it does is ${d.does}, and ${tool} does ${t.does}. Change its "does" (its maker is asked again).`)
+          if (t && !mayDo(d.effects, t.does)) throw new Refusal("not_allowed", `${d.title} says the most it does is ${and(d.effects)}, and ${tool} does ${t.does}. Change its "does" (its maker is asked again).`)
           return ctx.call(tool, input ?? {}, runner, { via: "person", trigger: id }) as any
         },
       }
@@ -642,7 +672,7 @@ export default plugin({
       const r = (await row(d.plugin, d.name))!
       const maker = await makerOf(d.plugin)
       const you = (id: string | null | undefined, name: string) => (id === person.id ? "You" : name)
-      const parts = [whenWords(d), d.about?.trim() || DOES_WORDS[d.does]!]
+      const parts = [whenWords(d), doesLine(d, " · at most it ")]
       const why = await blocked(d, r, maker)
       if (hasYes(r, maker)) parts.push(`${you(r.approved_by, maker!.name)} said yes ${await dayWords(r.approved_at!)}`)
       else {
