@@ -73,9 +73,11 @@ test("in a chat's page: never a message's id on screen, and a tab drawn at once 
     const r = await tabTimes(page, host.url)
     assert.deepEqual(r.keys, [], "a message's id showed in place of its words")
     for (const step of r.steps.slice(2)) {
-      // Its words and code were here already: no screen and no words asked for, and drawn well inside one trip.
+      // Its words and code were here already: no screen and no words asked for (every call is logged, so this is the
+      // proof of no trip), and drawn at once. A few ms here, but a busy CI machine once took 583 ms: the bound only
+      // catches a tab that hangs.
       assert.deepEqual(step.calls.filter((c) => c.startsWith("screen") || c.includes("ui.messages")), [], `${step.step} asked again: ${step.calls.join(", ")}`)
-      assert.ok(step.ms < 250, `${step.step} took ${step.ms} ms`)
+      assert.ok(step.ms < 2000, `${step.step} took ${step.ms} ms`)
     }
   } finally {
     await browser.close()
