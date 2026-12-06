@@ -1,6 +1,6 @@
 import { serverText } from "../../src/i18n.ts"
 // Activity: one line for every change, send, spend and delete. Who did it (a person, their agent, or a trigger that
-// runs as its maker), in which plugin, and how it went. The lines are written after every tool call that ran, and by
+// runs as its starter or its maker), in which plugin, and how it went. The lines are written after every tool call that ran, and by
 // the base's own work (a backup, an update, a stored sign-in used). Kept for a set time (a year unless the owner sets
 // another, or for ever), cleared within the hour once past it; owners and admins read them in Settings, newest first.
 import { type Db, type Person, plugin, Refusal, type Schema } from "../../src/index.ts"

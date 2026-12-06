@@ -7,7 +7,7 @@ import path from "node:path"
 import { test } from "node:test"
 import { createHmac } from "node:crypto"
 import { describe, due, parseCron } from "../base/triggers/cron.ts"
-import { duration, type TriggersApi } from "../base/triggers/index.ts"
+import { actsAs, duration, type TriggersApi } from "../base/triggers/index.ts"
 import { signStandard } from "../base/triggers/signature.ts"
 import type { ApprovalsApi } from "../base/approvals/index.ts"
 import { plainWords } from "../base/activity/index.ts"
@@ -16,6 +16,7 @@ import { BASE_ON } from "../src/new.ts"
 import { DEV_OWNER, Loader } from "../src/loader.ts"
 import { type Log, realLog } from "../src/logline.ts"
 import type { QueueApi } from "../src/queue.ts"
+import type { Person } from "../src/index.ts"
 import { notes, repo, rm, write } from "./helpers.ts"
 
 const OWNER = DEV_OWNER
@@ -129,7 +130,7 @@ test("a schedule runs as its maker only after their yes; a code change asks agai
     const asked = (await s.approvals.waiting()).filter((a) => a.kind === "Trigger")
     assert.equal(asked.length, 1)
     assert.equal(asked[0]!.title, "Let Morning note run on its own?")
-    assert.match(asked[0]!.about, /^Every weekday 09:00, it adds a note\. It runs as you, with your rights/)
+    assert.match(asked[0]!.about, /^Every weekday 09:00, it adds a note\. On its own it runs as you, with your rights/)
     let t = (await s.details("notes")).triggers
     assert.deepEqual(
       t.map((x: any) => [x.title, x.state]),
@@ -343,6 +344,90 @@ export default tool({ does: "Edit", about: "Go.", input: { type: "object", prope
     const texts = ((await s.loader.call("notes.list", {}, OWNER)) as any[]).map((n) => n.text)
     assert.deepEqual(texts, ["Order more flour", "yes please"])
     assert.ok((await s.lines()).some((l) => l.title === "You declined: add the note no thanks" && l.detail === "Triggers · Trigger · nothing changed"), JSON.stringify(await s.lines()))
+  } finally {
+    await s.close()
+  }
+})
+
+test("a job a member starts from a tool runs as them; one that starts on its own runs as its maker; both are recorded", async () => {
+  const plugin = {
+    ...notes(),
+    "tools/stamp.ts": `import { tool } from "@eliasstravik/singular"
+export default tool({ does: "Edit", about: "Add a note with who is acting.", run: (_i, ctx) => ctx.db.one("insert into notes (text) values ($1) returning *", ["by " + ctx.person.name]) })
+`,
+    "tools/go.ts": `import { tool } from "@eliasstravik/singular"
+export default tool({ does: "Edit", about: "Go.", input: { type: "object", properties: { later: { type: "boolean" } } }, run: async (i, ctx) => { await ctx.emit!("go", i); return 1 } })
+`,
+    "triggers/stamp.ts": `import { trigger } from "@eliasstravik/singular"
+export default trigger({ title: "Stamp", on: { event: "go" }, does: "Edit",
+  async run(job) {
+    if (job.input?.later) await job.wait("later", "1 hour")
+    await job.step("stamp", () => job.call("notes.stamp"))
+    return "stamped"
+  } })
+`,
+  }
+  const s = await dev({ notes: plugin })
+  const kaj: Person = { id: "m_kaj", name: "Kaj", role: "Member" }
+  const texts = async () => ((await s.loader.call("notes.list", {}, OWNER)) as any[]).map((n) => n.text)
+  const jobs = async () => (await s.loader.call("triggers.jobs", { plugin: "notes", trigger: "stamp" }, OWNER)) as any[]
+  try {
+    // Kaj, a member, may use Notes; its maker is the owner.
+    await s.loader.stop()
+    const { PGlite } = await import("@electric-sql/pglite")
+    const pg = new PGlite(`${s.root}/.singular/db`)
+    await pg.query("insert into plugin_members.members (id, email, name, role) values ('m_kaj', 'kaj@acme.example', 'Kaj', 'Member')")
+    await pg.close()
+    await s.loader.start()
+    // A new start gives Triggers and Approvals anew.
+    const triggers = s.loader.need<TriggersApi>("triggers")!
+    const approvals = s.loader.need<ApprovalsApi>("approvals")!
+    await s.loader.call("members.share_general", { plugin: "notes", general: "business" }, OWNER)
+    await triggers.settle()
+    for (const a of await approvals.waiting()) if (a.kind === "Trigger") await approvals.answerOnMachine(a.id, true)
+
+    // Kaj's call tells the event: the job runs as Kaj, on the maker's yes to its code.
+    await s.loader.call("notes.go", {}, kaj)
+    await triggers.settle()
+    assert.deepEqual(await texts(), ["Order more flour", "by Kaj"])
+    let j = (await jobs())[0]
+    assert.deepEqual([j.state, j.startedBy, j.runsAs], ["done", { id: "m_kaj", name: "Kaj" }, { id: "m_kaj", name: "Kaj" }])
+    let lines = await s.lines("Stamp")
+    assert.ok(lines.some((l) => l.title === "Stamp ran" && l.detail === "Notes · Edit · your trigger · started by Kaj · stamped"), JSON.stringify(lines))
+    let t = (await s.details("notes")).triggers[0]
+    assert.match(t.line, /You said yes today · last run today by Kaj, stamped$/, "the maker's yes and who ran it")
+
+    // Run by hand: as the one who ran it.
+    await s.loader.call("triggers.run", { plugin: "notes", trigger: "stamp" }, OWNER)
+    await triggers.settle()
+    assert.deepEqual((await texts()).at(-1), "by You")
+    j = (await jobs())[0]
+    assert.deepEqual([j.startedBy, j.runsAs], [{ id: OWNER.id, name: "You" }, { id: OWNER.id, name: "You" }])
+    t = (await s.details("notes")).triggers[0]
+    assert.match(t.line, /last run today, stamped$/, "the maker's own run names no one else")
+
+    // An event outside anyone's call: on its own, as its maker.
+    await triggers.emit("notes", "go", {})
+    await triggers.settle()
+    assert.deepEqual((await texts()).at(-1), "by You")
+    j = (await jobs())[0]
+    assert.deepEqual([j.startedBy, j.runsAs], [null, { id: OWNER.id, name: "You" }])
+
+    // Kaj starts one that waits; Notes stops being shared with Kaj meanwhile: it does not run as anyone else.
+    await s.loader.call("notes.go", { later: true }, kaj)
+    await triggers.settle()
+    assert.equal((await jobs())[0].state, "waiting")
+    await s.loader.call("members.share_general", { plugin: "notes", general: "invited" }, OWNER)
+    await triggers.settle({ hurry: true })
+    j = (await jobs())[0]
+    assert.equal(j.state, "failed")
+    assert.match(j.error, /Kaj who started it may no longer use Notes/)
+    assert.equal((await texts()).length, 4, "no stamp from it")
+
+    // A user or a device sets a job off; it runs as the maker.
+    assert.equal(actsAs({ id: "u_anna", name: "Anna", role: "Guest", kind: "user" }), undefined)
+    assert.equal(actsAs({ id: "d_desk", name: "Front desk", role: "Guest", kind: "device" }), undefined)
+    assert.equal(actsAs(kaj), kaj)
   } finally {
     await s.close()
   }

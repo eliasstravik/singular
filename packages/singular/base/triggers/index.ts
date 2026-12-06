@@ -2,8 +2,10 @@
 // triggers/ folder holds one file per trigger: what starts it (a schedule, a webhook, an event), the most it does, and
 // its work as a job of named steps. A finished step is not run again after a restart; a failed one is tried again
 // with growing waits, five times, then it stops and a line in Activity says why. A job may wait for a time or for a person's yes.
-// A trigger runs as its maker, with their rights, once they said yes to its code; a change to the code, or a new
-// maker, asks again. When and where a job runs is the shared job queue's (pg-boss, need("queue")): each start, retry
+// A trigger runs only once its maker said yes to its code; a change to the code, or a new maker, asks again. A job a
+// member starts from a tool (a run by hand, or an event their call tells) runs as that member, with their rights, and
+// records who started it; one that starts on its own (a schedule, a webhook, an event outside anyone's call, or one a
+// user or a device set off) runs as the maker. When and where a job runs is the shared job queue's (pg-boss, need("queue")): each start, retry
 // or end of a wait is a queue job for that time, which wakes one box at once. The job's steps and its record stay in
 // this plugin's own tables, and the box that runs it claims its row first (`for update skip locked`), so several boxes
 // on one database never run a job twice; a claim is renewed while the job runs, and a job whose box stopped renewing
@@ -61,9 +63,13 @@ type Row = {
   last_at: string | null
   last_ok: boolean | null
   last_note: string | null
+  last_by: Starter | null
 }
 
-type JobRow = { id: string; plugin: string; trigger: string; slot: string | null; input: unknown; state: string; run_at: string; tries: number; error: string | null; note: string | null; made_at: string; done_at: string | null; claimed_by?: string | null; claimed_at?: string | null; request_id: string | null }
+/** Who a job runs as, kept with it. */
+type Starter = { id: string; name: string; role: Person["role"]; kind?: Person["kind"] }
+
+type JobRow = { id: string; plugin: string; trigger: string; slot: string | null; input: unknown; started_by?: Starter | null; state: string; run_at: string; tries: number; error: string | null; note: string | null; made_at: string; done_at: string | null; claimed_by?: string | null; claimed_at?: string | null; request_id: string | null }
 
 /** This box's name on claims: different for every start. */
 const BOX = `${process.pid}-${randomBytes(4).toString("hex")}`
@@ -85,8 +91,8 @@ export type TriggersApi = {
   title: (id: string) => string | undefined
   /** Do now what the clock would do soon: ask for missing yeses, start due schedules (at `at`), run due jobs to their next wait. For tests and checks. */
   settle: (opts?: { at?: Date; hurry?: boolean }) => Promise<void>
-  /** Tell an event, as a plugin's code outside a tool call would. */
-  emit: (plugin: string, event: string, data?: unknown) => Promise<void>
+  /** Tell an event, as a plugin's code outside a tool call would (jobs run as each trigger's maker), or as a member's call would with `person` (they run as them). */
+  emit: (plugin: string, event: string, data?: unknown, person?: Person) => Promise<void>
   /** Hear every event a plugin tells (plugin.event): for events to agents. */
   onEvent: (fn: (plugin: string, event: string, data: unknown) => void) => void
   /** Every trigger, for singular audit: what starts it, the most it does, and a webhook's signature. */
@@ -117,6 +123,10 @@ export function duration(d: string | number): number {
 export const whose = (name: string) => (name === "You" ? "your" : `${name}'s`)
 
 const DOES_WORDS: Record<string, string> = { View: "only looks", Edit: "changes data", Send: "sends", Spend: "spends", Delete: "deletes" }
+
+/** The member a job a person started runs as; a user or a device sets a job off, and it runs as its maker. */
+export const actsAs = (p: Person | undefined): Person | undefined => (p && (p.kind ?? "member") === "member" ? p : undefined)
+const starterOf = (p: Person): Starter => ({ id: p.id, name: p.name, role: p.role, ...(p.kind ? { kind: p.kind } : {}) })
 
 /** Whether a trigger that says it does `most` may run a tool that does `does`: looking and changing data always; a send, spend or delete only when it said so. */
 export const mayDo = (most: string, does: string) => does === "View" || does === "Edit" || does === most
@@ -259,7 +269,7 @@ export default plugin({
         via: "person",
         kind: "Trigger",
         title: `Let ${d.title} run on its own?`,
-        about: `${whenWords(d)}, it ${does}. It runs as you, with your rights, without asking each time; a change to its code asks again.`,
+        about: `${whenWords(d)}, it ${does}. On its own it runs as you, with your rights, without asking each time; when a member starts it, it runs as them. A change to its code asks again.`,
       })
       await db().query("update triggers set asked = $3, asked_hash = $4, asked_for = $5 where plugin = $1 and name = $2", [d.plugin, d.name, id, r.hash, maker.id])
     }
@@ -281,15 +291,17 @@ export default plugin({
 
     // ---------- starting jobs ----------
 
-    const enqueue = async (d: Def, input: unknown, slot?: string): Promise<string | undefined> => {
+    /** A new job; `by` is the member who started it, which it runs as. */
+    const enqueue = async (d: Def, input: unknown, slot?: string, by?: Person): Promise<string | undefined> => {
       const id = newId()
-      const r = await db().one<{ id: string }>("insert into jobs (id, plugin, trigger, slot, input, request_id) values ($1, $2, $3, $4, $5::jsonb, $6) on conflict do nothing returning id", [
+      const r = await db().one<{ id: string }>("insert into jobs (id, plugin, trigger, slot, input, request_id, started_by) values ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb) on conflict do nothing returning id", [
         id,
         d.plugin,
         d.name,
         slot ?? null,
         JSON.stringify(input ?? null),
         requestLog.getStore()?.requestId ?? null,
+        by ? JSON.stringify(starterOf(by)) : null,
       ])
       if (r) await kick(r.id, undefined, d.kind === "schedule")
       return r?.id
@@ -320,7 +332,9 @@ export default plugin({
     }
 
     const eventHearers: ((plugin: string, event: string, data: unknown) => void)[] = []
-    const emit = async (from: string, event: string, data?: unknown) => {
+    /** `person`: whose call told it, when one did. A member's call starts each job as them. */
+    const emit = async (from: string, event: string, data?: unknown, person?: Person) => {
+      const by = actsAs(person)
       const e = String(event)
       const full = e.includes(".") ? e : `${from}.${e}`
       if (!/^[a-z][a-z0-9-]*\.[a-z][a-z0-9_-]*$/.test(full)) throw new Refusal("bad_input", `"${event}" is not an event name: lower case letters, digits, dashes and underscores.`)
@@ -339,10 +353,19 @@ export default plugin({
           if (await blocked(d, await row(d.plugin, d.name), maker)) continue
           // A trigger hears another plugin's events only while its maker may use that plugin.
           if (d.plugin !== from && maker && people() && !(await people()!.mayUse(maker, from))) continue
-          await enqueue(d, data ?? null)
+          // A job runs as the member whose call told the event, and only where they may use the trigger's plugin: it
+          // never takes the maker's rights in their place.
+          if (by && people() && !(await people()!.mayUse(by, d.plugin))) continue
+          await enqueue(d, data ?? null, undefined, by)
         }
     }
-    ctx.give("emit", (p) => (event: string, data?: unknown) => emit(p.name, event, data))
+    // Told from a job's own call, the job's starter carries on; a job that runs as its maker starts the next ones as
+    // theirs, so one maker's rights never pass to another maker's trigger.
+    const teller = async (call?: { person: Person; trigger?: string }) => {
+      if (!call?.trigger) return call?.person
+      return call.person.id === (await makerOf(call.trigger.split(".")[0]!))?.id ? undefined : call.person
+    }
+    ctx.give("emit", (p, call) => async (event: string, data?: unknown) => emit(p.name, event, data, await teller(call)))
 
     // ---------- running a job ----------
 
@@ -361,7 +384,21 @@ export default plugin({
         await kick(j.id, new Date(Date.now() + 60_000), d.kind === "schedule")
         return
       }
-      logActor(maker.id)
+      // Who it runs as: the member who started it, as they are now (a new role counts; one who left or lost the plugin
+      // stops it, never the maker in their place), else its maker.
+      let runner: Person = maker
+      if (j.started_by) {
+        const s = j.started_by
+        const now = people() ? await people()!.person(s.id) : s
+        const gone = !now ? `${s.name} who started it is no longer a member` : people() && !(await people()!.mayUse(now, d.plugin)) ? `${s.name} who started it may no longer use ${titleOf(d.plugin)}` : undefined
+        if (gone) {
+          await db().query("update jobs set state = 'failed', error = $2, done_at = now() where id = $1", [j.id, `It did not run: ${gone}.`])
+          return
+        }
+        runner = now!
+      }
+      logActor(runner.id)
+      const byLine = runner.id === maker.id ? [`${whose(maker.name)} trigger`] : [`${whose(maker.name)} trigger`, `started by ${runner.name === "You" ? "you" : runner.name}`]
       const gen = generation.get(d.plugin)
       const done = new Map<string, { state: string; result: any }>()
       for (const s of await db().query<{ name: string; state: string; result: any }>("select name, state, result from steps where job = $1", [j.id])) done.set(s.name, s)
@@ -429,7 +466,7 @@ export default plugin({
           const ap = approvals()
           if (!ap) throw new Error(`Waiting for a yes needs Approvals: add base:approvals to ${brand.config}.`)
           if (had?.state === "waiting") {
-            const a = await ap.get(had.result.approval, maker)
+            const a = await ap.get(had.result.approval, runner)
             if (!a || a.state === "waiting") throw new Pause(new Date(Date.now() + 5000))
             const yes = a.state === "done"
             await finish(n, { yes, by: a.answeredBy ?? null })
@@ -441,7 +478,7 @@ export default plugin({
           const aid = await ap.ask({
             tool: "triggers.yes",
             input: { job: j.id, step: n },
-            person: maker,
+            person: runner,
             answeredBy: ask.from === "admins" ? "admins" : "self",
             via: "person",
             kind: "Trigger",
@@ -455,16 +492,16 @@ export default plugin({
         call: async (tool, input) => {
           const t = ctx.tools().find((x) => x.name === tool)
           if (t && !mayDo(d.does, t.does)) throw new Refusal("not_allowed", `${d.title} says the most it does is ${d.does}, and ${tool} does ${t.does}. Change its "does" (its maker is asked again).`)
-          return ctx.call(tool, input ?? {}, maker, { via: "person", trigger: id }) as any
+          return ctx.call(tool, input ?? {}, runner, { via: "person", trigger: id }) as any
         },
       }
       try {
-        const tctx = ctx.toolCtx(d.plugin, maker, { via: "person", trigger: id })
+        const tctx = ctx.toolCtx(d.plugin, runner, { via: "person", trigger: id })
         const out = await d.run(job, tctx)
         const note = typeof out === "string" ? out.slice(0, 200) : typeof (out as any)?.note === "string" ? String((out as any).note).slice(0, 200) : null
         await db().query("update jobs set state = 'done', note = $2, error = null, done_at = now() where id = $1", [j.id, note])
-        await db().query("update triggers set last_at = now(), last_ok = true, last_note = $3 where plugin = $1 and name = $2", [d.plugin, d.name, note])
-        if (d.does !== "View") await activity()?.write({ title: `${d.title} ran`, detail: [titleOf(d.plugin), d.does, `${whose(maker.name)} trigger`, note ?? "finished"].join(" · "), plugin: d.plugin, member: maker.id, ok: true })
+        await db().query("update triggers set last_at = now(), last_ok = true, last_note = $3, last_by = $4::jsonb where plugin = $1 and name = $2", [d.plugin, d.name, note, JSON.stringify(starterOf(runner))])
+        if (d.does !== "View") await activity()?.write({ title: `${d.title} ran`, detail: [titleOf(d.plugin), d.does, ...byLine, note ?? "finished"].join(" · "), plugin: d.plugin, member: runner.id, ok: true })
       } catch (e: any) {
         if (e instanceof Pause) {
           await db().query("update jobs set state = $2, run_at = $3 where id = $1", [j.id, e.until.getTime() <= Date.now() ? "ready" : "waiting", e.until.toISOString()])
@@ -481,8 +518,8 @@ export default plugin({
         // Tried again five times: it stops, and its maker hears why.
         const line = `failed ${tries} times: ${msg}`
         await db().query("update jobs set state = 'failed', tries = $2, error = $3, done_at = now() where id = $1", [j.id, tries, msg])
-        await db().query("update triggers set state = 'stopped', stopped_why = $3, last_at = now(), last_ok = false, last_note = $3 where plugin = $1 and name = $2", [d.plugin, d.name, `last run ${line}`.slice(0, 1000)])
-        await activity()?.write({ title: `${d.title} stopped`, detail: [titleOf(d.plugin), d.does, `${whose(maker.name)} trigger`, line].join(" · "), plugin: d.plugin, member: maker.id, ok: false })
+        await db().query("update triggers set state = 'stopped', stopped_why = $3, last_at = now(), last_ok = false, last_note = $3, last_by = $4::jsonb where plugin = $1 and name = $2", [d.plugin, d.name, `last run ${line}`.slice(0, 1000), JSON.stringify(starterOf(runner))])
+        await activity()?.write({ title: `${d.title} stopped`, detail: [titleOf(d.plugin), d.does, ...byLine, line].join(" · "), plugin: d.plugin, member: runner.id, ok: false })
       }
     }
 
@@ -612,7 +649,8 @@ export default plugin({
         const a = r.asked && r.asked_hash === r.hash && maker && r.asked_for === maker.id ? await approvals()?.get(r.asked, maker) : undefined
         parts.push(a && a.state === "declined" ? `${you(maker?.id, maker?.name ?? "its maker")} said no` : `waiting for ${maker?.id === person.id ? "your" : whose(maker?.name ?? "its maker")} yes`)
       }
-      if (r.last_at) parts.push(r.last_ok ? `last run ${await dayWords(r.last_at)}${r.last_note ? `, ${r.last_note}` : ""}` : (r.last_note ?? "last run failed"))
+      const lastBy = r.last_by && r.last_by.id !== maker?.id ? ` by ${you(r.last_by.id, r.last_by.name)}` : ""
+      if (r.last_at) parts.push(r.last_ok ? `last run ${await dayWords(r.last_at)}${lastBy}${r.last_note ? `, ${r.last_note}` : ""}` : `${r.last_note ?? "last run failed"}${lastBy}`)
       else if (!why) parts.push("not run yet")
       if (why && hasYes(r, maker) && r.state !== "stopped") parts.push(why)
       const mine = maker?.id === person.id
@@ -690,7 +728,7 @@ export default plugin({
           await Promise.all(started)
         }
       },
-      emit: (p, e, data) => emit(p, e, data),
+      emit: (p, e, data, person) => emit(p, e, data, person),
       onEvent: (fn) => void eventHearers.push(fn),
     } satisfies TriggersApi)
 
@@ -705,16 +743,18 @@ export default plugin({
     })
     ctx.tool("jobs", {
       does: "View",
-      about: "A trigger's latest runs, newest first: when, how far, and why one failed.",
+      about: "A trigger's latest runs, newest first: when, how far, who started it and runs as them (else its maker), and why one failed.",
       input: obj(which),
       run: async (i, c) => {
         await mayOpen(c.person, String(i.plugin))
         const d = found(i.plugin, i.trigger)
         const rows = await db().query<JobRow>("select * from jobs where plugin = $1 and trigger = $2 order by made_at desc limit 20", [d.plugin, d.name])
+        const maker = await makerOf(d.plugin)
         const out = []
         for (const j of rows) {
           const steps = await db().query<{ name: string; state: string }>("select name, state from steps where job = $1 order by at", [j.id])
-          out.push({ id: j.id, state: j.state, made: new Date(j.made_at).toISOString(), tries: j.tries, ...(j.error ? { error: j.error } : {}), ...(j.note ? { note: j.note } : {}), steps })
+          const s = j.started_by
+          out.push({ id: j.id, state: j.state, made: new Date(j.made_at).toISOString(), tries: j.tries, startedBy: s ? { id: s.id, name: s.name } : null, runsAs: s ? { id: s.id, name: s.name } : maker ? { id: maker.id, name: maker.name } : null, ...(j.error ? { error: j.error } : {}), ...(j.note ? { note: j.note } : {}), steps })
         }
         return out
       },
@@ -786,7 +826,7 @@ export default plugin({
     })
     ctx.tool("run", {
       does: "Edit",
-      about: "Run a trigger now, once, as its maker (its maker and admins). It needs its maker's yes like any run; input is what a webhook or event would bring.",
+      about: "Run a trigger now, once, as you (its maker and admins), with your rights. It needs its maker's yes to its code like any run; input is what a webhook or event would bring.",
       input: obj({ ...which, input: { description: "What the run gets as job.input." } }, ["plugin", "trigger"]),
       activity: (i: any) => `ran the trigger ${def(i.plugin, i.trigger)?.title ?? i.trigger} by hand`,
       run: async (i, c) => {
@@ -794,8 +834,9 @@ export default plugin({
         const d = found(i.plugin, i.trigger)
         const why = await blocked(d, await row(d.plugin, d.name), await makerOf(d.plugin))
         if (why) throw new Refusal("not_running", `${d.title} can't run: ${why}.`)
-        const id = await enqueue(d, i.input ?? null)
-        return { job: id, message: `${d.title} runs now. Follow it with triggers.jobs.` }
+        // A member runs it as themselves; their agent too, as its person.
+        const id = await enqueue(d, i.input ?? null, undefined, actsAs(c.person))
+        return { job: id, message: `${d.title} runs now, as you. Follow it with triggers.jobs.` }
       },
     })
     ctx.tool("start", {

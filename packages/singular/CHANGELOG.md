@@ -6,6 +6,11 @@ once, by 0.0.1.
 
 ## [Unreleased]
 
+- Triggers: a job a member starts from a tool (`triggers.run`, or an event their call tells) runs as that member, with
+  their rights, no longer as the plugin's maker; the maker's yes to the code still lets it run. A schedule, a webhook,
+  an event outside anyone's call, or one a user or a device sets off still runs as the maker. `triggers.jobs` says who
+  started each run and who it ran as, Activity's run line and Details say both; a starter who left or lost the plugin
+  stops the job instead of it running as someone else.
 - A base migration's reworded comment no longer stops a running Singular from starting: its old fingerprint still counts.
 - Connecting an agent is one yes: the leftover checkbox texts are gone and the security guide says so.
 - The framework comes from the public npm registry: a new repo needs no token and no `.npmrc`, and its checks and image build need no registry secret. A tag on main publishes the packages with provenance.

@@ -91,7 +91,7 @@ export type ToolCtx = {
   via: Via
   /** Set when the call runs from an approval: it already has its yes. */
   approved?: Approved
-  /** Set when a trigger's job made the call (plugin.trigger): it runs with its maker's rights, on the maker's one yes. */
+  /** Set when a trigger's job made the call (plugin.trigger): on the maker's one yes, as the member who started the job from a tool, else as its maker. */
   trigger?: string
   /** Set when someone outside called from a public page opened with a private link: what the plugin kept with it. */
   link?: PrivateLink
@@ -244,7 +244,7 @@ export type PluginCtx = {
   guard: (fn: (call: CallInfo) => Promise<void> | void) => void
   /** Run after every tool call that ran (not a dry run, not one a guard stopped), with how it went. Activity writes here. */
   after: (fn: (call: CallInfo, outcome: CallOutcome) => Promise<void> | void) => void
-  /** A tool's context for one plugin, as a person: what a trigger's job runs with (its maker's rights). */
+  /** A tool's context for one plugin, as a person: what a trigger's job runs with (its starter's or its maker's rights). */
   toolCtx: (plugin: string, person: Person, opts?: CallOpts) => ToolCtx
   /** Import a file of a plugin's own folder fresh (a trigger, say), so a saved change is picked up. */
   importFresh: (file: string, dir: string) => Promise<any>
@@ -265,7 +265,7 @@ export type PluginCtx = {
   address: () => string
 }
 
-/** `trigger`: the trigger whose job made the call (its plugin.name), which runs with its maker's rights. */
+/** `trigger`: the trigger whose job made the call (its plugin.name), which runs as its starter or its maker. */
 export type CallOpts = { dryRun?: boolean; via?: Via; approved?: Approved; trigger?: string; link?: PrivateLink; as?: RunsAs; answers?: Answers }
 
 /** Which labelled account of a kind a call runs as, by the name plugins use: { google: "work" } (an agent link's). */
