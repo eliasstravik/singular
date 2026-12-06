@@ -7,12 +7,12 @@ The second argument of a tool's `run(input, ctx)`, and of a trigger's `run(job, 
 
 | Field | What it is |
 | --- | --- |
-| `person` | Who is acting: `{ id, name, role, kind }`. `kind` is `"member"` (works at the business; the default), `"user"` (someone the business serves, signed in on its Site) or `"device"` (a station on site acting as itself, through a client: its name, the role Guest, and its place). Only a member's role (Owner, Admin, Member or Guest) means anything. A trigger acts as its maker. |
+| `person` | Who is acting: `{ id, name, role, kind }`. `kind` is `"member"` (works at the business; the default), `"user"` (someone the business serves, signed in on its Site) or `"device"` (a station on site acting as itself, through a client: its name, the role Guest, and its place). Only a member's role (Owner, Admin, Member or Guest) means anything. A trigger's job acts as the member who started it from a tool (`triggers.run`, or an event their call told), else as its maker. |
 | `plugin` | This plugin's name. |
 | `mode` | `"dev"` or `"real"`. |
 | `via` | How the call came in: `"person"`, `"agent"` (their agent app) or `"public"` (someone outside, from a public page). |
 | `approved` | Set when the call runs from an approval: `{ id, by }` (the approval and who said yes). It already has its yes. |
-| `trigger` | Set when a trigger's job made the call (`plugin.trigger`): it runs with its maker's rights. |
+| `trigger` | Set when a trigger's job made the call (`plugin.trigger`): it runs on its maker's yes to the code, with the rights of the member who started the job, or of its maker when it started on its own. |
 | `link` | Set when someone outside called from a public page opened with a private link: what the plugin kept with it. |
 | `need` | `need(name)`: what another plugin offers by name (Members offers `"people"`), or undefined when it is not here. Only the base pack's plugins get anything: a repo's own plugin always gets undefined and reaches others through their tools. |
 | `db` | This plugin's own tables: `query(sql, params)` (rows), `one(sql, params)` (a row or undefined), `tx(fn)` (several statements, all or nothing). One statement at a time. In a user's call the row rules of `"tables"` hold (only their own rows); `asPlugin.query`/`asPlugin.one` (also on the `tx` handle) step outside them on purpose, and `singular check` lists each use. |
@@ -37,5 +37,5 @@ Other plugins of the base pack may give more fields; each is said in its own doc
 | `input` | What started it: the event's data, or a webhook's `{ body, headers }`; null for a schedule. |
 | `step` | `step(name, fn)`: a named step. Its answer is kept, so a finished step is not run again, also after a restart; a failed one is tried again with growing waits, five times. |
 | `wait` | `wait(name, howLong)`: wait for a time (`"10 minutes"`, `"2 hours"`, `"1 day"`, milliseconds, or a date). Nothing runs meanwhile. |
-| `waitForYes` | `waitForYes(name, { title, about, from })`: wait for a person's yes on their Approvals page (the maker, or with `from: "admins"` the owner and admins). True for yes. |
-| `call` | `call(tool, input)`: run a tool as the trigger's maker, with their rights. Put it in a step so it does not run twice. |
+| `waitForYes` | `waitForYes(name, { title, about, from })`: wait for a person's yes on their Approvals page (the job's person, or with `from: "admins"` the owner and admins). True for yes. |
+| `call` | `call(tool, input)`: run a tool as the job's person, with their rights: the member who started it from a tool (a run by hand, or an event their call told), else the trigger's maker (a schedule, a webhook, an event outside anyone's call, or one a user or a device set off). A starter who left, or may no longer use the plugin, stops the job: it never runs as someone else. `triggers.jobs` says who started each run and who it ran as. Put it in a step so it does not run twice. |

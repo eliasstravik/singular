@@ -97,6 +97,10 @@ something, tooltips and toasts stay. `packages/singular/test/no-popups.test.ts` 
   WebAssembly), its limits in `LIMITS` (a test passes smaller ones to `runCode`).
   Background runs, questions mid-call and files back to agents are tried there too; events to agents (a stand-in
   receiver checks each notice's signature), skills in the shared format, agent links and feedback in `test/agent.test.ts`.
+- Triggers (`base/triggers/`): a job runs on its maker's yes to the code, as the member who started it from a tool
+  (`triggers.run`, an event their call told), else as its maker: `test/triggers.test.ts`. A second member there is a
+  row put in `plugin_members.members` with the loader stopped; after `loader.start()` again, take Triggers and Approvals
+  anew with `loader.need` (the old ones are of the stopped start).
 - The web server routes on Hono (`src/router.ts`, `answer` in `src/dev.ts`); plugin handlers keep Node's req/res and
   read their own body: `test/router.test.ts`.
 - Each non-base plugin runs in its own process (`src/isolate.ts`, `src/worker.ts`, `src/wire.ts`): `test/security.test.ts`
