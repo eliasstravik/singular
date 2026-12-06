@@ -6,6 +6,8 @@ once, by 0.0.1.
 
 ## [Unreleased]
 
+## [0.1.15] - 2026-12-06
+
 - Triggers: a job a member starts from a tool (`triggers.run`, or an event their call tells) runs as that member, with
   their rights, no longer as the plugin's maker; the maker's yes to the code still lets it run. A schedule, a webhook,
   an event outside anyone's call, or one a user or a device sets off still runs as the maker. `triggers.jobs` says who
@@ -14,6 +16,29 @@ once, by 0.0.1.
 - A base migration's reworded comment no longer stops a running Singular from starting: its old fingerprint still counts.
 - Connecting an agent is one yes: the leftover checkbox texts are gone and the security guide says so.
 - The framework comes from the public npm registry: a new repo needs no token and no `.npmrc`, and its checks and image build need no registry secret. A tag on main publishes the packages with provenance.
+
+### Added
+
+- Shared rate limits: a plugin names one in `plugin.json` (`"limits": { "blitz": { "calls": 10, "per": "second" } }`)
+  and `ctx.limits.wait(name)` waits its turn. At most that many start in any period across every job and box on the
+  database; the rest wait, none fails. A request through the account of the same name (`ctx.accounts.fetch`, a
+  `wraps/` tool) waits by itself.
+- A trigger may say it does several risky things: `does: ["Spend", "Send"]` for a job that pays for lookups and emails
+  the result. Its maker's yes on Approvals names every one (also beside its own `about` words), its Details line and
+  `triggers.list` too, and its job may call only tools that do those (or look and change data). One kind, `does:
+  "Send"`, works as before.
+- Standing yeses: a paid tool says what a call may spend (`asks: (i) => ({ spend })`), and the person can approve it
+  with "Don't ask again for this tool", up to an amount a run and a month. Calls inside both run at once, their spend
+  counted; above either they ask as before. Approvals lists them under Allowed without asking, each with Revoke
+  (`approvals.standing`, `approvals.revoke`).
+- The sandbox for plugins: `ctx.sandbox.run({ code, input, functions, id, limits })` runs a program a plugin keeps (a
+  saved workflow) with only the functions it gives, by name, and limits per run. Given an id, the run is kept: taken
+  up again after a restart or a stop, it gets the answers its calls had and makes none twice. Base plugins:
+  `need("sandbox").for(plugin)`.
+- Long jobs in slices: `job.slices(name, fn)` and `job.each(name, items, fn, { size })` work through 10,000 rows and
+  more a slice at a time. Each slice's end is kept (a failed slice or a restart goes on from there), and about every
+  half minute the job steps aside, back on the queue behind what waits, so other jobs run and no run outlasts the
+  queue's 15 minutes. `triggers.jobs` shows such a step as `partway`.
 
 ## [0.1.14] - 2026-12-04
 
@@ -53,28 +78,6 @@ once, by 0.0.1.
 
 
 ### Added
-
-- Shared rate limits: a plugin names one in `plugin.json` (`"limits": { "blitz": { "calls": 10, "per": "second" } }`)
-  and `ctx.limits.wait(name)` waits its turn. At most that many start in any period across every job and box on the
-  database; the rest wait, none fails. A request through the account of the same name (`ctx.accounts.fetch`, a
-  `wraps/` tool) waits by itself.
-- A trigger may say it does several risky things: `does: ["Spend", "Send"]` for a job that pays for lookups and emails
-  the result. Its maker's yes on Approvals names every one (also beside its own `about` words), its Details line and
-  `triggers.list` too, and its job may call only tools that do those (or look and change data). One kind, `does:
-  "Send"`, works as before.
-- Standing yeses: a paid tool says what a call may spend (`asks: (i) => ({ spend })`), and the person can approve it
-  with "Don't ask again for this tool", up to an amount a run and a month. Calls inside both run at once, their spend
-  counted; above either they ask as before. Approvals lists them under Allowed without asking, each with Revoke
-  (`approvals.standing`, `approvals.revoke`).
-
-- The sandbox for plugins: `ctx.sandbox.run({ code, input, functions, id, limits })` runs a program a plugin keeps (a
-  saved workflow) with only the functions it gives, by name, and limits per run. Given an id, the run is kept: taken
-  up again after a restart or a stop, it gets the answers its calls had and makes none twice. Base plugins:
-  `need("sandbox").for(plugin)`.
-- Long jobs in slices: `job.slices(name, fn)` and `job.each(name, items, fn, { size })` work through 10,000 rows and
-  more a slice at a time. Each slice's end is kept (a failed slice or a restart goes on from there), and about every
-  half minute the job steps aside, back on the queue behind what waits, so other jobs run and no run outlasts the
-  queue's 15 minutes. `triggers.jobs` shows such a step as `partway`.
 
 - Clients: desktop and phone apps, stations, connectors and other programs, each one folder `clients/<name>/` with a
   `client.json` (`client.schema.json`). The owner lets each one in on Approvals, and again when what it reaches
