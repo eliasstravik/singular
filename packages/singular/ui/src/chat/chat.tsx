@@ -3,7 +3,7 @@
 // app allows it, else drawn here. And the approval card: who asks, what it does, what exactly, then yes or no. The
 // screen on show offers its tools to the chat's agent (app tools, lib/app-tools.ts).
 import * as React from "react"
-import { Check, ExternalLink, Maximize2, Minimize2, X } from "lucide-react"
+import { Check, ExternalLink, Maximize2, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
@@ -31,7 +31,7 @@ import { DetailsPage } from "@/frame/details"
 import { useFormat } from "@/lib/format"
 
 type Given = {
-  screen?: { plugin: string; view: string; title: string; code?: string; css?: string; input?: any; tools?: { name: string; does: string; about: string; input?: any }[] }
+  screen?: { plugin: string; view: string; title: string; code?: string; css?: string; input?: any; tools?: { name: string; does: string; about: string; input?: any }[]; messages?: Record<string, Record<string, string>> }
   /** One of the frame's own pages: Approvals, Plugins, a Settings section. */
   page?: { name: string; title: string; path: string }
   approval?: ApprovalView
@@ -53,10 +53,6 @@ function givenFrom(r: any): Given {
   if (s.page && typeof s.path === "string") return { page: { name: s.page, title: s.title ?? s.page, path: s.path }, link: s.link }
   if (s.plugin && s.view) return { screen: { plugin: s.plugin, view: s.view, title: s.title ?? s.plugin }, link: s.link }
   return {}
-}
-
-function Mark({ name }: { name?: string }) {
-  return <span className="flex size-5 shrink-0 items-center justify-center rounded-md bg-primary text-[0.6875rem] font-semibold text-primary-foreground">{(name?.trim()[0] ?? "S").toUpperCase()}</span>
 }
 
 function hostStyles(ctx?: bridge.HostContext) {
@@ -128,22 +124,21 @@ export function Chat() {
         .catch(() => setEmbed("no"))
     void asked.then((r) => setMode(r.mode))
   }
-  const back = async () => {
-    const r = await bridge.displayMode("inline")
-    setMode(r.mode)
-    // A sign-in is used once: the next Expand asks for a new one.
-    if (embed !== "no") setEmbed(undefined)
-  }
+  // Back in the conversation (the chat app's own close, or its back button): a sign-in is used once, so the next
+  // Expand asks for a new one.
+  React.useEffect(() => {
+    if (mode !== "fullscreen") setEmbed((e) => (e === "no" ? e : undefined))
+  }, [mode])
   const canExpand = bridge.canExpand()
   if (!given) return ready ? null : <span className="sr-only">{f.t("chat.loading")}</span>
   if (mode === "fullscreen" && (given.screen || given.page)) {
-    if (embed && embed !== "no") return <Site embed={embed} business={given.business} onBack={back} onFail={() => setEmbed("no")} style={insets(host)} />
+    if (embed && embed !== "no") return <Site embed={embed} business={given.business} onFail={() => setEmbed("no")} style={insets(host)} />
     return (
       <div style={insets(host)}>
         <ExpandCtx.Provider value={{ expanded: true }}>
           <FrameData signedIn={false} loading={<Loading />}>
             <Router start={startPath(given)}>
-              <Shell onBack={back} />
+              <Shell />
             </Router>
           </FrameData>
         </ExpandCtx.Provider>
@@ -158,7 +153,7 @@ export function Chat() {
         <section className="overflow-hidden rounded-xl border bg-background" aria-label={given.page.title}>
           <FrameData signedIn={false} loading={<Loading />}>
             <Router start={given.page.path}>
-              <PageInChat business={given.business} expand={canExpand ? expand : undefined} />
+              <PageInChat expand={canExpand ? expand : undefined} />
             </Router>
           </FrameData>
         </section>
@@ -169,20 +164,13 @@ export function Chat() {
     return (
       <div className="flex flex-col gap-2">
         <section className="overflow-hidden rounded-xl border bg-background" aria-label={given.screen.title}>
-          <div className="flex h-10 items-center gap-2 border-b pr-1 pl-3">
-            <Mark name={given.business} />
-            <span className="min-w-0 flex-1 truncate text-sm font-medium">
-              <span className="text-muted-foreground">{given.business} · </span>
-              {given.screen.title}
-            </span>
-            {canExpand && <ExpandButton onClick={expand} />}
-          </div>
           <div className="p-3">
             <Screen
               info={{ plugin: given.screen.plugin, view: given.screen.view, title: given.screen.title, input: given.screen.input, inChat: true, expanded: false, expand: canExpand ? expand : undefined }}
-              given={given.screen.code ? { code: given.screen.code, css: given.screen.css ?? "", tools: given.screen.tools } : undefined}
+              given={given.screen.code ? { code: given.screen.code, css: given.screen.css ?? "", tools: given.screen.tools, messages: given.screen.messages } : undefined}
             />
           </div>
+          {canExpand && <ExpandRow onClick={expand} />}
         </section>
         {cards}
       </div>
@@ -190,13 +178,20 @@ export function Chat() {
   return null
 }
 
-function ExpandButton({ onClick }: { onClick: () => void }) {
+/**
+ * Expand, at the foot of the card: the chat app already names the app and draws its frame around the page, so the
+ * page adds no header of its own. Claude and ChatGPT both ask the page for its own Expand (Claude adds one of its own
+ * above only where its side panel is open to the person, which the page cannot know).
+ */
+function ExpandRow({ onClick }: { onClick: () => void }) {
   const f = useFormat()
   return (
-    <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={onClick}>
-      <Maximize2 />
-      {f.t("chat.expand")}
-    </Button>
+    <div className="flex justify-end px-1 pb-1">
+      <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={onClick}>
+        <Maximize2 />
+        {f.t("chat.expand")}
+      </Button>
+    </div>
   )
 }
 
@@ -213,7 +208,7 @@ function startPath(given: Given | null) {
  * sites), nothing comes back from it in time, and the screens are drawn here instead. While it is open, the screen it
  * shows offers its tools to the chat's agent from here, and it hears of every change.
  */
-function Site({ embed, business, onBack, onFail, style }: { embed: Embed; business?: string; onBack: () => void; onFail: () => void; style?: React.CSSProperties }) {
+function Site({ embed, business, onFail, style }: { embed: Embed; business?: string; onFail: () => void; style?: React.CSSProperties }) {
   const f = useFormat()
   const frame = React.useRef<HTMLIFrameElement>(null)
   const [inside, setInside] = React.useState(false)
@@ -270,16 +265,11 @@ function Site({ embed, business, onBack, onFail, style }: { embed: Embed; busine
   React.useEffect(() => () => appTools.setTools(owner, undefined), [])
   return (
     <div className="flex h-dvh flex-col bg-background" style={style}>
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b pr-1 pl-3">
-        <Mark name={business} />
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{business}</span>
+      {/* The chat app names the app and closes the view itself: here only the way out to the site's own tab. */}
+      <div className="flex h-10 shrink-0 items-center justify-end border-b pr-1 pl-3">
         <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => void bridge.openLink(`${embed.origin}${at ?? "/"}`).catch(() => {})}>
           <ExternalLink />
           {f.t("chat.open")}
-        </Button>
-        <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={onBack}>
-          <Minimize2 />
-          {f.t("common.back")}
         </Button>
       </div>
       <div className="relative min-h-0 flex-1">
@@ -297,7 +287,7 @@ function Site({ embed, business, onBack, onFail, style }: { embed: Embed; busine
 const SECTIONS: Record<string, () => React.ReactNode> = { you: You, business: Business, appearance: Appearance, members: Members, accounts: Accounts, system: System, activity: Activity, help: Help }
 
 /** One of the frame's own pages in the chat, with the same top line as a plugin's screen; a link in it moves within. */
-function PageInChat({ business, expand }: { business?: string; expand?: () => void }) {
+function PageInChat({ expand }: { expand?: () => void }) {
   const f = useFormat()
   const { frame } = useFrame()
   const { path } = useNav()
@@ -309,14 +299,7 @@ function PageInChat({ business, expand }: { business?: string; expand?: () => vo
   const Section = section && !section.plugin ? SECTIONS[section.id] : undefined
   return (
     <>
-      <div className="flex h-10 items-center gap-2 border-b pr-1 pl-3">
-        <Mark name={business ?? frame.business} />
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">
-          <span className="text-muted-foreground">{business ?? frame.business} · </span>
-          {title}
-        </span>
-        {expand && <ExpandButton onClick={expand} />}
-      </div>
+      <h2 className="px-3 pt-3 text-sm font-medium">{title}</h2>
       <div className="p-3">
         {at.kind === "approvals" ? (
           <ApprovalsPage />
@@ -336,6 +319,7 @@ function PageInChat({ business, expand }: { business?: string; expand?: () => vo
           <p className="text-sm text-muted-foreground">{f.t("chat.expandToSee")}</p>
         )}
       </div>
+      {expand && <ExpandRow onClick={expand} />}
     </>
   )
 }
@@ -396,7 +380,6 @@ function ApprovalCard({ a, k, business }: { a: ApprovalView; k: string; business
   return (
     <section data-slot="approval-card" className="flex flex-col gap-4 rounded-xl border bg-card p-4 text-card-foreground shadow-sm" aria-label={f.t("chat.approvalLabel", { title: a.title })}>
       <header className="flex items-start gap-3">
-        <Mark name={business} />
         <div className="grid min-w-0 flex-1 gap-0.5">
           <h2 className="leading-snug font-semibold text-pretty">{a.title}</h2>
           <p className="text-sm text-muted-foreground">

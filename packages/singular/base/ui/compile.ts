@@ -288,12 +288,14 @@ export async function draw(a) {
 
 const require = createRequire(import.meta.url)
 const THEME = fs.readFileSync(path.join(import.meta.dirname, "views.css"), "utf8")
-let cssCache: { key: string; css: string } | undefined
+/** The last few stylesheets: the web app's (every plugin's files) and a chat's (one plugin's) take turns. */
+const cssCache = new Map<string, string>()
 
 /** The Tailwind classes every listed screen file uses, as one stylesheet with the kit's tokens. */
 export async function viewsCss(files: string[]): Promise<string> {
   const key = files.map((f) => `${f}:${mtime(f)}`).join("|")
-  if (cssCache?.key === key) return cssCache.css
+  const had = cssCache.get(key)
+  if (had !== undefined) return had
   const words = new Set<string>()
   for (const f of files) {
     let text = ""
@@ -312,7 +314,8 @@ export async function viewsCss(files: string[]): Promise<string> {
     },
   })
   const css = c.build([...words])
-  cssCache = { key, css }
+  if (cssCache.size >= 16) cssCache.delete(cssCache.keys().next().value!)
+  cssCache.set(key, css)
   return css
 }
 

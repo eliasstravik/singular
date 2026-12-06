@@ -2,7 +2,7 @@
 // taking the frame down with it.
 import * as React from "react"
 import { AlertCircle } from "lucide-react"
-import { call, keepTools, loadScreen, toolsOf, type ScreenToolList } from "@/lib/api"
+import { call, keepTools, loadAhead, loadScreen, screenNow, toolsOf, type ScreenToolList } from "@/lib/api"
 import * as appTools from "@/lib/app-tools"
 import { inputFor, screenTools } from "@/lib/screen-tools"
 import { Spinner } from "@/components/ui/spinner"
@@ -59,27 +59,46 @@ function useScreenTools(info: ScreenInfo, ready: boolean, given?: ScreenToolList
   }, [info.inChat, info.plugin, info.view, info.title, input, ready, given])
 }
 
-export function Screen({ info, given }: { info: ScreenInfo; given?: { code: string; css: string; tools?: ScreenToolList } }) {
+type Given = { code: string; css: string; tools?: ScreenToolList; messages?: Record<string, Record<string, string>> }
+
+export function Screen({ info, given }: { info: ScreenInfo; given?: Given }) {
   const f = useFormat()
-  const [state, setState] = React.useState<{ comp?: React.ComponentType<{ input?: any }>; error?: string; key?: string }>({})
   const key = `${info.plugin}/${info.view}`
-  useScreenTools(info, !!state.comp && state.key === key, given?.tools)
+  // In a chat, a screen already here draws at once: no spinner, no trip through the chat app.
+  const kept = () => {
+    const comp = given ? undefined : screenNow(info.plugin, info.view)
+    return comp ? { comp, key } : {}
+  }
+  const [state, setState] = React.useState<{ comp?: React.ComponentType<{ input?: any }>; error?: string; key?: string }>(kept)
+  // Moved to a screen already here: drawn in this same pass, before the effect below catches up.
+  const comp = state.key === key ? state.comp : kept().comp
+  useScreenTools(info, !!comp, given?.tools)
   React.useEffect(() => {
     let live = true
+    const now = kept()
+    if (now.comp) {
+      setState(now)
+      return
+    }
     setState({})
     loadScreen(info.plugin, info.view, given).then((r) => live && setState({ ...r, key }))
     return () => {
       live = false
     }
   }, [key, given?.code])
-  if (state.error) return <Problem title={f.t("screen.didNotLoad")} text={state.error} />
-  if (!state.comp || state.key !== key)
+  // Shown bigger, in a chat: the plugin's other screens come ahead, so a move to one of its tabs is quick.
+  const shown = !!comp
+  React.useEffect(() => {
+    if (shown && info.inChat && info.expanded) loadAhead(info.plugin, info.view)
+  }, [shown, info.inChat, info.expanded, info.plugin])
+  if (state.error && state.key === key && !comp) return <Problem title={f.t("screen.didNotLoad")} text={state.error} />
+  if (!comp)
     return (
       <div className="flex min-h-24 items-center justify-center text-muted-foreground">
         <Spinner />
       </div>
     )
-  const C = state.comp
+  const C = comp
   return (
     <ScreenCtx.Provider value={info}>
       <Guard reset={key}>

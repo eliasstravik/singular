@@ -33,6 +33,8 @@ export type UiApi = {
   chatPage: () => string
   /** One screen, built, for a chat: its code, its styles and its title. Only for a person it is shared with. */
   screen: (person: Person, plugin: string, view?: string) => Promise<Screen>
+  /** The plugin's other screens' code, built, to load ahead of a move to them (the same checks as screen). */
+  others: (person: Person, plugin: string, view: string) => Promise<{ view: string; code: string }[]>
   /** The view a plugin names to show a tool's answer in the chat, if any. */
   chatView: (tool: string) => string | undefined
   /** A plugin's first screen, the one its page opens on (/<plugin>), by its name; undefined when it has none. */
@@ -49,7 +51,18 @@ export type UiApi = {
 export type BasePage = { name: string; title: string; path: string }
 
 /** One screen, built: its code and styles, and its plugin's tools (a screen in a chat offers them as its app tools). */
-export type Screen = { plugin: string; view: string; title: string; code: string; css: string; tools: { name: string; does: string; about: string; input?: Schema }[] }
+export type Screen = {
+  plugin: string
+  view: string
+  title: string
+  code: string
+  css: string
+  tools: { name: string; does: string; about: string; input?: Schema }[]
+  /** The plugin's own words (messages/<lang>.json), with the code: its screen never draws before them. */
+  messages: Partial<Record<Lang, Record<string, string>>>
+  /** Every screen the plugin has: the page may load the others ahead, for a quick move between them. */
+  views: string[]
+}
 
 type People = {
   embeddedSession?: (member: string) => Promise<string | undefined>
@@ -259,7 +272,16 @@ export default plugin({
         .tools(person)
         .filter((t) => t.plugin === p.name)
         .map((t) => ({ name: t.name, does: t.does, about: t.about, ...(t.input ? { input: t.input } : {}) }))
-      return { plugin: p.name, view: v, title: p.title, code, css: await viewsCss(screenFiles(p.dir)), tools }
+      return { plugin: p.name, view: v, title: p.title, code, css: await viewsCss(screenFiles(p.dir)), tools, messages: messagesIn(path.join(p.dir, "messages")), views }
+    }
+
+    const others = async (person: Person, name: string, view: string) => {
+      const p = ctx.plugins().find((x) => x.name === name)
+      if (!p || !own(p) || p.state !== "running") throw new Refusal("no_such_tool", serverText("server.ui.thereIsNoPluginWithScreens", { name }))
+      if (!(await mayUse(person, p.name))) throw new Refusal("not_shared", serverText("server.ui.isNotSharedWithYouAsk", { title: p.title }))
+      const out: { view: string; code: string }[] = []
+      for (const v of viewsOf(p).filter((x) => x !== view)) out.push({ view: v, code: await buildView(p.name, p.dir, v, { minify: ctx.mode === "real" }) })
+      return out
     }
 
     const pages = async (person: Person): Promise<BasePage[]> => {
@@ -285,6 +307,7 @@ export default plugin({
     ctx.provide("ui", {
       chatPage,
       screen,
+      others,
       pages,
       firstView: (name) => {
         const p = ctx.plugins().find((x) => x.name === name)
@@ -705,7 +728,8 @@ export default plugin({
         try {
           const s = await screen(person, m[1]!, m[2]!)
           res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" })
-          res.end(s.code)
+          // Its plugin's words first, so the screen never draws a message's id in place of its words.
+          res.end(`globalThis.__singular.messages?.(${JSON.stringify(s.plugin)}, ${JSON.stringify(s.messages).replace(/</g, "\\u003c")});\n${s.code}`)
         } catch (e: any) {
           const text = `globalThis.__singular.fail(${JSON.stringify(`${m[1]}/${m[2]}`)}, ${JSON.stringify(e?.errors?.[0]?.text ?? e?.message ?? String(e))});`
           res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" })

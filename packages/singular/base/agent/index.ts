@@ -448,8 +448,8 @@ export default plugin({
       {
         name: "screen",
         title: serverText("server.agent.aScreenSCode"),
-        description: "For Singular's own page in the chat: one plugin screen, built. Agents use show instead.",
-        inputSchema: { type: "object", properties: { view: { type: "string" } }, required: ["view"] },
+        description: "For Singular's own page in the chat: one plugin screen, built, with its plugin's words; with others, the code of the plugin's other screens, to load ahead. Agents use show instead.",
+        inputSchema: { type: "object", properties: { view: { type: "string" }, others: { type: "boolean" } }, required: ["view"] },
         annotations: { readOnlyHint: true },
         _meta: appOnly,
       },
@@ -1004,6 +1004,11 @@ export default plugin({
       const [name, v] = String(args?.view ?? "").split(".")
       const allowed = await showable(person, scope)
       if (!allowed.plugins.some((p) => p.name === name && (!v || p.views.includes(v))) && !allowed.pages.some((p) => p.name === name)) throw new Refusal("not_allowed", `This agent link does not reach ${name}.`)
+      // The plugin's other screens, ahead of a move to them: only those this link reaches.
+      if (args?.others === true) {
+        const reach = allowed.plugins.find((p) => p.name === name)?.views ?? []
+        return { out: { plugin: name, screens: (await u.others(person, name!, v ?? "")).filter((x) => reach.includes(x.view)) } }
+      }
       return { out: await scopedScreen(person, name!, v, scope) }
     }
 

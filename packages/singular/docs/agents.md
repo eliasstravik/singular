@@ -216,6 +216,18 @@ bar keeps to what fits. The page declares `inline` and `fullscreen` (`availableD
 `preferredDisplayMode` (a Claude-only setting on the page as a whole): screens open in the conversation, and the
 person expands one when they want room.
 
+The chat app draws its own frame around the page: it names the app and shows its icon (ChatGPT always, above the
+view; Claude in the tool's line and in the side panel's title bar), and it closes the bigger view itself (Claude's
+side panel and full screen have their own close and back to the conversation, ChatGPT's full screen its own close).
+So the page adds no header, no logo or business name and no Back of its own; Expand stays, at the foot of the
+card, as both ask a view to offer it (Claude adds its own expand above only where its side panel is open to the
+person, which the page cannot tell). The MCP Apps standard itself has no field that says what a chat app draws.
+
+A screen's code comes with its plugin's words (`messages/<lang>.json`), so it never draws a message's id in place of
+its words. The page keeps each screen's code once it ran, and each tool's last answer until something changes: going
+back to a tab draws at once and reads again behind it. Once a screen shows bigger, the plugin's other screens come in
+one trip (`screen` with `others`), so a move between its tabs asks the chat app for nothing but the tab's own data.
+
 ### The whole site inside the chat (a deployed Singular)
 
 A Singular deployed with a real https address (not an IP or a private name) can open its own site inside the

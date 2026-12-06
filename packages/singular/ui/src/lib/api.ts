@@ -2,6 +2,7 @@
 // through the chat app, which calls the agent connection's tools as that same person. Every screen goes through one
 // of the two, so Share holds on every screen.
 import * as bridge from "./bridge"
+import { pluginMessages, setPluginMessages } from "./words"
 
 export class CallError extends Error {
   code: string
@@ -156,7 +157,7 @@ export type ScreenToolList = { name: string; does: string; about: string; input?
 const toolLists = new Map<string, ScreenToolList>()
 export const toolsOf = (plugin: string) => toolLists.get(plugin)
 export const keepTools = (plugin: string, tools?: ScreenToolList) => void (Array.isArray(tools) && toolLists.set(plugin, tools))
-const screens = new Map<string, { comp?: ScreenComp; error?: string; waiters: ((v: { comp?: ScreenComp; error?: string }) => void)[] }>()
+const screens = new Map<string, { comp?: ScreenComp; error?: string; asking?: boolean; waiters: ((v: { comp?: ScreenComp; error?: string }) => void)[] }>()
 const slot = (key: string) => {
   let s = screens.get(key)
   if (!s) screens.set(key, (s = { waiters: [] }))
@@ -167,6 +168,8 @@ export function registerScreens(modules: Record<string, unknown>) {
   const g = globalThis as any
   g.__singular = {
     modules,
+    /** A screen's plugin's words, sent ahead of its code. */
+    messages: setPluginMessages,
     define(key: string, comp: ScreenComp) {
       const s = slot(key)
       s.comp = typeof comp === "function" ? comp : undefined
@@ -199,27 +202,79 @@ const style = (css: string, id: string) => {
   el.textContent = css
 }
 
-/** Load one screen: its code runs and hands its component over. Loaded fresh each time, so a saved file shows. */
-export function loadScreen(plugin: string, view: string, given?: { code: string; css: string }): Promise<{ comp?: ScreenComp; error?: string }> {
+/** In a chat, a plugin's own stylesheet: every plugin's screens keep theirs, so a screen kept from before still has it. */
+const chatStyle = (plugin: string, css: string) => style(css, `singular-screens-${plugin}`)
+
+/**
+ * In a chat, a screen already here (its code ran, its words came with it): drawn at once, with no trip through the
+ * chat app. Each trip there goes across the internet and back, so a screen's code is loaded once per page.
+ */
+export function screenNow(plugin: string, view: string): ScreenComp | undefined {
+  if (!inChat) return undefined
+  const s = screens.get(`${plugin}/${view}`)
+  return s?.comp && pluginMessages(plugin) ? s.comp : undefined
+}
+
+/** In a chat: one screen through the chat app, with its plugin's words and styles; its code then runs. */
+function fetchScreen(plugin: string, view: string) {
   const key = `${plugin}/${view}`
   const s = slot(key)
+  if (s.asking) return
+  s.asking = true
+  bridge
+    .callTool("screen", { view: `${plugin}.${view}` })
+    .then((r) => {
+      const out = r.structuredContent ?? {}
+      if (r.isError || !out.code) return (globalThis as any).__singular.fail(key, out.message ?? "It could not be loaded.")
+      keepTools(plugin, out.tools)
+      setPluginMessages(plugin, out.messages ?? {})
+      chatStyle(plugin, out.css ?? "")
+      inject(out.code)
+    })
+    .catch((e) => (globalThis as any).__singular.fail(key, String(e?.message ?? e)))
+    .finally(() => (s.asking = false))
+}
+
+/**
+ * In a chat, once a screen shows bigger (with its plugin's tabs): the code of the plugin's other screens, in one trip,
+ * so a move to one of them draws at once. Once per plugin; a screen whose code does not come is loaded on its own.
+ */
+const ahead = new Set<string>()
+export function loadAhead(plugin: string, view: string) {
+  if (!inChat || ahead.has(plugin)) return
+  ahead.add(plugin)
+  bridge
+    .callTool("screen", { view: `${plugin}.${view}`, others: true })
+    .then((r) => {
+      const out = r.structuredContent ?? {}
+      if (r.isError || !Array.isArray(out.screens)) return
+      for (const x of out.screens as { view: string; code: string }[]) {
+        const s = slot(`${plugin}/${x.view}`)
+        if (s.comp || s.asking || typeof x.code !== "string") continue
+        inject(x.code)
+      }
+    })
+    .catch(() => ahead.delete(plugin))
+}
+
+/** Load one screen: its code runs and hands its component over. In the browser, loaded fresh each time, so a saved file shows. */
+export function loadScreen(plugin: string, view: string, given?: { code: string; css: string; messages?: Record<string, Record<string, string>> }): Promise<{ comp?: ScreenComp; error?: string }> {
+  const key = `${plugin}/${view}`
+  const s = slot(key)
+  if (!given) {
+    const now = screenNow(plugin, view)
+    if (now) return Promise.resolve({ comp: now })
+  }
   const done = new Promise<{ comp?: ScreenComp; error?: string }>((r) => s.waiters.push(r))
   if (given) {
-    style(given.css, "singular-screens")
+    if (given.messages) setPluginMessages(plugin, given.messages)
+    if (inChat) chatStyle(plugin, given.css)
+    else style(given.css, "singular-screens")
     inject(given.code)
     return done
   }
   if (inChat) {
-    bridge
-      .callTool("screen", { view: `${plugin}.${view}` })
-      .then((r) => {
-        const out = r.structuredContent ?? {}
-        if (r.isError || !out.code) return (globalThis as any).__singular.fail(key, out.message ?? "It could not be loaded.")
-        keepTools(plugin, out.tools)
-        style(out.css ?? "", "singular-screens")
-        inject(out.code)
-      })
-      .catch((e) => (globalThis as any).__singular.fail(key, String(e?.message ?? e)))
+    fetchScreen(plugin, view)
     return done
   }
   const site = /^(public|users):(.+)$/.exec(view)
