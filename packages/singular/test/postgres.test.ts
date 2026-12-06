@@ -347,7 +347,9 @@ export default tool({ does: "Edit", about: "One paid lookup.", run: async (_i: a
         const started = Date.now()
         const times = (await Promise.all([a, b].flatMap((l) => Array.from({ length: 8 }, () => l.call("leads.look", {}, DEV_OWNER))))) as number[]
         assert.equal(times.length, 16, "none failed")
-        assert.ok(mostInAnyWindow(times, 1000) <= 4, `at most 4 in any second across both boxes: ${times.map((t) => t - started).sort((x, y) => x - y)}`)
+        // Each moment is read in the plugin's own process after the call's way back from the database, so the first
+        // turns read up to tens of ms late on a busy machine while the waiting ones read on time: allow 100 ms for it.
+        assert.ok(mostInAnyWindow(times, 1000, 100) <= 4, `at most 4 in any second across both boxes: ${times.map((t) => t - started).sort((x, y) => x - y)}`)
         assert.ok(Date.now() - started >= 2900, "the last ones waited about three seconds")
       } finally {
         await Promise.all([a.stop(), b.stop()])
