@@ -60,6 +60,7 @@ export async function startQueue(where: { url: string } | { pglite: unknown }, l
         retryLimit: opts.tries ?? 0,
         ...(opts.tries ? { retryDelay: opts.wait ?? 15, retryBackoff: true } : {}),
         ...(opts.key ? { singletonKey: opts.key } : {}),
+        // A job that runs longer is given up by the queue: long work goes in slices that step aside (job.slices).
         expireInSeconds: 15 * 60,
       } as any)
     },

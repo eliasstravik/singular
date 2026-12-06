@@ -71,6 +71,11 @@ once, by 0.0.1.
   saved workflow) with only the functions it gives, by name, and limits per run. Given an id, the run is kept: taken
   up again after a restart or a stop, it gets the answers its calls had and makes none twice. Base plugins:
   `need("sandbox").for(plugin)`.
+- Long jobs in slices: `job.slices(name, fn)` and `job.each(name, items, fn, { size })` work through 10,000 rows and
+  more a slice at a time. Each slice's end is kept (a failed slice or a restart goes on from there), and about every
+  half minute the job steps aside, back on the queue behind what waits, so other jobs run and no run outlasts the
+  queue's 15 minutes. `triggers.jobs` shows such a step as `partway`.
+
 - Clients: desktop and phone apps, stations, connectors and other programs, each one folder `clients/<name>/` with a
   `client.json` (`client.schema.json`). The owner lets each one in on Approvals, and again when what it reaches
   changes; Settings, Clients lists them, what is signed in through each (End sign-in is a page of its own) and builds.
