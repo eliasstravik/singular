@@ -636,10 +636,11 @@ export default plugin({
         `update jobs set state = 'running', claimed_by = $1, claimed_at = now()
           where id in (select id from jobs
             where ((state in ('ready', 'waiting') and run_at <= now() + interval '1 second') or (state = 'running' and coalesce(claimed_at, run_at) < now() - interval '${CLAIM_STALE}'))
-              and ($3::text is null or id = $3)
+              and ($3::text is null or id = $3) and not (id = any($4::text[]))
             order by run_at limit $2 for update skip locked)
           returning *`,
-        [BOX, only ? 1 : AT_ONCE - running.size, only ?? null],
+        // A job still in the running map (a run that stepped aside, not yet let go) is not claimed again here.
+        [BOX, only ? 1 : AT_ONCE - running.size, only ?? null, [...running.keys()]],
       )
       const started: Promise<void>[] = []
       for (const j of rows) {
@@ -654,7 +655,10 @@ export default plugin({
     }
     // Keep claims in order until the jobs are also visible in the running map.
     let claiming: Promise<unknown> = Promise.resolve()
-    const due = (only?: string) => {
+    const due = (only?: string): Promise<Promise<void>[]> => {
+      // A job told again while its run steps aside is claimed once that run has let go.
+      const current = only ? running.get(only) : undefined
+      if (current) return current.then(() => due(only))
       const next = claiming.then(() => claim(only))
       claiming = next.catch(() => {})
       return next
