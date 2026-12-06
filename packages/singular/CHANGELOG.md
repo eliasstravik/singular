@@ -54,6 +54,10 @@ once, by 0.0.1.
 
 ### Added
 
+- Shared rate limits: a plugin names one in `plugin.json` (`"limits": { "blitz": { "calls": 10, "per": "second" } }`)
+  and `ctx.limits.wait(name)` waits its turn. At most that many start in any period across every job and box on the
+  database; the rest wait, none fails. A request through the account of the same name (`ctx.accounts.fetch`, a
+  `wraps/` tool) waits by itself.
 - Clients: desktop and phone apps, stations, connectors and other programs, each one folder `clients/<name>/` with a
   `client.json` (`client.schema.json`). The owner lets each one in on Approvals, and again when what it reaches
   changes; Settings, Clients lists them, what is signed in through each (End sign-in is a page of its own) and builds.

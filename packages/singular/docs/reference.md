@@ -26,8 +26,32 @@ The second argument of a tool's `run(input, ctx)`, and of a trigger's `run(job, 
 | `ask` | `ask({ question, fields })`: ask the person something small and go on with the answer (`{ field: value }`). The call stops and runs again from the start with the answer, so do nothing that cannot run twice before asking. |
 | `emit` | `emit(event, data)`: tell this plugin's event triggers (and other plugins' that listen) that something happened. From Triggers. |
 | `accounts` | Requests with an account's key, sent by the vault: `fetch(account, url, init)` and `ready(account)`. Only accounts named in `plugin.json`. From Accounts. |
+| `limits` | `limits.wait(name)`: take a turn of a shared rate limit named in `plugin.json` and wait until it comes; answers the ms it waited. Every job and box on the database shares the turns. See [Shared rate limits](#shared-rate-limits). From Storage. |
 
 Other plugins of the base pack may give more fields; each is said in its own docs.
+
+## Shared rate limits
+
+An outside service allows so many calls a second or a minute. Name that in `plugin.json`, once per service:
+
+```json
+"accounts": ["blitz"],
+"limits": { "blitz": { "calls": 10, "per": "second" }, "ai": { "calls": 500, "per": "minute" } }
+```
+
+`per` is `second`, `minute`, `hour` or `day`; `calls` a whole number from 1 to 10,000. Then:
+
+- A limit named like an account holds by itself: every `ctx.accounts.fetch("blitz", …)` and every tool its `wraps/`
+  file makes waits its turn before the request goes.
+- Any other limit: `await ctx.limits.wait("ai")` before each call it counts. A name `plugin.json` does not give is
+  refused, saying how to add it.
+- At most `calls` start in any `per`, counted together for every person, agent, trigger's job and box on the same
+  database (the turns are kept in it, under its own clock). A burst up to `calls` goes at once; the rest wait, in
+  order, and none fails. A wait is a wait: a job of 1,000 rows at 10 a second takes 100 seconds.
+- Each plugin's limits are its own: two plugins that name `blitz` each get their own turns.
+- The service counts what arrives, after the network: name a limit a little under its own (9 for its 10) when it is
+  strict. A long wait holds the call open; for big batches, a trigger's job of steps (one step per row) keeps its place
+  across a restart.
 
 ## job
 

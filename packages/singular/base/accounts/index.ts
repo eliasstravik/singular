@@ -10,6 +10,7 @@ import { brand } from "../../src/brand.ts"
 import { readConfig } from "../../src/config.ts"
 import { type Db, type Does, type Person, plugin, type PluginInfo, Refusal, type Schema, type ToolDef, type Via } from "../../src/index.ts"
 import { hostOf, KINDS, type Kind, LINK_MINUTES } from "../../src/keys.ts"
+import type { LimitsApi } from "../../src/limits.ts"
 import { type Manifest, readManifest } from "../../src/manifest.ts"
 import { type VaultClient, vaultClient } from "../../src/vault.ts"
 import { callApi, hashOf, type Listed, readApi, readWrap, ToolServer, wrapFiles } from "./wraps.ts"
@@ -185,6 +186,8 @@ export default plugin({
       const r = await recordFor(name, person, label)
       if (!r) throw new Refusal("needs_sign_in", `There is no ${name} account here yet. Add it in Settings, Accounts.`, { account: name, link: `${ctx.address()}${settingsLink()}` })
       if (r.state !== "connected") throw new Refusal("needs_sign_in", `${r.title} needs sign-in again. Sign in in Settings, Accounts.`, { account: name, link: `${ctx.address()}${settingsLink(r.id)}` })
+      // A limit named like the account (plugin.json's "limits"): wait for a turn, shared by every job and box.
+      await ctx.need<LimitsApi>("limits")?.wait(p, name, { ifNamed: true })
       const body = init.body === undefined ? undefined : Buffer.from(init.body as any).toString("base64")
       return sendAs(p, r.id, url, { method: init.method, headers: init.headers, body }, person, via, trigger)
     }
@@ -264,6 +267,7 @@ export default plugin({
                 const r = await recordFor(wrap.account, tc.person, (asField ? (label as string | undefined) : undefined) ?? (tc as any).as?.[wrap.account])
                 if (!r) throw new Refusal("needs_sign_in", `There is no ${wrap.account} account here yet. Add it in Settings, Accounts.`, { account: wrap.account, link: `${ctx.address()}${settingsLink()}` })
                 if (r.state !== "connected") throw new Refusal("needs_sign_in", `${r.title} needs sign-in again. Sign in in Settings, Accounts.`, { account: wrap.account, link: `${ctx.address()}${settingsLink(r.id)}` })
+                await ctx.need<LimitsApi>("limits")?.wait(p, wrap.account, { ifNamed: true })
                 const as = (handle: string, url: string, init: { method?: string; headers?: Record<string, string>; body?: string }) => sendAs(p, handle, url, init, tc.person, tc.via, tc.trigger)
                 if (wrap.server) return new ToolServer(wrap.server, as).call(r.id, t.remote, input)
                 return callApi(base, t, input ?? {}, r.id, as)

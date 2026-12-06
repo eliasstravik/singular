@@ -133,6 +133,12 @@ export type ToolCtx = {
     fetch: (account: string, url: string, init?: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array }) => Promise<Response>
     ready: (account: string) => Promise<boolean>
   }
+  /**
+   * From Storage: a shared rate limit named in plugin.json ("limits": { "blitz": { "calls": 10, "per": "second" } }).
+   * wait(name) takes a turn and waits until it comes (answers the ms it waited): every job and box on the database
+   * shares the turns. A request through the account of the same name waits by itself.
+   */
+  limits?: { wait: (name: string) => Promise<number> }
   [given: string]: unknown
 }
 

@@ -15,13 +15,13 @@ import { caddyfile } from "../src/deploy.ts"
 import { commandCall, serve } from "../src/dev.ts"
 import { Loader } from "../src/loader.ts"
 import { smallSecrets, startVault, vaultClient } from "../src/vault.ts"
-import { Browser, manifest, repo, rm, VIEW } from "./helpers.ts"
+import { Browser, manifest, mostInAnyWindow, repo, rm, VIEW } from "./helpers.ts"
 
 const PW = "correct horse battery"
 
 /** A stand-in outside service: a key-checked API, a sign-in server, and a tool server behind it. */
 async function service() {
-  const seen: { path: string; auth?: string; version?: string }[] = []
+  const seen: { path: string; auth?: string; version?: string; at: number }[] = []
   let tokens = 0
   let refreshes = 0
   let expiresIn = 3600
@@ -31,7 +31,7 @@ async function service() {
     const chunks: Buffer[] = []
     for await (const c of req) chunks.push(c as Buffer)
     const body = Buffer.concat(chunks).toString()
-    seen.push({ path: url.pathname, auth: req.headers.authorization, version: req.headers["mcp-protocol-version"] as string | undefined })
+    seen.push({ path: url.pathname, auth: req.headers.authorization, version: req.headers["mcp-protocol-version"] as string | undefined, at: Date.now() })
     const json = (status: number, v: unknown, h: Record<string, string> = {}) => {
       res.writeHead(status, { "content-type": "application/json", ...h })
       res.end(JSON.stringify(v))
@@ -529,6 +529,58 @@ test("several accounts of one kind: each has a label; a call picks one by it; a 
     const owner = (await people.person((await b.call("members.me")).result.id))!
     const asWork = await loader.need<any>("connection").rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "execute", arguments: { code: `async () => [await tools.mail.who(), await tools.mail.who({ as: "home" }), (await tools.mail.who_am_i()).who]` } } }, owner, { scope: { build: false, runsAs: { google: "work" } } })
     assert.deepEqual(asWork.result.structuredContent.result, ["work", "home", "work"])
+  } finally {
+    await server?.close()
+    await loader.stop()
+    await v.close()
+    await svc.close()
+    rm(root)
+  }
+})
+
+test("a limit named like an account: every request through it, by a tool or a wrapped tool, waits its turn, none fails", async () => {
+  const svc = await service()
+  const v = await vault()
+  const root = repo(
+    {
+      leads: {
+        "plugin.json": manifest("leads", { accounts: ["google"], reaches: [`127.0.0.1:${svc.port}`], limits: { google: { calls: 2, per: "second" } } }),
+        "views/list.tsx": VIEW,
+        "tools/who.ts": `import { tool } from "@eliasstravik/singular"\nexport default tool({ does: "View", about: "Which account.", run: async (_i: any, ctx: any) => (await (await ctx.accounts.fetch("google", "${svc.url}/who")).json()).who })\n`,
+        "wraps/google.json": JSON.stringify({ account: "google", api: `${svc.url}/google.json` }),
+      },
+    },
+    { people: true, accounts: true },
+  )
+  const loader = new Loader(root, { mode: "real", log: () => {} })
+  let server: Awaited<ReturnType<typeof serve>> | undefined
+  try {
+    await loader.start()
+    server = await serve(loader, 0)
+    const people = loader.need<any>("people")
+    const b = new Browser(server.address)
+    const { link: ownerLink } = await people.ownerLink()
+    await b.go(ownerLink, { email: "elias@acme.example", password: PW })
+    const key = /Or type this key: ([A-Z2-7 ]+)</.exec((await b.go("/sign-in/setup")).text)![1]!.replace(/ /g, "")
+    await b.go("/sign-in/setup", { code: codeAt(key, stepNow()) })
+    const work = await b.call("accounts.add", { title: "Google", name: "google", kind: "key", address: svc.url })
+    assert.ok(work.ok, work.message)
+    await paste(work.result.link, "sk-work-1234567")
+    await loader.need<any>("accounts").sync()
+    await loader.reload("leads")
+    assert.ok(loader.tools().some((x) => x.name === "leads.who_am_i"), loader.tools().map((x) => x.name).join(" "))
+    await new Promise((r) => setTimeout(r, 1100))
+
+    // Four plain requests and two wrapped tools at once, two a second: all six answer, spread over about two seconds.
+    const n = svc.seen.length
+    const started = Date.now()
+    const answers = await Promise.all([...Array.from({ length: 4 }, () => b.call("leads.who")), b.call("leads.who_am_i"), b.call("leads.who_am_i")])
+    assert.ok(answers.every((a) => a.ok), JSON.stringify(answers.filter((a) => !a.ok)))
+    assert.deepEqual(answers.map((a) => (typeof a.result === "string" ? a.result : a.result.who)), ["work", "work", "work", "work", "work", "work"])
+    const hits = svc.seen.slice(n).filter((s) => s.path === "/who")
+    assert.equal(hits.length, 6)
+    assert.ok(mostInAnyWindow(hits.map((h) => h.at), 1000, 150) <= 2, `at most 2 in any second at the service (less the network's jitter): ${hits.map((h) => h.at - started)}`)
+    assert.ok(Date.now() - started >= 1900, "the last two waited about two seconds")
   } finally {
     await server?.close()
     await loader.stop()

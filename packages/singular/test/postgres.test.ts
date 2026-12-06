@@ -9,7 +9,7 @@ import { test } from "node:test"
 import { promisify } from "node:util"
 import { DEV_OWNER, Loader } from "../src/loader.ts"
 import { loginPassword } from "../base/storage/index.ts"
-import { BIN, freshDb, manifest, notes, repo, rm, VIEW } from "./helpers.ts"
+import { BIN, freshDb, manifest, mostInAnyWindow, notes, repo, rm, VIEW } from "./helpers.ts"
 
 const ADMIN = process.env.SINGULAR_TEST_DATABASE_URL
 const skip = ADMIN ? false : "SINGULAR_TEST_DATABASE_URL is not set"
@@ -319,6 +319,41 @@ test("the same agent key gets a retryable 503 during a Postgres outage and works
   } finally {
     for (const client of connections) client.destroy()
     await new Promise<void>((resolve) => gateway.close(() => resolve()))
+    rm(root)
+    await db.drop()
+  }
+})
+
+test("two boxes on one database share a limit: their calls together keep to it, each waits its turn, none fails", { skip }, async () => {
+  const db = await freshDb()
+  const root = repo({
+    leads: {
+      "plugin.json": manifest("leads", { limits: { lookups: { calls: 4, per: "second" } } }),
+      "views/list.tsx": VIEW,
+      "tools/look.ts": `import { tool } from "@eliasstravik/singular"
+export default tool({ does: "Edit", about: "One paid lookup.", run: async (_i: any, ctx: any) => { await ctx.limits.wait("lookups"); return Date.now() } })
+`,
+    },
+  })
+  try {
+    await withEnv({ DATABASE_URL: db.url }, async () => {
+      const box = () => new Loader(root, { mode: "real", dataDir: fs.mkdtempSync(root + "-data-"), log: () => {} })
+      const a = box()
+      const b = box()
+      await Promise.all([a.start(), b.start()])
+      try {
+        for (const l of [a, b]) assert.equal(l.plugin("leads")!.state, "running", l.plugin("leads")!.problem)
+        // Eight calls on each box at once, four a second between them: about three seconds in all.
+        const started = Date.now()
+        const times = (await Promise.all([a, b].flatMap((l) => Array.from({ length: 8 }, () => l.call("leads.look", {}, DEV_OWNER))))) as number[]
+        assert.equal(times.length, 16, "none failed")
+        assert.ok(mostInAnyWindow(times, 1000) <= 4, `at most 4 in any second across both boxes: ${times.map((t) => t - started).sort((x, y) => x - y)}`)
+        assert.ok(Date.now() - started >= 2900, "the last ones waited about three seconds")
+      } finally {
+        await Promise.all([a.stop(), b.stop()])
+      }
+    })
+  } finally {
     rm(root)
     await db.drop()
   }

@@ -203,3 +203,10 @@ export async function walk(browser: Browser, to: string, form?: Record<string, s
   return { ...r, at }
 }
 
+/** How many of these moments fall in the busiest window of `ms` (less `slack` ms, for timers and the network). */
+export function mostInAnyWindow(times: number[], ms: number, slack = 15): number {
+  const t = [...times].sort((a, b) => a - b)
+  let most = 0
+  for (let i = 0; i < t.length; i++) most = Math.max(most, t.filter((x) => x >= t[i]! && x < t[i]! + ms - slack).length)
+  return most
+}

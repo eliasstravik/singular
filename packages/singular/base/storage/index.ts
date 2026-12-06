@@ -13,6 +13,7 @@ import { type FileStore, fileStoreFromEnv } from "../../src/filestore.ts"
 import { smallSecrets } from "../../src/vault.ts"
 import type { Small } from "../../src/small.ts"
 import { type QueueApi, startQueue } from "../../src/queue.ts"
+import { type LimitsApi, limitsTable, sleep, take } from "../../src/limits.ts"
 import { Embedded } from "./embedded.ts"
 import { migrationChanges, refuse, split, SqlError } from "./sql.ts"
 
@@ -126,6 +127,8 @@ export default plugin({
       // A file a browser is still sending to an upload address: not listed until done() keeps it.
       await pg!.admin(`alter table ${SELF}.files add column if not exists waiting boolean not null default false`)
       await pg!.admin(`alter table ${SELF}.files add column if not exists max bigint`)
+      // Shared rate limits: each named limit's next free moment, for every box on the database.
+      await pg!.admin(limitsTable(SELF))
       // The row rules read who a call is for from settings Storage sets before the role switches; plugin SQL can
       // read them but never set them (SET and set_config are closed to it).
       await pg!.admin(`create schema if not exists singular`)
@@ -172,6 +175,7 @@ export default plugin({
         await pg!.admin(`do $$ begin if exists (select 1 from pg_roles where rolname = '${c}') then drop role "${c}"; end if; end $$`)
         await pg!.admin(`delete from ${SELF}.applied where plugin = $1`, [name])
         await pg!.admin(`delete from ${SELF}.files where plugin = $1`, [name])
+        await pg!.admin(`delete from ${SELF}.limits where plugin = $1`, [name])
         for (const key of await store.list(`${name}/`)) await store.remove(key)
         fs.rmSync(path.join(filesDir, name), { recursive: true, force: true })
       },
@@ -215,6 +219,8 @@ export default plugin({
     // The job queue the base plugins share (pg-boss), in its own schema of Singular's database.
     queue = await pg.locked("queue", () => startQueue(pg!.queueAt, ctx.log))
     ctx.provide("queue", { send: (...a) => queue!.send(...a), work: (...a) => queue!.work(...a), off: (...a) => queue!.off(...a) } satisfies QueueApi)
+    ctx.provide("limits", { wait: limitWait } satisfies LimitsApi)
+    ctx.give("limits", (p) => ({ wait: (name: string) => limitWait(p, name) }))
     ctx.give("db", (p, call) => handle(p.name, call))
     ctx.give("files", (p, call) => files(p.name, call))
   },
@@ -446,6 +452,27 @@ async function makeCorner(p: string) {
 }
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`
+
+/**
+ * Take a turn of a plugin's named limit (its plugin.json's "limits") and wait for it: a wait, never a failure. Every
+ * box on the database shares the turns, so the limit holds however many jobs run at once.
+ */
+async function limitWait(p: { name: string; dir: string; from: string }, name: string, opts: { ifNamed?: boolean } = {}): Promise<number> {
+  let limits: ReturnType<typeof readManifest>["limits"]
+  try {
+    limits = readManifest(p.dir, { base: p.from === "base" }).limits
+  } catch {
+    limits = undefined
+  }
+  const limit = typeof name === "string" && limits && Object.hasOwn(limits, name) ? limits[name] : undefined
+  if (!limit) {
+    if (opts.ifNamed) return 0
+    throw new Refusal("bad_input", `There is no limit "${name}" in plugin.json. Name it: "limits": { "${name}": { "calls": 10, "per": "second" } }.`)
+  }
+  const ms = await take(pg!.admin, SELF, p.name, name, limit)
+  if (ms > 0) await sleep(ms)
+  return ms
+}
 
 /** A plugin's table rules from its manifest. */
 function rulesOf(p: PluginInfo): Record<string, TableRule> {
