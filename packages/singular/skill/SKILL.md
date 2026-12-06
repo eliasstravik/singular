@@ -55,6 +55,9 @@ Read the repo's `AGENTS.md` first: it shows every part of a plugin with code. In
   tab, or a view like `views/new.tsx`; `SubPage`, `ConfirmCard` for a remove). Menus, popovers and toasts are fine.
 - A service's rate limit: `"limits": { "blitz": { "calls": 10, "per": "second" } }` in `plugin.json`; requests
   through the account of the same name wait their turn, across every job and box; `ctx.limits.wait(name)` for others.
+- Programs a plugin keeps as data (a saved workflow, a person's rule) run in the sandbox with only the functions the
+  plugin gives: `ctx.sandbox.run({ code, input, functions, id, limits })`; with an id, a run taken up again makes no
+  call twice (`search({ read: "docs/agents" })`, "A plugin's programs").
 - Every change: `npx singular check`, then look at it in dev and `npx singular call <plugin.tool> '<json>'`.
 - Someone else's plugin: `npx singular add owner/repo[/folder][@ref]` (pinned; `--dry-run` first). Never edit one.
 - Change plugin code in the team’s GitHub repository.

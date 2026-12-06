@@ -27,6 +27,7 @@ The second argument of a tool's `run(input, ctx)`, and of a trigger's `run(job, 
 | `emit` | `emit(event, data)`: tell this plugin's event triggers (and other plugins' that listen) that something happened. From Triggers. |
 | `accounts` | Requests with an account's key, sent by the vault: `fetch(account, url, init)` and `ready(account)`. Only accounts named in `plugin.json`. From Accounts. |
 | `limits` | `limits.wait(name)`: take a turn of a shared rate limit named in `plugin.json` and wait until it comes; answers the ms it waited. Every job and box on the database shares the turns. See [Shared rate limits](#shared-rate-limits). From Storage. |
+| `sandbox` | Run a program the plugin keeps (a saved workflow) with only the functions it gives: `sandbox.run({ code, input, functions, id, limits })`. Given an `id`, the run is kept: run again with the same id (after a restart, a step tried again), it gets the answers its calls had and makes none twice; finished, it gives its answer again. `sandbox.get(id)`, `sandbox.forget(id)`. See [agents.md](agents.md), "A plugin's programs". From the Agent connection. |
 
 Other plugins of the base pack may give more fields; each is said in its own docs.
 

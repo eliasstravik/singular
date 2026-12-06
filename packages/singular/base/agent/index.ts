@@ -25,6 +25,7 @@ import type { AgentSignInApi, PeopleApi } from "../members/index.ts"
 import type { UiApi } from "../ui/index.ts"
 import { signStandard } from "../triggers/signature.ts"
 import { LIMITS, runCode } from "./sandbox.ts"
+import { programs, type SandboxApi } from "./programs.ts"
 import { headerOf, pluginSkills, type Skill, skillFile, skillProblems } from "./skills.ts"
 import { describe as describeScope, refused, type Scope, showsPage, showsPlugin, WHOLE } from "./scope.ts"
 import { Screens } from "./screens.ts"
@@ -89,10 +90,14 @@ export function showsApps(capabilities: any): boolean {
 let halted = false
 /** On a clean stop: let go of the runs this box holds, so the next start (or another box) takes them up at once. */
 let letGo: (() => Promise<void>) | undefined
+/** On a stop: end the plugins' program runs going here (each kept, to be taken up again). */
+let endPrograms: (() => void) | undefined
 
 export default plugin({
   async stop() {
     halted = true
+    endPrograms?.()
+    endPrograms = undefined
     await letGo?.().catch(() => {})
     letGo = undefined
   },
@@ -778,6 +783,13 @@ export default plugin({
     const pickUp = async () => {
       for (const r of await db().query<{ id: string }>("select id from runs where state = 'running' and (claimed_at is null or claimed_at < now() - interval '2 minutes') order by made_at")) await runLater(r.id)
     }
+    // ---------- the sandbox, for plugins ----------
+    // ctx.sandbox: a plugin runs a program it keeps with only the functions it gives it (base/agent/programs.ts).
+    const sandbox = programs(db, { halted: () => halted, log: ctx.log })
+    endPrograms = () => sandbox.stopAll()
+    ctx.give("sandbox", (p) => sandbox.forPlugin(p.name))
+    ctx.provide("sandbox", { for: (name: string) => sandbox.forPlugin(name) } satisfies SandboxApi)
+
     // A skill's folder holds its SKILL.md, whose header names it and says when to use it.
     ctx.onCheck((p) => (p.from === "base" ? [] : skillProblems(p)))
 
@@ -789,6 +801,7 @@ export default plugin({
         await q?.work(RUNS, ({ id }) => goOn(String(id)), { atOnce: 4 })
         await q?.work(NOTICES, (n) => sendNotice(n))
         await pickUp()
+        await sandbox.tidy()
       })().catch((e) => ctx.log(`Background runs were not picked up: ${e?.message ?? e}`))
     })
 

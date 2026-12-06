@@ -132,6 +132,46 @@ through the dev running for the repo, or starts dev itself when none runs (and s
 connection): one copy, so every connection sees the same data and drafts, and a file changed in the repo reloads as it
 does in dev. Its links are whole addresses; `npx singular dev --address https://…` makes them the one other devices use.
 
+## A plugin's programs: ctx.sandbox
+
+The same sandbox runs a plugin's own programs: a small JavaScript program the plugin keeps as data (a saved workflow,
+a rule a person wrote), run with only the functions the plugin gives it. A base plugin reaches it with
+`need("sandbox").for(plugin)`.
+
+```ts
+const ran = await ctx.sandbox!.run({
+  code: saved.code, // async (row) => { const boss = await lookup("headOfSales", { domain: row.domain }); return { boss: boss.name } }
+  input: row, // what the program is called with
+  functions: { lookup: (what, input) => …, add: (table, row) => … },
+  id: `${saved.version}:${row.id}`, // keep the run: taken up again, no call is made twice
+  limits: { ms: 60_000, calls: 20 },
+})
+if (ran.ok) use(ran.result)
+else ran.error // { code, message }: too_long, too_many, too_big, failed, or a function's own refusal
+```
+
+- **Only what it is given.** The program sees its functions, as globals by their names (a plain name, not one of the
+  engine's own), and `console.log`; not `tools`, `call`, `approval` or `job`, no network, files, modules, timers or
+  `process`. Each call leaves the sandbox and runs in the plugin's own code with the program's arguments (JSON); its
+  answer goes back as JSON. A function's error reaches the program with its `code`; uncaught, it is the run's error.
+- **Limits per run**, each at most the sandbox's own: `ms` (default 5 minutes, at most an hour), `calls` (at most
+  1,000), `memory` (at most 64 MB), `answer` (at most 24,000 characters; past it the run fails with `too_big`). The
+  program's text is at most 50,000 characters.
+- **Kept runs.** Given an `id` (the plugin's own; another plugin's id finds nothing), each call's answer is written
+  down as it comes, in order. Run again with the same id, code and input, the run starts from the top and each call
+  it made before is answered from that record, not made; it goes on from where it stopped. A finished run gives its
+  answer again (`kept: true`) without running. The same id with another program or input is refused: a new version
+  gets a new id, or `forget(id)` first. `made` and `replayed` on the answer count the calls of this run.
+- **Stopping mid-way.** A function that throws an error with `code: "stopped"` ends the run where it is (that call is
+  not written down) and `run` throws it: run it again with the same id to go on. So does anything thrown that is not an
+  Error (a trigger's `wait` or `waitForYes` inside a function) and Singular stopping (`not_running`); in a trigger, put
+  the run in a `job.step` and it is taken up when the job runs again.
+- **What is made again.** Only a call that failed, or one still going when the run stopped: make a function safe to
+  call twice (a paid lookup checks what it already has), or let it end the run before it spends. A program that, taken
+  up again, calls something else where it called before (a clock or a random number in what it sends) fails rather
+  than make a call twice.
+- Kept runs and their calls go after 30 days.
+
 ## Screens in the chat
 
 Where the chat app shows screens (an MCP App), `show` and `execute` name one page, `ui://singular/app`
