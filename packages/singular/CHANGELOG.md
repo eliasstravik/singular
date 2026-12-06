@@ -6,6 +6,14 @@ once, by 0.0.1.
 
 ## [Unreleased]
 
+- Screens in a chat: a plugin's words come with its screen's code, so a tab or a heading never shows a message's id
+  (`social.nav.calendar`) while it loads; in the browser too, a screen's script hands over its words first.
+- Screens in a chat move between tabs at once: each screen's code is kept once loaded, a plugin's other screens come
+  in one trip once it shows bigger, and a tool's last answer shows while it reads again (any change clears them). In a
+  stand-in chat app with 600 ms a trip, a tab went from about 1.3 to 2 seconds (seven trips) to a few milliseconds.
+- Screens in a chat have no header of their own (no logo, business name or Back): the chat app names the app and
+  closes the bigger view itself. Expand stays, at the foot of the card.
+
 ## [0.1.15] - 2026-12-06
 
 - Triggers: a job a member starts from a tool (`triggers.run`, or an event their call tells) runs as that member, with
