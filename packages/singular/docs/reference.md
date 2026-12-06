@@ -63,4 +63,23 @@ An outside service allows so many calls a second or a minute. Name that in `plug
 | `step` | `step(name, fn)`: a named step. Its answer is kept, so a finished step is not run again, also after a restart; a failed one is tried again with growing waits, five times. |
 | `wait` | `wait(name, howLong)`: wait for a time (`"10 minutes"`, `"2 hours"`, `"1 day"`, milliseconds, or a date). Nothing runs meanwhile. |
 | `waitForYes` | `waitForYes(name, { title, about, from })`: wait for a person's yes on their Approvals page (the job's person, or with `from: "admins"` the owner and admins). True for yes. |
+| `slices` | `slices(name, fn)`: work through something big (10,000 rows) a slice at a time. `fn(at)` gets where the last slice stopped (null the first time), does one slice and answers where the next starts (the last id it did, a page number: at most 10 KB), or null when there is no more. Each slice's end is kept, so a failed slice, a restart or new code goes on from there. About every half minute the job steps aside between two slices, back on the queue behind what waits, so long jobs never hold every place (four run at once) and none comes near the queue's 15 minutes. Keep a slice under a minute. Answers how many slices ran. |
+| `each` | `each(name, items, fn, { size })`: every item of a list, `size` at a time (100 by default), as slices: `fn(slice, from)`. The list must be the same each run (`job.input`, or a step's answer; a step keeps at most 1 MB); for more, page through the rows with `slices`. Answers how many items. |
 | `call` | `call(tool, input)`: run a tool as the job's person, with their rights: the member who started it from a tool (a run by hand, or an event their call told), else the trigger's maker (a schedule, a webhook, an event outside anyone's call, or one a user or a device set off). A starter who left, or may no longer use the plugin, stops the job: it never runs as someone else. `triggers.jobs` says who started each run and who it ran as. A send, spend or delete only when the trigger's `does` names it (one kind, or a list like `["Spend", "Send"]`). Put it in a step so it does not run twice. |
+
+A long job, paged by id:
+
+```ts
+export default trigger({ title: "Score leads", on: { schedule: "0 2 * * *" }, does: "Edit",
+  async run(job, ctx) {
+    const n = await job.slices("leads", async (after) => {
+      const rows = await ctx.db.query("select id from leads where id > $1 order by id limit 500", [after ?? 0])
+      if (!rows.length) return null
+      for (const r of rows) await job.call("leads.score", { id: r.id })
+      return rows[rows.length - 1].id
+    })
+    return `${n} slices`
+  } })
+```
+
+`triggers.jobs` shows a long step as `partway`, with its slices so far (and for a list, how far through it is).

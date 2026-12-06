@@ -104,7 +104,9 @@ migrations run one box at a time (a lock in Postgres: the second waits, then fin
 trigger's job, a mail, an agent's background run, an event notice) goes through one job queue, pg-boss, kept in its
 own schema of the same database: each job runs once, on one box, and a new one wakes a box at once. What a job has
 done so far stays in the plugin's own tables, held by the box running it; a job whose box stopped is taken up by
-another after two minutes. A schedule's minute is one job however many boxes see it.
+another after two minutes. A schedule's minute is one job however many boxes see it. A queue job that runs past 15
+minutes is given up, so long work goes in slices (`job.slices`, `job.each`): each slice's end is kept, and the job steps
+aside every half minute, to go on where it stopped, on whichever box takes it next.
 
 ## When something fails
 

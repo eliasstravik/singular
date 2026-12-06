@@ -22,6 +22,7 @@ input, a host's secret variables), never into the repo or a command line.
 | `SINGULAR_ALERT_URL` | Where a failure is posted as JSON (`{ name, at, title, detail, source, requestId, text }`): any service that takes a webhook. Every failure is also an `error` line in the log, and the base's own failures (a backup, an update, the restore check) are mailed to every owner and admin. Deploy keeps it in the machine's `.env` and lets the vault reach its host. |
 | `SINGULAR_USERS_CODES_PER_HOUR` | The most sign-in codes users may ask for in one hour, all together: 1,000 by default. Past it, new codes wait and Activity says so (a guard against someone mailing codes to many addresses). |
 | `SINGULAR_MAIL_HOURLY` | The most mails one plugin may send in an hour: 200 by default. Past it, its next send is refused until the hour has passed. The base's own mails (codes, invitations, alerts) do not count. |
+| `SINGULAR_JOB_TURN_MS` | How long a long job works before it steps aside between two slices (`job.slices`, `job.each`), in milliseconds: 30000 (half a minute) by default. |
 | `SINGULAR_TIME_ZONE` | The business's time zone at deploy (an IANA name); Settings changes it after. |
 | `SINGULAR_SAFE` | Start with only the base pack (`singular safe`), to get back in after a bad plugin. |
 | `SINGULAR_TRUST_PROXY` | Trust the web proxy's word for who is calling (set by deploy behind its own proxy). |

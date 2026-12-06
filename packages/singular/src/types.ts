@@ -393,6 +393,15 @@ export type Job<I = any> = {
   wait: (name: string, howLong: string | number | Date) => Promise<void>
   /** Wait for a person's yes, asked on their Approvals page: the trigger's maker, or with from "admins" the owner and admins. True for yes. */
   waitForYes: (name: string, ask: { title: string; about?: string; from?: "maker" | "admins" }) => Promise<boolean>
+  /**
+   * Work through something big, slice by slice: fn gets where the last slice stopped (null the first time), does one
+   * slice (keep it under a minute) and answers where the next one starts, or null when there is no more. Each slice's
+   * end is kept, so a restart, a failed slice or new code goes on from there; between slices the job steps aside about
+   * every half minute, so other jobs take their turn and no run outlasts the queue's time. Answers how many slices ran.
+   */
+  slices: <C = unknown>(name: string, fn: (at: C | null) => C | null | undefined | Promise<C | null | undefined>) => Promise<number>
+  /** Every item of a list, `size` at a time (100 by default), as slices: fn gets a slice and its first item's place. The list must be the same each run (job.input, or a step's answer). Answers how many items. */
+  each: <T>(name: string, items: T[], fn: (slice: T[], from: number) => unknown, opts?: { size?: number }) => Promise<number>
   /** Run a tool as the trigger's maker, with their rights. Put it in a step so it does not run twice. */
   call: <T = any>(tool: string, input?: unknown) => Promise<T>
 }

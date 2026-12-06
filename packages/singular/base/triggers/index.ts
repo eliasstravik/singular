@@ -9,7 +9,9 @@
 // or end of a wait is a queue job for that time, which wakes one box at once. The job's steps and its record stay in
 // this plugin's own tables, and the box that runs it claims its row first (`for update skip locked`), so several boxes
 // on one database never run a job twice; a claim is renewed while the job runs, and a job whose box stopped renewing
-// it is sent again. A schedule's minute is one job, however many boxes see it (a unique slot).
+// it is sent again. A schedule's minute is one job, however many boxes see it (a unique slot). A long job (10,000 rows)
+// works in slices (job.slices, job.each): each slice's end is kept, and every half minute it steps aside, back on the
+// queue behind what waits, so it never holds a place for long and no queue job outlasts the queue's 15 minutes.
 import { isoDay } from "../../src/i18n.ts"
 import { createHash, randomBytes } from "node:crypto"
 import fs from "node:fs"
@@ -36,6 +38,16 @@ export const RETRIES = 5
 const WAIT_S = (n: number) => 15 * 4 ** (n - 1)
 /** At most this many jobs run at once. */
 const AT_ONCE = 4
+/**
+ * A long job's turn: after this long (half a minute; SINGULAR_JOB_TURN_MS for tests) it steps aside between two slices,
+ * back on the queue behind what waits, so four long jobs never hold every place, and no queue job comes near the
+ * queue's own 15 minutes.
+ */
+const turn = () => Number(process.env.SINGULAR_JOB_TURN_MS) || 30_000
+/** Where a slice stopped, as JSON: small. */
+const AT_LIMIT = 10_000
+/** A list's slice: 100 items by default, at most this many. */
+const SLICE_MAX = 10_000
 const BODY_LIMIT = 1024 * 1024
 /** The shared queue's name for this plugin's jobs. */
 const QUEUE = "triggers"
@@ -430,6 +442,9 @@ export default plugin({
       logActor(runner.id)
       const byLine = runner.id === maker.id ? [`${whose(maker.name)} trigger`] : [`${whose(maker.name)} trigger`, `started by ${runner.name === "You" ? "you" : runner.name}`]
       const gen = generation.get(d.plugin)
+      const began = Date.now()
+      /** Slices run in this turn: at least one each turn, so a job always gets somewhere. */
+      let sliced = 0
       const done = new Map<string, { state: string; result: any }>()
       for (const s of await db().query<{ name: string; state: string; result: any }>("select name, state, result from steps where job = $1", [j.id])) done.set(s.name, s)
       const seen = new Set<string>()
@@ -451,6 +466,37 @@ export default plugin({
         await db().query("insert into steps (job, name, state, result) values ($1, $2, 'done', $3::jsonb) on conflict (job, name) do update set state = 'done', result = excluded.result, at = now()", [j.id, n, text.length > 1_000_000 ? "null" : text])
         done.set(n, { state: "done", result: result ?? null })
         progress = true
+      }
+      /** Slices until fn answers null: each slice's end kept, stepping aside once the turn is used. */
+      const slicing = async (n: string, fn: (at: any) => unknown, check?: (at: any) => void): Promise<number> => {
+        const had = done.get(n)
+        if (had?.state === "done") return had.result?.slices ?? 0
+        // Part of the way through: a waiting step that says so, with where its last slice stopped.
+        const partway = had?.state === "waiting" && had.result?.partway === true
+        let at: any = partway ? had.result.at : null
+        let count: number = partway ? had.result.slices : 0
+        if (at !== null) check?.(at)
+        for (;;) {
+          fresh()
+          // Its turn is over: back on the queue, behind what waits. It goes on from here.
+          if (sliced > 0 && Date.now() - began >= turn()) throw new Pause(new Date())
+          const next = await fn(at)
+          sliced++
+          count++
+          if (next === null || next === undefined) {
+            await finish(n, { slices: count })
+            return count
+          }
+          const text = JSON.stringify(next)
+          if (text === undefined) throw new Error(`A slice of "${n}" answered something that is not data: answer where the next slice starts (a number, a text or a small object), or null when there is no more.`)
+          if (text.length > AT_LIMIT) throw new Error(`A slice of "${n}" answered ${Math.round(text.length / 1000)} KB as where the next one starts: answer a small place (an id, a number), at most 10 KB.`)
+          if (text === JSON.stringify(at)) throw new Error(`Slice ${count} of "${n}" answered the place it started from, so it would never end: answer where the next slice starts, or null when there is no more.`)
+          const result = { partway: true, at: next, slices: count }
+          await db().query("insert into steps (job, name, state, result) values ($1, $2, 'waiting', $3::jsonb) on conflict (job, name) do update set state = 'waiting', result = excluded.result, at = now()", [j.id, n, JSON.stringify(result)])
+          done.set(n, { state: "waiting", result })
+          at = next
+          progress = true
+        }
       }
       const job: Job = {
         id: j.id,
@@ -518,6 +564,35 @@ export default plugin({
           await db().query("insert into steps (job, name, state, result) values ($1, $2, 'waiting', $3::jsonb) on conflict (job, name) do nothing", [j.id, n, JSON.stringify({ approval: aid })])
           done.set(n, { state: "waiting", result: { approval: aid } })
           throw new Pause(new Date(Date.now() + 5000))
+        },
+        slices: (name, fn) => {
+          const n = named(name)
+          if (typeof fn !== "function") throw new Error(`slices("${n}", fn) needs fn: one slice's work, answering where the next starts or null.`)
+          return slicing(n, fn as (at: any) => unknown)
+        },
+        async each(name, items, fn, opts = {}) {
+          const n = named(name)
+          if (!Array.isArray(items)) throw new Error(`each("${n}", items, fn) needs a list of items: job.input, or a step's answer.`)
+          if (typeof fn !== "function") throw new Error(`each("${n}", items, fn) needs fn: what to do with one slice of items.`)
+          const size = opts?.size ?? 100
+          if (!Number.isInteger(size) || size < 1 || size > SLICE_MAX) throw new Error(`each("${n}"): a slice is 1 to ${SLICE_MAX} items, not ${size}.`)
+          if (!items.length) {
+            if (done.get(n)?.state !== "done") await finish(n, { slices: 0 })
+            return 0
+          }
+          await slicing(
+            n,
+            async (at: { from: number; of: number } | null) => {
+              const from = at?.from ?? 0
+              await fn(items.slice(from, from + size), from)
+              return from + size < items.length ? { from: from + size, of: items.length } : null
+            },
+            // Picking up where it stopped needs the same list: a list of another length would skip or repeat items.
+            (at) => {
+              if (at?.of !== items.length) throw new Error(`each("${n}") stopped at item ${at?.from} of ${at?.of} and now has ${items.length}: give it the same list each run, from job.input or a step's answer.`)
+            },
+          )
+          return items.length
         },
         call: async (tool, input) => {
           const t = ctx.tools().find((x) => x.name === tool)
@@ -782,7 +857,17 @@ export default plugin({
         const maker = await makerOf(d.plugin)
         const out = []
         for (const j of rows) {
-          const steps = await db().query<{ name: string; state: string }>("select name, state from steps where job = $1 order by at", [j.id])
+          const steps = (await db().query<{ name: string; state: string; result: any }>("select name, state, result from steps where job = $1 order by at", [j.id])).map((x) => {
+            // A long step: partway, its slices so far, and for a list how far through it is.
+            const partway = x.state === "waiting" && x.result?.partway === true
+            const sliced = partway || (x.state === "done" && x.result && typeof x.result.slices === "number" && Object.keys(x.result).length === 1)
+            return {
+              name: x.name,
+              state: partway ? "partway" : x.state,
+              ...(sliced ? { slices: x.result.slices } : {}),
+              ...(partway && typeof x.result.at?.of === "number" ? { items: `${x.result.at.from} of ${x.result.at.of}` } : {}),
+            }
+          })
           const s = j.started_by
           out.push({ id: j.id, state: j.state, made: new Date(j.made_at).toISOString(), tries: j.tries, startedBy: s ? { id: s.id, name: s.name } : null, runsAs: s ? { id: s.id, name: s.name } : maker ? { id: maker.id, name: maker.name } : null, ...(j.error ? { error: j.error } : {}), ...(j.note ? { note: j.note } : {}), steps })
         }
