@@ -23,7 +23,7 @@ import { Accounts } from "@/settings/accounts"
 import { System } from "@/settings/system"
 import { Activity } from "@/settings/activity"
 import { ExpandCtx } from "@/frame/plugin"
-import { answeredLine, effect, inputRows, isActivation, type ApprovalView } from "@/approvals/approval"
+import { answeredLine, effect, inputRows, isActivation, StandingChoice, useStanding, type ApprovalView } from "@/approvals/approval"
 import { Appearance } from "@/settings/appearance"
 import { Business } from "@/settings/business"
 import { Help, SettingsSubPage, sectionsOf } from "@/settings/settings"
@@ -357,11 +357,12 @@ function ApprovalCard({ a, k, business }: { a: ApprovalView; k: string; business
   const [now, setNow] = React.useState<ApprovalView>(a)
   const [busy, setBusy] = React.useState<"yes" | "no" | null>(null)
   const [error, setError] = React.useState<string | null>(null)
+  const stand = useStanding(a)
   const go = async (yes: boolean) => {
     setBusy(yes ? "yes" : "no")
     setError(null)
     try {
-      setNow(await answer(a.id, yes, "chat", k))
+      setNow(await answer(a.id, yes, "chat", k, undefined, yes ? stand.value : undefined))
       changed()
     } catch (e: any) {
       setError(e.message)
@@ -413,6 +414,12 @@ function ApprovalCard({ a, k, business }: { a: ApprovalView; k: string; business
           <dt className="text-muted-foreground">{f.t("approvals.changes")}</dt>
           <dd className="min-w-0 break-words whitespace-pre-wrap">{a.about}</dd>
         </>}
+        {a.spend !== undefined && (
+          <>
+            <dt className="text-muted-foreground">{f.t("approvals.mostItSpends")}</dt>
+            <dd className="min-w-0 tabular-nums">{f.money(a.spend, "USD")}</dd>
+          </>
+        )}
         <dt className="text-muted-foreground">{f.t("approvals.tool")}</dt>
         <dd className="min-w-0 font-mono text-[0.8125rem] break-all">{a.tool}</dd>
         {rows.length > 0 && (
@@ -437,16 +444,19 @@ function ApprovalCard({ a, k, business }: { a: ApprovalView; k: string; business
           {now.state === "declined" && now.where !== "withdrawn" ? f.t("chat.nothingDone", { line: answeredLine(now, a.asker) }) : answeredLine(now, a.asker)}
         </p>
       ) : (
+        <>
+        {a.mayStand && <StandingChoice id={a.id} s={stand} />}
         <div className="flex gap-2 sm:justify-end">
           <Button variant="outline" className="flex-1 sm:flex-none" disabled={!!busy} onClick={() => void go(false)}>
             {busy === "no" ? <Spinner /> : <X />}
             {f.t("approvals.deny")}
           </Button>
-          <Button className="flex-1 sm:flex-none" disabled={!!busy} onClick={() => void go(true)}>
+          <Button className="flex-1 sm:flex-none" disabled={!!busy || stand.bad} onClick={() => void go(true)}>
             {busy === "yes" ? <Spinner /> : <Check />}
             {f.t("approvals.approve")}
           </Button>
         </div>
+        </>
       )}
       {error && <p className="text-sm text-destructive">{error}</p>}
     </section>

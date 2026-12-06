@@ -11,7 +11,7 @@ The second argument of a tool's `run(input, ctx)`, and of a trigger's `run(job, 
 | `plugin` | This plugin's name. |
 | `mode` | `"dev"` or `"real"`. |
 | `via` | How the call came in: `"person"`, `"agent"` (their agent app) or `"public"` (someone outside, from a public page). |
-| `approved` | Set when the call runs from an approval: `{ id, by }` (the approval and who said yes). It already has its yes. |
+| `approved` | Set when the call runs from an approval: `{ id, by }` (the approval and who said yes, also when a standing yes let it run at once). It already has its yes. |
 | `trigger` | Set when a trigger's job made the call (`plugin.trigger`): it runs on its maker's yes to the code, with the rights of the member who started the job, or of its maker when it started on its own. |
 | `link` | Set when someone outside called from a public page opened with a private link: what the plugin kept with it. |
 | `need` | `need(name)`: what another plugin offers by name (Members offers `"people"`), or undefined when it is not here. Only the base pack's plugins get anything: a repo's own plugin always gets undefined and reaches others through their tools. |

@@ -181,7 +181,14 @@ export function httpDoor(
         await ctx.call(name, input, w.person, { dryRun: true, via: "agent" })
         const approvals = o.approvals()
         if (!approvals) throw new Refusal("declined", `${name} ${t.does.toLowerCase()}s, so a person says yes first, and nothing here can ask them: base:approvals is not in ${brand.config}.`)
-        const id = await approvals.ask({ tool: name, input: asking?.input ?? input ?? {}, person: w.person, answeredBy: "self", via: "agent", kind: asking?.kind ?? (ASKS.includes(t.does) ? t.does : "Change"), title: asking?.title ?? shortTitle(t.about), about: asking?.about ?? `${c?.title ?? "A program"} asks: ${t.about.replace(/\.$/, "")} (${name})` })
+        const id = await approvals.ask({ tool: name, input: asking?.input ?? input ?? {}, person: w.person, answeredBy: "self", via: "agent", kind: asking?.kind ?? (ASKS.includes(t.does) ? t.does : "Change"), title: asking?.title ?? shortTitle(t.about), about: asking?.about ?? `${c?.title ?? "A program"} asks: ${t.about.replace(/\.$/, "")} (${name})`, ...(asking?.spend !== undefined ? { spend: asking.spend } : {}) })
+        // Inside the person's standing yes for this tool: it ran at once.
+        const ran = await approvals.get(id, w.person)
+        if (ran && ran.state !== "waiting") {
+          const o = ran.outcome as any
+          if (ran.state === "done" && o?.ok) return answer(200, { result: o.result ?? null, approval: id })
+          throw new Refusal(o?.error ?? "failed", String(o?.message ?? "It did not run."), o?.detail)
+        }
         res.setHeader("location", `/api/v1/approvals/${id}`)
         return answer(202, { waitingForApproval: true, id, message: `A person says yes first: ${name} ${t.does.toLowerCase()}s. It runs once they do; GET /api/v1/approvals/${id} says how it went.` })
       }

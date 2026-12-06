@@ -44,7 +44,25 @@ to one link. The older addresses `/agent/register`, `/agent/authorize` and `/age
 from then on the agent is that person: same role, shares and approvals. An agent sees three tools, the Code Mode
 way: `search`, `execute` and `show`. Every other tool is a plugin's, found with `search` (as a typed function:
 `tools.notes.add(input: { text: string })`) and called from a program in `execute`. A send, spend or delete waits for the person's
-yes, every time; no tool answers an approval.
+yes, every time; no tool answers an approval. The one exception is a standing yes the person gave themselves.
+
+## Standing yeses
+
+A paid tool can say the most one call may spend, in US dollars, from its `asks` (`asks: (i) => ({ spend: i.cap })`).
+Its approval card then shows "Most it spends" and, for the person's own agent's call, "Don't ask again for this tool"
+with two amounts: the most a run may spend (at least this call's) and the most a month may (at least a run's). The
+same click approves this call and keeps the standing yes. From then on a call of that tool by any of the person's
+agents whose spend fits under both runs at once, as if they had clicked Approve: the agent gets its answer straight
+away, the approval reads "Approved by you in advance", and its spend counts toward the month. Above either amount it
+asks as before. The check and the count are one step in the database, so two calls at once never both take the
+month's last dollars.
+
+Only the person's own click makes one, in the web app or the chat's card: no tool does, and never for someone
+else's approval, a question or a call that says nothing about money. One live standing yes per person and tool; a
+new one replaces it. `tools.approvals.standing()` lists them with what they spent this month (calls not declined, in
+the calendar month); `tools.approvals.revoke({ id })` takes one back, and Approvals shows them under Allowed without
+asking, each with Revoke. A call counts what it said it may spend; base code that learns the real cost lowers it with
+Approvals' `settle(id, spent)` (only ever down).
 
 ## Agent links
 

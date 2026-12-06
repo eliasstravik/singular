@@ -6,6 +6,7 @@ import { CheckIcon as IconCheck, XIcon as IconX } from "lucide-react"
 import { cn } from "cn"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
@@ -33,11 +34,17 @@ export type ApprovalView = {
   madeAt: string
   at: string
   mayAnswer?: boolean
+  /** The most the call may spend, in dollars, when it says. */
+  spend?: number
+  /** Whether the person may make their yes a standing one: their own paid call that says what it may spend. */
+  mayStand?: boolean
+  /** The standing yes it ran under, when one approved it at once. */
+  standing?: string
   /** A question the tool asks: the person fills it in. */
   question?: { key?: string; question: string; fields?: { name: string; label: string; kind?: "text" | "choice" | "number"; options?: string[]; required?: boolean }[] }
 }
 
-const WHERE_IDS: Record<string, string> = { chat: "approvals.whereChat", approvals: "approvals.whereApprovals", page: "approvals.wherePage", command: "approvals.whereCommand" }
+const WHERE_IDS: Record<string, string> = { chat: "approvals.whereChat", approvals: "approvals.whereApprovals", page: "approvals.wherePage", command: "approvals.whereCommand", standing: "approvals.whereStanding" }
 
 /** Where an answer was given, in words: "in the chat". */
 export const whereWords = (w: string | undefined): string | undefined => (w && WHERE_IDS[w] ? format().t(WHERE_IDS[w]) : undefined)
@@ -111,10 +118,10 @@ export function Decision({ a }: { a: ApprovalView }) {
 export function useAnswer(a: ApprovalView, where: "approvals" | "page" | "chat", key?: string) {
   const [now, setNow] = React.useState<ApprovalView | null>(null)
   const [busy, setBusy] = React.useState<"yes" | "no" | null>(null)
-  const go = async (yes: boolean, values?: Record<string, string>) => {
+  const go = async (yes: boolean, values?: Record<string, string>, standing?: StandingAsk) => {
     setBusy(yes ? "yes" : "no")
     try {
-      setNow(await answer(a.id, yes, where, key, values))
+      setNow(await answer(a.id, yes, where, key, values, standing))
       changed()
     } catch (e: any) {
       toast.error(e.message)
@@ -134,6 +141,7 @@ export function ApprovalCard({ a, me, where, answerKey, compact, className }: { 
   const { shown, busy, go } = useAnswer(a, where, answerKey)
   const rows = inputRows(a)
   const waiting = shown.state === "waiting"
+  const stand = useStanding(a)
   return (
     <article data-slot="approval" aria-label={a.title} className={cn("flex flex-col gap-4 rounded-xl border bg-card p-4 text-card-foreground shadow-xs sm:p-5", className)}>
       <header className="flex items-start gap-3">
@@ -151,6 +159,12 @@ export function ApprovalCard({ a, me, where, answerKey, compact, className }: { 
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
           <dt className="text-muted-foreground">{f.t("approvals.whatHappens")}</dt>
           <dd className="min-w-0 text-pretty">{a.kind === "Trigger" ? a.about : `${effect(a)}.`}</dd>
+          {a.spend !== undefined && (
+            <>
+              <dt className="text-muted-foreground">{f.t("approvals.mostItSpends")}</dt>
+              <dd className="min-w-0 tabular-nums">{f.money(a.spend, "USD")}</dd>
+            </>
+          )}
           {(isActivation(a) || SAYS.includes(a.kind.toLowerCase())) && (
             <>
               <dt className="text-muted-foreground">{f.t("approvals.changes")}</dt>
@@ -179,16 +193,19 @@ export function ApprovalCard({ a, me, where, answerKey, compact, className }: { 
       {waiting && shown.mayAnswer !== false && shown.question ? (
         <QuestionForm q={shown.question} busy={busy} go={go} />
       ) : waiting && shown.mayAnswer !== false ? (
+        <>
+        {shown.mayStand && <StandingChoice id={a.id} s={stand} />}
         <footer className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button variant="outline" disabled={!!busy} onClick={() => void go(false)}>
             {busy === "no" ? <Spinner /> : <IconX />}
             {f.t("approvals.deny")}
           </Button>
-          <Button disabled={!!busy} onClick={() => void go(true)}>
+          <Button disabled={!!busy || stand.bad} onClick={() => void go(true, undefined, stand.value)}>
             {busy === "yes" ? <Spinner /> : <IconCheck />}
             {f.t("approvals.approve")}
           </Button>
         </footer>
+        </>
       ) : waiting ? (
         <p className="text-sm text-muted-foreground">{f.t("approvals.adminAnswers")}</p>
       ) : (
@@ -198,6 +215,62 @@ export function ApprovalCard({ a, me, where, answerKey, compact, className }: { 
         </p>
       )}
     </article>
+  )
+}
+
+export type StandingAsk = { perRun: number; perMonth: number }
+
+/**
+ * The choice to say yes in advance, kept with the card: off, the yes is for this call only. On, this tool's next paid
+ * calls run without asking while each stays under a run's amount and together under a month's. Starts at what this
+ * call may spend, and ten of those a month.
+ */
+export function useStanding(a: ApprovalView) {
+  const start = Math.max(1, Math.ceil(a.spend ?? 1))
+  const [on, setOn] = React.useState(false)
+  const [run, setRun] = React.useState(String(start))
+  const [month, setMonth] = React.useState(String(start * 10))
+  const r = Number(run)
+  const m = Number(month)
+  const bad = on && !(Number.isFinite(r) && Number.isFinite(m) && r > 0 && r >= (a.spend ?? 0) && m >= r)
+  return { on, setOn, run, setRun, month, setMonth, bad, spend: a.spend ?? 0, value: on && !bad ? { perRun: r, perMonth: m } : undefined }
+}
+
+/** "Don't ask again for this tool", and when ticked, the two amounts. */
+export function StandingChoice({ id, s }: { id: string; s: ReturnType<typeof useStanding> }) {
+  const f = useFormat()
+  const tooLow = s.on && Number(s.run) < s.spend
+  return (
+    <fieldset className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-3">
+      <label className="flex items-start gap-2 text-sm">
+        <Checkbox className="mt-0.5" checked={s.on} onCheckedChange={(v) => s.setOn(v === true)} />
+        <span className="grid gap-0.5">
+          <span className="font-medium">{f.t("approvals.standingAsk")}</span>
+          <span className="text-muted-foreground">{f.t("approvals.standingAskHint")}</span>
+        </span>
+      </label>
+      {s.on && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={`run-${id}`} className="text-sm font-medium">
+              {f.t("approvals.standingPerRun")}
+            </label>
+            <Input id={`run-${id}`} inputMode="decimal" value={s.run} onChange={(e) => s.setRun(e.target.value)} autoComplete="off" aria-invalid={tooLow || undefined} className="tabular-nums max-sm:text-base" />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={`month-${id}`} className="text-sm font-medium">
+              {f.t("approvals.standingPerMonth")}
+            </label>
+            <Input id={`month-${id}`} inputMode="decimal" value={s.month} onChange={(e) => s.setMonth(e.target.value)} autoComplete="off" aria-invalid={(s.bad && !tooLow) || undefined} className="tabular-nums max-sm:text-base" />
+          </div>
+          {s.bad && (
+            <p role="alert" className="text-sm text-destructive sm:col-span-2">
+              {tooLow ? f.t("approvals.standingTooLow", { spend: f.money(s.spend, "USD") }) : f.t("approvals.standingMonthLow")}
+            </p>
+          )}
+        </div>
+      )}
+    </fieldset>
   )
 }
 

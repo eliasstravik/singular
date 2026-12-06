@@ -30,9 +30,32 @@ export type Approval = {
   form: Question | null
   answers: Answers | null
   approved_by: string | null
+  /** The most the call may spend, in dollars (numeric: the database gives it as text). */
+  spend: string | number | null
+  /** The standing yes that approved it at once, when one did. */
+  standing: string | null
 }
 
-export type AskInput = { tool: string; input: unknown; person: Person; answeredBy: "self" | "admins" | "maker"; maker?: string; about: string; title?: string; kind?: string; via?: "person" | "agent"; form?: Question }
+/** A standing yes: one person's yes, once, to one tool's paid calls up to an amount a run and an amount a month. */
+export type Standing = {
+  id: string
+  member: string
+  tool: string
+  per_run: string | number
+  per_month: string | number
+  made_from: string | null
+  made_at: string
+  revoked_at: string | null
+  revoked_by: string | null
+}
+
+/** A standing yes as its person sees it: the caps, and what calls under it spent this month. */
+export type StandingView = { id: string; tool: string; plugin: string; perRun: number; perMonth: number; spentThisMonth: number; leftThisMonth: number; callsThisMonth: number; madeAt: string }
+
+/** What a person asks for while they say yes: don't ask again for this tool up to these amounts, in dollars. */
+export type StandingAsk = { perRun: number; perMonth: number }
+
+export type AskInput = { tool: string; input: unknown; person: Person; answeredBy: "self" | "admins" | "maker"; maker?: string; about: string; title?: string; kind?: string; via?: "person" | "agent"; form?: Question; spend?: number }
 
 /** What Approvals offers the other plugins' code, as need("approvals"). */
 export type ApprovalsApi = {
@@ -43,8 +66,17 @@ export type ApprovalsApi = {
   get: (id: string, person: Person) => Promise<View | undefined>
   /** Approvals this person may answer, newest first; with no person, every one waiting (for the machine). */
   waiting: (person?: Person) => Promise<View[]>
-  /** Answer it. `where` says where it was answered: "command", "approvals", "page", "chat". */
-  answer: (id: string, person: Person, yes: boolean, where: string, values?: Record<string, unknown>) => Promise<View>
+  /**
+   * Answer it. `where` says where it was answered: "command", "approvals", "page", "chat". A yes to a call that says
+   * what it may spend can also be a standing yes (`standing`): its tool's next calls inside both caps run at once.
+   */
+  answer: (id: string, person: Person, yes: boolean, where: string, values?: Record<string, unknown>, standing?: StandingAsk) => Promise<View>
+  /** This person's standing yeses, with what calls under each spent this month. */
+  standing: (person: Person) => Promise<StandingView[]>
+  /** Take back a standing yes of this person's: its tool asks again. */
+  revoke: (id: string, person: Person) => Promise<void>
+  /** A call approved with a spend says what it really spent, when less: the month's count goes down by the rest. */
+  settle: (id: string, spent: number) => Promise<void>
   /** On the machine: answer as the person it is for (the asker, or the owner for an admins' approval). */
   answerOnMachine: (id: string, yes: boolean) => Promise<View>
   /** Hear each approval once it is answered and has run (or was declined): for events to agents. */
@@ -76,6 +108,12 @@ export type View = {
   at: string
   /** Whether the person looking may answer it. */
   mayAnswer?: boolean
+  /** The most the call may spend, in dollars, when it says. */
+  spend?: number
+  /** Whether the person looking may make their yes a standing one (their own call that says what it may spend). */
+  mayStand?: boolean
+  /** The standing yes it ran under, when one approved it at once. */
+  standing?: string
 }
 
 type People = {
@@ -109,6 +147,9 @@ export default plugin({
     const isAsker = (a: Approval, p: Person) => a.asker === p.id && a.asker_kind === (p.kind ?? "member")
     const mayAnswer = (a: Approval, p: Person) =>
       a.answered_by === "self" ? isAsker(a, p) : a.asker !== p.id && (p.role === "Owner" || p.role === "Admin" || a.for_member === p.id)
+    const spendOf = (a: Approval) => (a.spend === null || a.spend === undefined ? undefined : Number(a.spend))
+    /** A standing yes is only ever a member's own, to their own agent's paid call: never someone else's, never a question. */
+    const mayStand = (a: Approval, p: Person) => a.state === "waiting" && a.answered_by === "self" && isAsker(a, p) && a.asker_kind === "member" && !a.form && spendOf(a) !== undefined
     const view = async (a: Approval, looking?: Person): Promise<View> => {
       const asker = await requester(a)
       const answerer = a.answerer ? a.answerer === a.asker ? asker : await people().person(a.answerer) : undefined
@@ -133,6 +174,9 @@ export default plugin({
         madeAt: new Date(a.made_at).toISOString(),
         at: new Date(a.answered_at ?? a.made_at).toISOString(),
         ...(looking ? { mayAnswer: a.state === "waiting" && mayAnswer(a, looking) } : {}),
+        ...(spendOf(a) !== undefined ? { spend: spendOf(a) } : {}),
+        ...(looking && mayStand(a, looking) ? { mayStand: true } : {}),
+        ...(a.standing ? { standing: a.standing } : {}),
       }
     }
     const expires = "made_at <= now() - interval '7 days'"
@@ -185,6 +229,40 @@ export default plugin({
       return id
     }
 
+    // ---------- standing yeses ----------
+
+    /** The most a standing yes may be: a guard against a slip of the finger (an extra zero or three). */
+    const MOST = 1_000_000
+    const money = (n: number) => Math.round(n * 100) / 100
+    /** A standing yes's caps from what the person typed: a run's at least what this call may spend, a month's at least a run's. */
+    const capsFor = (a: Approval, p: Person, s: StandingAsk): StandingAsk => {
+      if (!mayStand(a, p)) throw new Refusal("not_allowed", serverText("server.approvals.standingOnlyOwn"))
+      const perRun = money(Number(s.perRun))
+      const perMonth = money(Number(s.perMonth))
+      if (!Number.isFinite(perRun) || perRun <= 0 || perRun > MOST) throw new Refusal("bad_input", serverText("server.approvals.standingRunAmount", { most: MOST }))
+      if (!Number.isFinite(perMonth) || perMonth < perRun || perMonth > MOST) throw new Refusal("bad_input", serverText("server.approvals.standingMonthAmount"))
+      if (perRun < spendOf(a)!) throw new Refusal("bad_input", serverText("server.approvals.standingRunBelowCall", { spend: spendOf(a) }))
+      return { perRun, perMonth }
+    }
+    /** Keep a standing yes: the person's one live one for this tool, in place of any before it. */
+    const stand = async (a: Approval, p: Person, caps: StandingAsk) => {
+      const id = newId("s_")
+      await q().tx(async (t) => {
+        await t.query("update standing set revoked_at = now(), revoked_by = $3 where member = $1 and tool = $2 and revoked_at is null", [p.id, a.tool, p.id])
+        await t.query("insert into standing (id, member, tool, per_run, per_month, made_from) values ($1, $2, $3, $4, $5, $6)", [id, p.id, a.tool, caps.perRun, caps.perMonth, a.id])
+      })
+      await ctx
+        .need<{ write: (l: { title: string; detail: string; plugin?: string; member?: string; ok?: boolean }) => Promise<void> }>("activity")
+        ?.write({ title: serverText("server.approvals.standingMade", { name: p.name, tool: a.tool, run: caps.perRun, month: caps.perMonth }), detail: [titleOf(aboutPlugin(a)), serverText("server.approvals.standingKind")].join(" · "), plugin: aboutPlugin(a), member: p.id, ok: true })
+    }
+    /** What calls under a standing yes spent this calendar month, and how many there were. Declined ones never ran. */
+    const usedSql = "select coalesce(sum(spend), 0) as spent, count(*)::int as calls from approvals where standing = $1 and made_at >= date_trunc('month', now()) and state <> 'declined'"
+    const standingView = async (s: Standing): Promise<StandingView> => {
+      const u = (await q().one<{ spent: string; calls: number }>(usedSql, [s.id]))!
+      const spent = money(Number(u.spent))
+      return { id: s.id, tool: s.tool, plugin: titleOf(s.tool.split(".")[0]!), perRun: Number(s.per_run), perMonth: Number(s.per_month), spentThisMonth: spent, leftThisMonth: money(Math.max(0, Number(s.per_month) - spent)), callsThisMonth: u.calls, madeAt: new Date(s.made_at).toISOString() }
+    }
+
     const hearers: ((v: View) => void)[] = []
     const told = async (id: string) => {
       const a = await one(id)
@@ -196,15 +274,17 @@ export default plugin({
         } catch {}
       }
     }
-    const answer = async (id: string, person: Person, yes: boolean, where: string, values?: Record<string, unknown>): Promise<View> => {
-      const v = await answerNow(id, person, yes, where, values)
+    const answer = async (id: string, person: Person, yes: boolean, where: string, values?: Record<string, unknown>, standing?: StandingAsk): Promise<View> => {
+      const v = await answerNow(id, person, yes, where, values, standing)
       void told(v.id).catch(() => {})
       return v
     }
-    const answerNow = async (id: string, person: Person, yes: boolean, where: string, values?: Record<string, unknown>): Promise<View> => {
+    const answerNow = async (id: string, person: Person, yes: boolean, where: string, values?: Record<string, unknown>, standing?: StandingAsk): Promise<View> => {
       const a = await one(id)
       if (!a || !(mayAnswer(a, person) || isAsker(a, person))) throw new Refusal("bad_input", serverText("server.approvals.thereIsNoApprovalForYou", { id }))
       if (!mayAnswer(a, person)) throw new Refusal("not_allowed", serverText("server.approvals.youAskedForThisOneAn"))
+      // A standing yes comes with this yes, from the same click: checked first, kept only once the yes is taken.
+      const caps = yes && standing && a.state === "waiting" ? capsFor(a, person, standing) : undefined
       // A question's answer is checked before it counts.
       const given = a.form && yes && a.state === "waiting" ? valuesFor(a.form, values) : undefined
       const answers: Answers = { ...(a.answers ?? {}), ...(given && a.form ? { [a.form.key ?? a.form.question]: given } : {}) }
@@ -214,6 +294,7 @@ export default plugin({
         [a.id, yes ? "done" : "declined", person.id, where, given ? JSON.stringify(answers) : null],
       )
       if (!took) return view((await one(a.id)) ?? a, person)
+      if (caps) await stand(a, person, caps)
       if (!yes) {
         await q().query("update approvals set outcome = $2::jsonb where id = $1", [a.id, JSON.stringify({ ok: false, error: "declined", message: serverText("server.approvals.declined2", { name: person.name }) })])
         const t = (took.title ?? a.about).replace(/\?$/, "")
@@ -255,7 +336,7 @@ export default plugin({
       if (ids.length) void ctx.need<{ send: (ids: string[]) => Promise<void> }>("nudge")?.send(ids).catch(() => {})
     }
 
-    ctx.provide("approvals", {
+    const api = {
       onAnswered: (fn) => void hearers.push(fn),
       async question(tool, input, person, via, refusal) {
         const id = await holdQuestion(refusal.detail, { tool, input, person, via })
@@ -266,20 +347,43 @@ export default plugin({
         const activation = a.tool === "plugins.add" || a.tool === "plugins.save"
         if (activation && Buffer.byteLength(a.about) > 65536) throw new Refusal("bad_input", "The permission list is too long to approve. Split this plugin change into smaller changes.")
         const id = newId("a_")
-        await q().query("insert into approvals (id, tool, input, asker, answered_by, via, about, title, kind, for_member, asker_kind) values ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, $10, $11)", [
-          id,
-          a.tool,
-          JSON.stringify(a.input ?? {}),
-          a.person.id,
-          a.answeredBy === "maker" ? "admins" : a.answeredBy,
-          a.via ?? "agent",
-          activation ? a.about : a.about.slice(0, 500),
-          (a.title ?? a.about).slice(0, 200),
-          a.kind ?? null,
-          a.answeredBy === "maker" ? (a.maker ?? null) : null,
-          a.person.kind ?? "member",
-        ])
+        const spend = typeof a.spend === "number" && Number.isFinite(a.spend) && a.spend >= 0 ? money(a.spend) : null
+        // A paid call of a member's own agent, inside a standing yes of theirs for this tool: approved at once. The
+        // check and the record are one step, holding the standing yes, so two calls at once cannot both take its last dollars.
+        // Only a paid call can be covered: every other approval is one plain insert, as before.
+        const mayBeCovered = spend !== null && a.answeredBy === "self" && (a.person.kind ?? "member") === "member"
+        const covered = await (mayBeCovered ? q().tx.bind(q()) : (fn: (t: Pick<Db, "query" | "one">) => Promise<string | null>) => fn(q()))(async (t) => {
+          let by: string | null = null
+          if (mayBeCovered) {
+            const s = await t.one<Standing>("select * from standing where member = $1 and tool = $2 and revoked_at is null for update", [a.person.id, a.tool])
+            if (s && spend <= Number(s.per_run)) {
+              const u = (await t.one<{ spent: string }>(usedSql, [s.id]))!
+              if (Number(u.spent) + spend <= Number(s.per_month)) by = s.id
+            }
+          }
+          await t.query("insert into approvals (id, tool, input, asker, answered_by, via, about, title, kind, for_member, asker_kind, spend, standing) values ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)", [
+            id,
+            a.tool,
+            JSON.stringify(a.input ?? {}),
+            a.person.id,
+            a.answeredBy === "maker" ? "admins" : a.answeredBy,
+            a.via ?? "agent",
+            activation ? a.about : a.about.slice(0, 500),
+            (a.title ?? a.about).slice(0, 200),
+            a.kind ?? null,
+            a.answeredBy === "maker" ? (a.maker ?? null) : null,
+            a.person.kind ?? "member",
+            spend,
+            by,
+          ])
+          return by
+        })
         await q().query("delete from approvals where state <> 'waiting' and answered_at < now() - interval '90 days'")
+        if (covered) {
+          // The person said yes in advance: it runs now, as if they had clicked Approve, and nobody is nudged.
+          await answer(id, a.person, true, "standing")
+          return id
+        }
         nudge(a.answeredBy === "self" ? [a.person.id] : a.answeredBy === "maker" && a.maker ? [a.maker] : (await people().admins()).map((x) => x.id))
         return id
       },
@@ -293,6 +397,22 @@ export default plugin({
         return Promise.all(rows.filter((a) => !person || mayAnswer(a, person)).map((a) => view(a, person)))
       },
       answer,
+      async standing(person) {
+        const rows = await q().query<Standing>("select * from standing where member = $1 and revoked_at is null order by made_at desc", [person.id])
+        return Promise.all(rows.map(standingView))
+      },
+      async revoke(id, person) {
+        const s = await q().one<Standing>("update standing set revoked_at = now(), revoked_by = $2 where id = $1 and member = $2 and revoked_at is null returning *", [String(id ?? ""), person.id])
+        if (!s) throw new Refusal("bad_input", serverText("server.approvals.noStanding", { id }))
+        await ctx
+          .need<{ write: (l: { title: string; detail: string; plugin?: string; member?: string; ok?: boolean }) => Promise<void> }>("activity")
+          ?.write({ title: serverText("server.approvals.standingRevoked", { name: person.name, tool: s.tool }), detail: [titleOf(s.tool.split(".")[0]!), serverText("server.approvals.standingKind"), serverText("server.approvals.standingAsksAgain")].join(" · "), plugin: s.tool.split(".")[0]!, member: person.id, ok: true })
+      },
+      async settle(id, spent) {
+        const n = Number(spent)
+        if (!Number.isFinite(n) || n < 0) throw new Refusal("bad_input", serverText("server.approvals.settleAmount"))
+        await q().query("update approvals set spend = least(spend, $2) where id = $1 and spend is not null", [String(id ?? ""), money(n)])
+      },
       async withdraw(id) {
         await q().query("update approvals set state = 'declined', answered_where = 'withdrawn', answered_at = now(), outcome = $2::jsonb where id = $1 and state = 'waiting'", [id, JSON.stringify({ ok: false, error: "declined", message: serverText("server.approvals.noLongerNeeded") })])
       },
@@ -306,7 +426,8 @@ export default plugin({
         if (!person) throw new Refusal("bad_input", serverText("server.approvals.nobodyHereCanAnswerIt"))
         return answer(id, person, yes, "command")
       },
-    } satisfies ApprovalsApi)
+    } satisfies ApprovalsApi
+    ctx.provide("approvals", api)
 
     // ---------- what a person sees ----------
 
@@ -335,6 +456,21 @@ export default plugin({
         await expire()
         const rows = await q().query<Approval>("select * from approvals where state = 'waiting' limit 500")
         return { count: rows.filter((a) => mayAnswer(a, c.person)).length }
+      },
+    })
+    ctx.tool("standing", {
+      does: "View",
+      about: "Your standing yeses: each tool whose paid calls run without asking, up to an amount a run and a month, with what they spent this month. Made only by your own click when you approve; take one back with approvals.revoke.",
+      run: async (_i, c) => ({ standing: await api.standing(c.person) }),
+    })
+    ctx.tool("revoke", {
+      does: "Edit",
+      activity: false,
+      about: "Take back one of your standing yeses: that tool's paid calls ask you again, every time.",
+      input: obj({ id: { type: "string" } }),
+      run: async (i, c) => {
+        await api.revoke(String(i.id), c.person)
+        return { revoked: String(i.id) }
       },
     })
     ctx.tool("withdraw", {
@@ -366,7 +502,8 @@ export default plugin({
       }
       try {
         const where = f.where === "page" ? "page" : "approvals"
-        return sendJson(res, 200, { ok: true, result: await answer(String(f.id ?? ""), person, !!f.yes, where, f.values && typeof f.values === "object" ? f.values : undefined) })
+        const standing = f.standing && typeof f.standing === "object" ? { perRun: Number(f.standing.perRun), perMonth: Number(f.standing.perMonth) } : undefined
+        return sendJson(res, 200, { ok: true, result: await answer(String(f.id ?? ""), person, !!f.yes, where, f.values && typeof f.values === "object" ? f.values : undefined, standing) })
       } catch (e: any) {
         return sendJson(res, 200, { ok: false, error: e?.code ?? serverText("server.approvals.failed"), message: String(e?.message ?? e) })
       }

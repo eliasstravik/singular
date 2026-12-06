@@ -393,6 +393,11 @@ A tool that says Send, Spend or Delete runs at once for a person's own click, an
 calls it. The person answers in the chat's approval card, on their Approvals page (in their profile menu, with a count while
 something waits), or on the page it is about; on the machine, `npx {{command}} call approve <id>`.
 
+A paid tool says the most a call may spend, in dollars, and the person may then say yes once for it: `asks: (i) => ({
+spend: i.cap })`. Their card offers "Don't ask again for this tool" with an amount a run and a month; the next calls
+inside both run at once, above either they ask again. They see and revoke these under Allowed without asking on
+Approvals.
+
 Agents reach this Singular at `<its address>/agent`: the agent app registers itself and the person says yes once in
 the browser. `search`, `execute` and `show` are the three tools there (the Code Mode way). `search` finds tools as
 typed functions (`tools.notes.add(input: { text: string })`), skills and docs by a name and one line (`search({ read:

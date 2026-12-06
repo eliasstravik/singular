@@ -165,8 +165,12 @@ export type ToolDef<I = any, O = any> = {
   guessed?: true
 }
 
-/** What an approval card for a tool that asks shows: its title, what changes (lines), and the exact input it runs with. */
-export type Ask = { title?: string; about?: string; kind?: string; input?: unknown }
+/**
+ * What an approval card for a tool that asks shows: its title, what changes (lines), and the exact input it runs with.
+ * `spend`: the most this call may spend, in US dollars (a paid run's cap). The person may then say yes once for this
+ * tool up to an amount a run and a month (a standing yes): a later call inside both runs without asking.
+ */
+export type Ask = { title?: string; about?: string; kind?: string; input?: unknown; spend?: number }
 
 /** One plugin's corner of the database. Every statement runs as the plugin's own role, in its own schema. */
 export type Db = {
