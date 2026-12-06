@@ -53,6 +53,8 @@ Read the repo's `AGENTS.md` first: it shows every part of a plugin with code. In
   plugin's own words through `messages/en.json` (a pack adds `messages/<tag>.json`); dates are picked with `DatePicker`, shown with the kit's charts.
 - No pop-ups: no dialogs, sheets or drawers. A form or a question gets a page of its own with a back link (another
   tab, or a view like `views/new.tsx`; `SubPage`, `ConfirmCard` for a remove). Menus, popovers and toasts are fine.
+- A service's rate limit: `"limits": { "blitz": { "calls": 10, "per": "second" } }` in `plugin.json`; requests
+  through the account of the same name wait their turn, across every job and box; `ctx.limits.wait(name)` for others.
 - Every change: `npx singular check`, then look at it in dev and `npx singular call <plugin.tool> '<json>'`.
 - Someone else's plugin: `npx singular add owner/repo[/folder][@ref]` (pinned; `--dry-run` first). Never edit one.
 - Change plugin code in the team’s GitHub repository.

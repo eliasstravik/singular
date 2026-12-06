@@ -16,6 +16,22 @@
     "permissions": { "type": "array", "uniqueItems": true, "items": { "anyOf": [{ "enum": ["local-network"] }, { "type": "string", "pattern": "^device:[a-z][a-z0-9-]{0,39}$" }] }, "description": "What it may do beyond the wall, once the owner says yes: local-network, reach addresses on the machine or its private network (in reaches); device:<power>, use a power a client offers (device:bluetooth, device:camera, device:open-door).", "x-problem": "\"permissions\" is a list of: local-network, device:<power> (like device:bluetooth)." },
     "uses": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9_-]*$", "x-problem": "\"uses\" names tools as plugin.tool, not \"{value}\"." }, "description": "Other plugins' tools it uses, as plugin.tool.", "x-problem": "\"uses\" must be a list of text." },
     "accounts": { "type": "array", "items": { "type": "string" }, "description": "Accounts it needs.", "x-problem": "\"accounts\" must be a list of text." },
+    "limits": {
+      "type": "object",
+      "description": "Shared rate limits, by name: { \"blitz\": { \"calls\": 10, \"per\": \"second\" } }. ctx.limits.wait(name), and every request through the account of the same name, waits its turn, across every job and box on the database.",
+      "x-problem": "\"limits\" must be an object of named limits: { \"blitz\": { \"calls\": 10, \"per\": \"second\" } }.",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9-]{0,39}$", "x-problem": "\"limits.{key}\" is not a name: lower case letters, digits and dashes." },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["calls", "per"],
+        "additionalProperties": false,
+        "properties": {
+          "calls": { "type": "integer", "minimum": 1, "maximum": 10000, "description": "How many calls in each period.", "x-problem": "\"{at}\" is a whole number of calls, from 1 to 10000." },
+          "per": { "enum": ["second", "minute", "hour", "day"], "description": "The period.", "x-problem": "\"{at}\" is second, minute, hour or day." }
+        },
+        "x-problem": "\"{at}\" is { \"calls\": <a whole number>, \"per\": \"second\", \"minute\", \"hour\" or \"day\" }."
+      }
+    },
     "main": { "type": "string", "not": { "pattern": "(^[\\\\/])|(^[A-Za-z]:)|(^|[\\\\/])\\.\\.([\\\\/]|$)" }, "description": "Code run when it starts, for a plugin that gives something to the others.", "x-problem": "\"main\" must be a file inside the plugin's folder." },
     "category": { "type": "string", "minLength": 1, "maxLength": 30, "pattern": "\\S", "description": "Its group in the sidebar and on the Plugins page, in a word or two.", "x-problem": "\"category\" is a word or two, at most 30 long: its group in the sidebar." },
     "icon": { "type": "string", "pattern": "^[A-Za-z0-9]{1,40}$", "description": "One of the kit's icons by name, like \"Calendar\".", "x-problem": "\"icon\" names one of the kit's icons, like \"Calendar\": letters and digits, at most 40." },

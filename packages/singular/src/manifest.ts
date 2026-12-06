@@ -17,6 +17,11 @@ export type Manifest = {
   uses?: string[]
   /** Accounts it needs. */
   accounts?: string[]
+  /**
+   * Shared rate limits, by name: { "blitz": { "calls": 10, "per": "second" } }. ctx.limits.wait(name), and every
+   * request through the account of the same name, waits its turn, across every job and box on the database.
+   */
+  limits?: Record<string, Limit>
   /** The named places it adds to; its public pages are under places.public. */
   places?: Record<string, unknown>
   /** Code run when it starts, for a plugin that gives something to the others. */
@@ -31,6 +36,10 @@ export type Manifest = {
    */
   tables?: Record<string, TableRule>
 }
+
+/** One shared rate limit: at most `calls` in each `per`. */
+export type Limit = { calls: number; per: "second" | "minute" | "hour" | "day" }
+export const PERIOD_MS: Record<Limit["per"], number> = { second: 1000, minute: 60_000, hour: 3_600_000, day: 86_400_000 }
 
 /**
  * One table's row rule. users: "own" (a user reaches only rows whose owner column is one of theirs: themselves, or
