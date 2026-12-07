@@ -108,7 +108,7 @@ export default tool({ does: "View", about: "Read a receipt.", run: async (_, ctx
     assert.ok(browserKey.ok)
     const commandKey = await second.command("key", "new", link.result.id, "--name", "Server report")
     const call = (address: string, key: string, method: string, params = {}, session?: string) =>
-      fetch(address + `/agent/l/${link.result.id}`, {
+      fetch(address + `/mcp/l/${link.result.id}`, {
         method: "POST",
         headers: {
           authorization: `Bearer ${key}`, "content-type": "application/json",

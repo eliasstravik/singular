@@ -83,8 +83,8 @@ export function membersEngine(o: {
     if (c.path !== "/oauth2/authorize" && c.path !== "/oauth2/token") return
     const asked = c.path === "/oauth2/authorize" ? c.query?.resource : c.body?.resource
     for (const r of (Array.isArray(asked) ? asked : asked ? [asked] : []).map(String)) {
-      // /agent, a link's /agent/l/<id>, or a named connector's /agent/<name>.
-      const m = /^(https?:\/\/[^/]+)\/agent(?:\/l\/([A-Za-z0-9_-]{6,40})|\/([a-z][a-z0-9-]{0,39}))?$/.exec(r)
+      // /mcp, a link's /mcp/l/<id>, or a named connector's /mcp/<name>.
+      const m = /^(https?:\/\/[^/]+)\/mcp(?:\/l\/([A-Za-z0-9_-]{6,40})|\/([a-z][a-z0-9-]{0,39}))?$/.exec(r)
       if (!m || !ownAddress(m[1]!) || (m[2] && !(await linkLive(m[2]))) || (m[3] && !(await linkLive(`client:${m[3]}`)))) continue
       await o.db.query(`insert into "oauthResource" (id, identifier, name, "createdAt", "updatedAt") values ($1, $2, $3, now(), now()) on conflict (identifier) do nothing`, [randomBytes(16).toString("base64url"), r, m[2] ? `Agent link ${m[2]}` : m[3] ? `Connector ${m[3]}` : "The agent connection"])
     }
@@ -172,8 +172,8 @@ export function membersEngine(o: {
         // ending a link or a connection ends its tokens at once. Each consent's reference is the agent link the person
         // chose on the "Let it in?" page (or the link the app came through): every token it gives carries that link.
         oauthProvider({
-          loginPage: "/agent/sign-in",
-          consentPage: "/agent/consent",
+          loginPage: "/mcp/sign-in",
+          consentPage: "/mcp/consent",
           disableJwtPlugin: true,
           storeTokens: "hashed",
           grantTypes: ["authorization_code", "refresh_token", DEVICE_CODE_GRANT_TYPE],
@@ -183,12 +183,12 @@ export function membersEngine(o: {
           allowUnauthenticatedClientRegistration: true,
           accessTokenExpiresIn: ACCESS_S,
           refreshTokenExpiresIn: REFRESH_S,
-          // Each agent link is a resource of its own (/agent/l/<id>), made known as it is asked for (agentResource).
+          // Each agent link is a resource of its own (/mcp/l/<id>), made known as it is asked for (agentResource).
           enforcePerClientResources: false,
           allowInsecureRedirectUri: (u: URL) => LOOPBACK.includes(u.hostname),
           validateRedirectUri: loopbackAnyPort,
           postLogin: {
-            page: "/agent/sign-in",
+            page: "/mcp/sign-in",
             // A session still at its second step is not signed in yet: the sign-in finishes first.
             shouldRedirect: ({ session }: any) => (session?.stage ?? "in") !== "in",
             consentReferenceId: ({ session }: any) => session?.agentLink || undefined,
@@ -205,7 +205,7 @@ export function membersEngine(o: {
       ],
       hooks: { before: agentResource, after: pairedReference },
       // Where the engine sends a browser when an agent app's request cannot go on: a plain page that says why.
-      onAPIError: { errorURL: "/agent/error" },
+      onAPIError: { errorURL: "/mcp/error" },
       rateLimit: { ...base.rateLimit, customRules: { "/oauth2/register": { window: 3600, max: 30 } } },
     } as any)
     built = { at, auth }

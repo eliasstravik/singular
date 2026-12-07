@@ -301,7 +301,7 @@ export default tool({ does: "View", about: "The report as a sheet.", run: (_i, c
     const got = await fetch(l.uri.replace(/^https?:\/\/[^/]+/, server.address))
     assert.equal(got.status, 200)
     assert.equal(await got.text(), "month,total\nMay,12\n")
-    assert.equal((await fetch(`${server.address}/agent/file/${"x".repeat(24)}`)).status, 404, "a link nobody was given finds nothing")
+    assert.equal((await fetch(`${server.address}/mcp/file/${"x".repeat(24)}`)).status, 404, "a link nobody was given finds nothing")
     // A program that only counts gets no picture.
     const counted = await run(`async () => { const d = await tools.charts.draw(); return d.chart.size > 0 }`)
     assert.equal(counted.content.length, 1)

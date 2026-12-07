@@ -74,7 +74,7 @@ export type Who = { person: Person; scope: Scope; via: "person" | "agent"; clien
 /** What base:clients offers the connection: the clients behind "client:<name>" and "device:<id>" sign-ins. */
 export type ClientsApi = {
   resolve: (g: { member: string; link: string | null; client: string; key?: string; confirmation?: unknown }, req: http.IncomingMessage, at?: string) => Promise<Who | undefined>
-  /** Is this a connector the owner let in (its own address, /agent/<name>)? */
+  /** Is this a connector the owner let in (its own address, /mcp/<name>)? */
   connector: (name: string) => Promise<{ name: string; title: string; words?: string; skills?: string[]; scope: Scope } | undefined>
   /** A Singular client (its client id), when this is one: its title and what it reaches, for the "Let it in?" page. */
   known: (clientId: string) => Promise<{ name: string; title: string; kind: string; reaches: string; approved: boolean } | undefined>
@@ -137,12 +137,12 @@ export default plugin({
       ])
       return id
     }
-    /** The link an agent app asks for: /agent/l/<id>, or ?link=<id>, in the address it connects to. */
+    /** The link an agent app asks for: /mcp/l/<id>, or ?link=<id>, in the address it connects to. */
     const linkIn = (u: string | undefined) => {
       if (!u) return undefined
       try {
         const x = new URL(u, "http://x")
-        return /^\/agent\/l\/([A-Za-z0-9_-]+)$/.exec(x.pathname)?.[1] ?? x.searchParams.get("link") ?? undefined
+        return /^\/mcp\/l\/([A-Za-z0-9_-]+)$/.exec(x.pathname)?.[1] ?? x.searchParams.get("link") ?? undefined
       } catch {
         return undefined
       }
@@ -160,7 +160,7 @@ export default plugin({
       }
       return out
     }
-    const linkAddress = (id: string) => `${ctx.address()}/agent/l/${id}`
+    const linkAddress = (id: string) => `${ctx.address()}/mcp/l/${id}`
     const admin = (p: Person) => p.role === "Owner" || p.role === "Admin"
     // ---------- events to agents ----------
     type Sub = { id: string; member: string; link: string | null; scope: Scope; address: string; secret: string; events: string[] | null; ends_at: Date; failures: number }
@@ -834,7 +834,7 @@ export default plugin({
           const token = randomBytes(18).toString("base64url")
           await db().query("insert into file_links (token, plugin, handle, member, kind, scope) values ($1, $2, $3, $4, $5, $6::jsonb)", [token, plugin, f.handle, person.id, person.kind ?? "member", JSON.stringify(scope)])
           if (Math.random() < 0.02) await db().query("delete from file_links where ends_at <= now()")
-          items.push({ type: "resource_link", uri: `${link}/agent/file/${token}`, name: got.name, mimeType: kind || "application/octet-stream", description: `${got.name}, ${got.size} bytes: a link for 15 minutes.` })
+          items.push({ type: "resource_link", uri: `${link}/mcp/file/${token}`, name: got.name, mimeType: kind || "application/octet-stream", description: `${got.name}, ${got.size} bytes: a link for 15 minutes.` })
         }
       }
       return items
@@ -1182,23 +1182,23 @@ export default plugin({
     // ---------- the standard sign-in for agents ----------
     // The sign-in engine (Members) is the authorization server: its OAuth provider registers apps, reads client ID
     // documents, asks the person ("Let it in?", below) and gives tokens. Each token's consent names the agent link it
-    // went through, so a token carries what it may reach. This plugin is the protected resource: /agent, and each
-    // link's own address /agent/l/<id>.
+    // went through, so a token carries what it may reach. This plugin is the protected resource: /mcp, and each
+    // link's own address /mcp/l/<id>.
     signIns()?.onLinks(async (id) => (/^(client|connector):/.test(id) ? !!(await clients()?.connector(id.slice(id.indexOf(":") + 1))) : !!(await linkRow(id))))
     const resourceMeta = async (res: http.ServerResponse, resource: string) =>
       sendJson(res, 200, { resource, authorization_servers: [(await signIns()?.issuer()) ?? ctx.address()], scopes_supported: ["offline_access"], bearer_methods_supported: ["header"], resource_name: `${title()}'s Singular` }, cors)
     ctx.route("/.well-known/oauth-protected-resource", async (req, res, url) => {
       if (req.method !== "GET") return false
       const b = base(req)
-      if (url.pathname === "/.well-known/oauth-protected-resource" || url.pathname === "/.well-known/oauth-protected-resource/agent") return resourceMeta(res, `${b}/agent`)
-      const named = /^\/\.well-known\/oauth-protected-resource\/agent\/l\/([A-Za-z0-9_-]+)$/.exec(url.pathname)
-      if (named) return resourceMeta(res, `${b}/agent/l/${named[1]}`)
-      const conn = /^\/\.well-known\/oauth-protected-resource\/agent\/([a-z][a-z0-9-]{0,39})$/.exec(url.pathname)?.[1]
-      if (conn && (await clients()?.connector(conn))) return resourceMeta(res, `${b}/agent/${conn}`)
+      if (url.pathname === "/.well-known/oauth-protected-resource" || url.pathname === "/.well-known/oauth-protected-resource/mcp") return resourceMeta(res, `${b}/mcp`)
+      const named = /^\/\.well-known\/oauth-protected-resource\/mcp\/l\/([A-Za-z0-9_-]+)$/.exec(url.pathname)
+      if (named) return resourceMeta(res, `${b}/mcp/l/${named[1]}`)
+      const conn = /^\/\.well-known\/oauth-protected-resource\/mcp\/([a-z][a-z0-9-]{0,39})$/.exec(url.pathname)?.[1]
+      if (conn && (await clients()?.connector(conn))) return resourceMeta(res, `${b}/mcp/${conn}`)
       return false
     })
 
-    ctx.route("/agent", async (req, res, url) => {
+    ctx.route("/mcp", async (req, res, url) => {
       const b = base(req)
       if (req.method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST, OPTIONS", "access-control-allow-headers": "authorization, content-type, mcp-protocol-version, mcp-session-id" })
@@ -1206,7 +1206,7 @@ export default plugin({
         return true
       }
       // A file a tool answered with, by its short-lived link: only for 15 minutes, read as its plugin.
-      const fm = /^\/agent\/file\/([A-Za-z0-9_-]{20,40})$/.exec(url.pathname)
+      const fm = /^\/mcp\/file\/([A-Za-z0-9_-]{20,40})$/.exec(url.pathname)
       if (fm && req.method === "GET") {
         const l = await db().one<{ plugin: string; handle: string; member: string; kind: string; scope: Scope }>("select plugin, handle, member, kind, scope from file_links where token = $1 and ends_at > now()", [fm[1]!])
         const person = l?.kind === "user" ? await ctx.need<{ person: (id: string) => Promise<Person | undefined> }>("users")?.person(l.member) : l ? await people()?.person(l.member) : undefined
@@ -1216,32 +1216,25 @@ export default plugin({
         await pipeline(got.stream, res)
         return true
       }
-      // The addresses agent apps were given before the sign-in engine took over: the same answers, from the engine.
-      if (url.pathname === "/agent/authorize" && req.method === "GET") return redirect(res, `/sign-in/api/oauth2/authorize${url.search}`)
-      if ((url.pathname === "/agent/token" || url.pathname === "/agent/register") && req.method === "POST") {
-        const s = signIns()
-        if (!s) return sendJson(res, 404, { error: "not_found", error_description: "Members is not on here." }, cors)
-        return s.serve(req, res, url.pathname === "/agent/token" ? "/oauth2/token" : "/oauth2/register")
-      }
       // The engine asks the person to sign in first: Members' sign-in, then back to the authorization.
-      if (url.pathname === "/agent/sign-in" && req.method === "GET") return (await signIns()?.signInFirst(req, res, url.search)) ?? false
-      if (url.pathname === "/agent/consent") return consentPage(req, res, url)
-      if (url.pathname === "/agent/error" && req.method === "GET") {
+      if (url.pathname === "/mcp/sign-in" && req.method === "GET") return (await signIns()?.signInFirst(req, res, url.search)) ?? false
+      if (url.pathname === "/mcp/consent") return consentPage(req, res, url)
+      if (url.pathname === "/mcp/error" && req.method === "GET") {
         const why = url.searchParams.get("error_description") ?? url.searchParams.get("error") ?? ""
         const unknown = url.searchParams.get("error") === "invalid_client"
         return sendState(res, { mark: title(), title: unknown ? serverText("server.agent.thisAppIsNotKnownHere") : serverText("server.agent.thatDidNotWork"), lead: serverText("server.agent.goBackToYourAgentApp", { value: why ? `${why.charAt(0).toUpperCase()}${why.slice(1).replace(/\.?$/, ".")} ` : "" }) }, 400, ctx.need<PagesApi>("pages"))
       }
-      const viaLink = /^\/agent\/l\/([A-Za-z0-9_-]+)$/.exec(url.pathname)?.[1]
+      const viaLink = /^\/mcp\/l\/([A-Za-z0-9_-]+)$/.exec(url.pathname)?.[1]
       // A named connector (clients/<name>/client.json, kind connector): its own address, its own reach and words.
-      const named = !viaLink ? /^\/agent\/([a-z][a-z0-9-]{0,39})$/.exec(url.pathname)?.[1] : undefined
+      const named = !viaLink ? /^\/mcp\/([a-z][a-z0-9-]{0,39})$/.exec(url.pathname)?.[1] : undefined
       const connector = named ? await clients()?.connector(named) : undefined
       if (named && !connector) return false
-      if (url.pathname === "/agent" || viaLink || connector) {
+      if (url.pathname === "/mcp" || viaLink || connector) {
         // An agent app's own requests carry no Origin; a browser page from another site does, and is refused.
         if (req.headers.origin && !sameOrigin(req)) return sendJson(res, 403, { error: serverText("server.agent.thisAddressAnswersAgentAppsNot") })
         const wanted = connector ? `client:${connector.name}` : (viaLink ?? url.searchParams.get("link") ?? undefined)
         const who = await bearer(req, `${b}${url.pathname}`)
-        const meta = connector ? `${b}/.well-known/oauth-protected-resource/agent/${connector.name}` : wanted ? `${b}/.well-known/oauth-protected-resource/agent/l/${wanted}` : `${b}/.well-known/oauth-protected-resource/agent`
+        const meta = connector ? `${b}/.well-known/oauth-protected-resource/mcp/${connector.name}` : wanted ? `${b}/.well-known/oauth-protected-resource/mcp/l/${wanted}` : `${b}/.well-known/oauth-protected-resource/mcp`
         // A sign-in through another link than this address names: sign in again, through this one. A client's token
         // (an app's, a station's) opens only its own door: never the agent connection, unless it is this connector's.
         if (!who || (wanted && who.scope.id !== wanted) || (!connector && who.client)) return sendJson(res, 401, { error: "invalid_token", error_description: "Sign in first." }, { ...cors, "www-authenticate": `Bearer resource_metadata="${meta}"` })
@@ -1330,7 +1323,7 @@ export default plugin({
       const own = await clients()?.known(clientId)
       const conn = q
         .getAll("resource")
-        .map((r) => /^https?:\/\/[^/]+\/agent\/([a-z][a-z0-9-]{0,39})$/.exec(r)?.[1])
+        .map((r) => /^https?:\/\/[^/]+\/mcp\/([a-z][a-z0-9-]{0,39})$/.exec(r)?.[1])
         .find(Boolean)
       const connector = conn ? await clients()?.connector(conn) : undefined
       if (conn && !connector) return show({ title: serverText("server.agent.thatConnectorIsNotOpen"), lead: serverText("server.agent.askWhoeverGaveYouTheAddress") }, 404)
@@ -1342,7 +1335,7 @@ export default plugin({
           return show({
             title: connector ? serverText("agent.personConsent", { business: title() }) : serverText("server.agent.letInAsYou", { what }),
             lead: connector ? serverText("agent.personLead", { app: what, person: person.name, back: back ? ` ${back}` : "" }) : serverText("agent.clientLead", { person: person.name, business: title(), reaches }),
-            form: { action: "/agent/consent", hidden: { oauth_query: query }, fields: [], buttons: [{ label: serverText("server.agent.cancel"), name: "answer", value: "cancel", outline: true }, { label: serverText("server.agent.allow"), name: "answer", value: "allow" }] },
+            form: { action: "/mcp/consent", hidden: { oauth_query: query }, fields: [], buttons: [{ label: serverText("server.agent.cancel"), name: "answer", value: "cancel", outline: true }, { label: serverText("server.agent.allow"), name: "answer", value: "allow" }] },
             foot: serverText("server.agent.youCanEndItAnyTime"),
           })
         const allow = f.answer === "allow"
@@ -1359,7 +1352,7 @@ export default plugin({
           title: serverText("agent.personConsent", { business: title() }),
           lead: serverText("agent.personLead", { app: name, person: person.name, back: back ? ` ${back}` : "" }),
           form: {
-            action: "/agent/consent",
+            action: "/mcp/consent",
             hidden: { oauth_query: query },
             fields: [],
             buttons: [

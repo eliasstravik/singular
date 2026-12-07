@@ -197,7 +197,7 @@ test("plugin routes on the router: longest first, fall-through, 500 on a throw, 
 
 test("where to go after a sign-in is a path on this site only; an origin is checked with its scheme", async () => {
   const { safeNext, sameOrigin } = await import("../src/page.ts")
-  for (const ok of ["/", "/settings/you", "/agent/authorize?x=1&y=%2F"]) assert.equal(safeNext(ok, "/home"), ok)
+  for (const ok of ["/", "/settings/you", "/mcp/consent?x=1&y=%2F"]) assert.equal(safeNext(ok, "/home"), ok)
   for (const bad of ["//evil.example", "/\\evil.example", "/\t/evil.example", "/x\u0000y", "https://evil.example", "evil", "/a\\b", undefined, 5]) assert.equal(safeNext(bad, "/home"), "/home", String(bad))
   const req = (origin: string, proto?: string) => ({ headers: { origin, host: "acme.example", ...(proto ? { "x-forwarded-proto": proto } : {}) }, socket: {} }) as any
   process.env.SINGULAR_TRUST_PROXY = "1"

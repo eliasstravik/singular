@@ -184,7 +184,7 @@ test("the screens Singular remembers across copies deliver calls, replies, and c
 test("a site opens inside a chat only from a deployed Singular with a real https address, on Claude's sandbox host", () => {
   // Claude's own example: the first 32 hex of the SHA-256 of the connection's address.
   assert.equal(claudeHost("https://example.com/mcp"), "c3d80a4ed901ee05b21755a88273b4a4.claudemcpcontent.com")
-  assert.equal(claudeDomain("https://acme.example.com"), createHash("sha256").update("https://acme.example.com/agent").digest("hex").slice(0, 32) + ".claudemcpcontent.com")
+  assert.equal(claudeDomain("https://acme.example.com"), createHash("sha256").update("https://acme.example.com/mcp").digest("hex").slice(0, 32) + ".claudemcpcontent.com")
   assert.equal(embedOrigin("real", "https://acme.example.com"), "https://acme.example.com")
   for (const [mode, address] of [
     ["dev", "https://acme.example.com"],

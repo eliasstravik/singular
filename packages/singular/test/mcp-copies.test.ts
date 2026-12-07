@@ -31,7 +31,7 @@ test("twenty calls on one agent session can go to either copy", async () => {
     socket._write = (chunk, _encoding, done) => { sent.push(Buffer.from(chunk)); done() }
     socket._writev = undefined as any
     const req = new IncomingMessage(socket)
-    req.url = "/agent"
+    req.url = "/mcp"
     req.method = method
     req.headers = { host: "127.0.0.1", "content-type": "application/json", ...(session ? { "mcp-session-id": session } : {}) }
     req.rawHeaders = Object.entries(req.headers).flat() as string[]
@@ -97,7 +97,7 @@ test("one agent file link serves the same file six times across two copies", asy
         } : undefined,
         provide: (name: string, value: any) => { if (name === "connection") connection = value },
         give: () => {},
-        route: (path: string, fn: import("../src/types.ts").Handler) => { if (path === "/agent") route = fn },
+        route: (path: string, fn: import("../src/types.ts").Handler) => { if (path === "/mcp") route = fn },
         tool: () => {},
         onStarted: () => {},
         onCheck: () => {},

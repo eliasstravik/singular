@@ -6,6 +6,12 @@ once, by 0.0.1.
 
 ## [Unreleased]
 
+- The agent connection moves to `<address>/mcp`, the one MCP address of every Singular: its protected-resource
+  metadata (`/.well-known/oauth-protected-resource/mcp`), agent links (`/mcp/l/<id>`), named connectors
+  (`/mcp/<name>`), file links and the sign-in pages all live under it. A user's own agent connects at
+  `<site>/account/mcp`. The old address is gone: an agent app connected before reconnects at the new one.
+  `mcp` is now a name no plugin may take.
+
 ## [0.1.19] - 2026-12-07
 
 - Add key: a plugin's screen takes a missing key right where it is missing. The kit's `AddKey` is one button; pressed,

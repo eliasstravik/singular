@@ -86,7 +86,7 @@ test("a station: code, its own key, a typed call, Live, a queue for no signal, o
         returnTo: "http://127.0.0.1:41235/callback",
         open: async (url) => {
           const page = await walk(s.browser, url)
-          const yes = await s.browser.go("/agent/consent", { oauth_query: page.at.search.slice(1), answer: "allow" })
+          const yes = await s.browser.go("/mcp/consent", { oauth_query: page.at.search.slice(1), answer: "allow" })
           return yes.location
         },
       },

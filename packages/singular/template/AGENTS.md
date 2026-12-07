@@ -398,7 +398,7 @@ spend: i.cap })`. Their card offers "Don't ask again for this tool" with an amou
 inside both run at once, above either they ask again. They see and revoke these under Allowed without asking on
 Approvals.
 
-Agents reach this Singular at `<its address>/agent`: the agent app registers itself and the person says yes once in
+Agents reach this Singular at `<its address>/mcp`: the agent app registers itself and the person says yes once in
 the browser. `search`, `execute` and `show` are the three tools there (the Code Mode way). `search` finds tools as
 typed functions (`tools.notes.add(input: { text: string })`), skills and docs by a name and one line (`search({ read:
 "<name>" })` gives one's whole text) and screens. `execute` runs a short JavaScript program as the person, in a
