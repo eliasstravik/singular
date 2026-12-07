@@ -6,6 +6,10 @@ version once, by 0.0.1, and writes each entry from the merged pull requests' tit
 
 ## [Unreleased]
 
+- A Singular that ran 0.1.19 or older starts again: 0.1.20 and 0.1.21 changed a comment in an agent migration that
+  had already run, so the agent connection refused to start and the box never became ready. The file is back as it
+  was, a test now freezes every base migration, and a plugin that fails at start says which and why in the log.
+
 ## [0.1.21] - 2026-12-07
 
 - Keys are added in Settings, Accounts: a plugin's Add key leads to the key's own page there
