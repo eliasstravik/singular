@@ -1,9 +1,9 @@
-// Settings: a page with its own list of sections (You, Business, Appearance, Members, Users, Accounts, Mail, System,
+// Settings: a page with its own list of sections (You, Business, Appearance, Members, Users, Accounts, Services, Mail, System,
 // Activity),
 // then under Plugins one page per plugin that has settings. On a phone the list is the first screen.
 import { format, useFormat } from "@/lib/format"
 import * as React from "react"
-import { Activity as ActivityIcon, ArrowLeft, Building2, ChevronRight, Contact, KeyRound, LifeBuoy, Mail as MailIcon, Palette, Server, Smartphone, User, Users as UsersIcon } from "lucide-react"
+import { Activity as ActivityIcon, ArrowLeft, Plug, Building2, ChevronRight, Contact, KeyRound, LifeBuoy, Mail as MailIcon, Palette, Server, Smartphone, User, Users as UsersIcon } from "lucide-react"
 import { cn } from "cn"
 import { Button } from "@/components/ui/button"
 import { inChat } from "@/lib/api"
@@ -16,14 +16,15 @@ import { YouPage } from "./agents"
 import { Appearance } from "./appearance"
 import { Business } from "./business"
 import { Members, MembersPage } from "./members"
-import { Accounts, AddAccountPage, AddKeyPage, CutMinePage, MinePage, RemoveAccountPage, Services } from "./accounts"
+import { Accounts, AddAccountPage, AddKeyPage, CutMinePage, MinePage, RemoveAccountPage, Services as ServiceSwitches } from "./accounts"
+import { AddServicePage, RemoveServicePage, Services } from "./services"
 import { System, SystemPage } from "./system"
 import { Activity } from "./activity"
 import { Users, UsersPage } from "./users"
 import { Mail } from "./mail"
 import { Clients, ClientsPage } from "./clients"
 
-const ICONS: Record<string, React.ReactNode> = { help: <LifeBuoy />, you: <User />, business: <Building2 />, appearance: <Palette />, members: <UsersIcon />, users: <Contact />, mail: <MailIcon />, accounts: <KeyRound />, system: <Server />, clients: <Smartphone />, activity: <ActivityIcon /> }
+const ICONS: Record<string, React.ReactNode> = { help: <LifeBuoy />, you: <User />, business: <Building2 />, appearance: <Palette />, members: <UsersIcon />, users: <Contact />, mail: <MailIcon />, accounts: <KeyRound />, services: <Plug />, system: <Server />, clients: <Smartphone />, activity: <ActivityIcon /> }
 
 /** The sections this person may open: the server's, with Business and Appearance added after You. */
 export function sectionsOf(frame: Frame): Section[] {
@@ -108,8 +109,10 @@ export function SettingsPage({ section, page, id: sub }: { section?: string; pag
           ) : id === "accounts" && !s?.plugin ? (
             <>
               <Accounts />
-              {(frame.me.role === "Owner" || frame.me.role === "Admin") && <Services />}
+              {(frame.me.role === "Owner" || frame.me.role === "Admin") && <ServiceSwitches />}
             </>
+          ) : id === "services" && !s?.plugin ? (
+            <Services />
           ) : id === "system" ? (
             <System />
           ) : id === "clients" && !s?.plugin ? (
@@ -144,6 +147,8 @@ export function SettingsSubPage({ section, page, id }: { section: string; page: 
   if (section === "accounts" && page === "mine") return <MinePage />
   if (section === "accounts" && page === "remove") return <RemoveAccountPage id={id} />
   if (section === "accounts" && page === "cut") return <CutMinePage />
+  if (section === "services" && page === "add") return <AddServicePage />
+  if (section === "services" && page === "remove") return <RemoveServicePage name={id} />
   if (section === "users") return <UsersPage page={page} id={id} />
   if (section === "system") return <SystemPage page={page} />
   if (section === "clients") return <ClientsPage page={page} id={id} />

@@ -26,7 +26,7 @@ npx {{command}} update [version|next]       a newer Singular in package.json, co
 npx {{command}} owner-link                  on the real one's machine: a new one-time owner link
 npx {{command}} safe [--off]                start with only the base pack, after a bad plugin
 npx {{command}} revoke                      wipe every stored sign-in from the vault; prints where to change each key
-npx {{command}} enable users|live           add Users (with Live) or Live: both are off in a new repo
+npx {{command}} enable users|live|services  add Users (with Live) or Live (both off in a new repo), or Services to an older repo
 npx {{command}} audit                       who and what can reach what, and what is worth a second look
 npx {{command}} key new <link> --name <n>   a key for a script, tied to one agent link (key list, key revoke)
 npx {{command}} key vm <vm>                 a pass for one exe.dev VM, kept in exe.dev, never on the VM (docs/exe-dev)
@@ -294,6 +294,12 @@ changed in the person's own browser, never through an agent.
 A Node plugin's code runs in its own process: `fetch` there reaches only the addresses in its `reaches` (and an account's
 own addresses through `ctx.accounts`), with no settings and no files outside its folder. An address on this machine
 or a private network needs `"permissions": ["local-network"]` in `plugin.json` and the owner's yes, once.
+
+For a service people only need the tools of (Gmail, Slack, GitHub, Linear, Notion, any tool server or API), no plugin
+is needed: `services.add` adds it at runtime, from the catalog (`{ "catalog": "gmail" }`) or by its address
+(`{ "server": "https://mcp.example.com/mcp", "title": "Bookkeeping" }`, or `{ "api": ".../openapi.json" }`), and
+answers with the sign-in link to give the person. Its tools are then `services.<name>_<tool>` (several accounts of one
+service: `as: "work"`). See the docs' services page.
 
 Or make a service's tools the plugin's own, with one file in `wraps/`:
 

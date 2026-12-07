@@ -29,6 +29,8 @@ added to the agent app as a remote tool server (the connection then serves the s
 at `skill://<name>`, and through the protocol's skills extension, `io.modelcontextprotocol/skills`: `skills/list` gives
 each skill's `skill://<name>/SKILL.md` with its header and every file with its digest, `skills/get` one of them).
 Tool servers an account wraps (`wraps/`) are reached with the same SDK's client, at the newest version it speaks.
+So are the services added at runtime ([services.md](services.md)): their tools are `services.<name>_<tool>`, found by
+`search` and run by `execute` like any other, for the people who hold one of the service's accounts.
 
 ## The connection
 

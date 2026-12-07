@@ -115,7 +115,7 @@ test("the config: a bad one stops before anything runs, with what to fix", async
     await l.stop()
     fs.writeFileSync(path.join(root, "singular.json"), JSON.stringify({ name: "Acme", plugins: ["base:storage", "base:nothing"] }))
     ;({ l, r } = await start(root))
-    assert.match(l.plugin("nothing")!.problem!, /The base pack has no "nothing". It has: base:accounts, base:activity, base:agent, base:clients, base:hosting, base:live, base:mail, base:members, base:plugins, base:storage, base:triggers/)
+    assert.match(l.plugin("nothing")!.problem!, /The base pack has no "nothing". It has: base:accounts, base:activity, base:agent, base:clients, base:hosting, base:live, base:mail, base:members, base:plugins, base:services, base:storage, base:triggers/)
     await l.stop()
   } finally {
     rm(root)

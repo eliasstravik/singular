@@ -31,17 +31,17 @@ test("new: a dry run writes nothing; a real one makes the repo with git, the fra
     assert.equal(r.git, true)
     const repoDir = path.join(dir, "acme-bakery")
     // Users and Live are off unless asked for.
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(repoDir, "singular.json"), "utf8")), { name: "Acme Bakery", runtimes: {}, plugins: ["base:storage", "base:members", "base:accounts", "base:mail", "base:triggers", "base:activity", "base:ui", "base:agent", "base:plugins", "base:hosting"] })
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(repoDir, "singular.json"), "utf8")), { name: "Acme Bakery", runtimes: {}, plugins: ["base:storage", "base:members", "base:accounts", "base:services", "base:mail", "base:triggers", "base:activity", "base:ui", "base:agent", "base:plugins", "base:hosting"] })
     // One flag adds them, in their places; enable adds them later.
     const withUsers = JSON.parse(run(dir, "new", "acme-shop", "--no-install", "--with", "users,live", "--json").out)
     assert.equal(withUsers.ok, true, withUsers.message)
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, "acme-shop", "singular.json"), "utf8")).plugins.slice(3, 6), ["base:mail", "base:users", "base:live"])
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, "acme-shop", "singular.json"), "utf8")).plugins.slice(4, 7), ["base:mail", "base:users", "base:live"])
     assert.match(run(dir, "new", "acme-x", "--with", "shop", "--dry-run").out, /"shop" is not something to add: users or live/)
     assert.match(run(repoDir, "enable", "live", "--dry-run").out, /Would add base:live/)
     assert.match(run(repoDir, "enable", "users").out, /Added base:users, base:live/)
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(repoDir, "singular.json"), "utf8")).plugins.slice(3, 6), ["base:mail", "base:users", "base:live"])
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(repoDir, "singular.json"), "utf8")).plugins.slice(4, 7), ["base:mail", "base:users", "base:live"])
     assert.match(run(repoDir, "enable", "live").out, /on already/)
-    fs.writeFileSync(path.join(repoDir, "singular.json"), JSON.stringify({ name: "Acme Bakery", runtimes: {}, plugins: ["base:storage", "base:members", "base:accounts", "base:mail", "base:triggers", "base:activity", "base:ui", "base:agent", "base:plugins", "base:hosting"] }, null, 2) + "\n")
+    fs.writeFileSync(path.join(repoDir, "singular.json"), JSON.stringify({ name: "Acme Bakery", runtimes: {}, plugins: ["base:storage", "base:members", "base:accounts", "base:services", "base:mail", "base:triggers", "base:activity", "base:ui", "base:agent", "base:plugins", "base:hosting"] }, null, 2) + "\n")
     // One place for the version: package.json, from the public npm registry with no token; no packed copy in vendor/.
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(repoDir, "singular.lock"), "utf8")), { plugins: {} })
     const pkg = JSON.parse(fs.readFileSync(path.join(repoDir, "package.json"), "utf8"))

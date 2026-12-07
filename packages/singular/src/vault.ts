@@ -19,7 +19,7 @@ import { keepers, madeAt, type Offsite, OffsiteStore } from "./offsite.ts"
 import { brand } from "./brand.ts"
 import { storeResponse } from "./filestore.ts"
 import { fetchClientDoc, type FetchedDoc } from "./clientdoc.ts"
-import { sodiumReady, type KeyState, Keys, type LinkInput, type UseAnswer, type UseInput } from "./keys.ts"
+import { probe, sodiumReady, type KeyState, Keys, type LinkInput, type UseAnswer, type UseInput } from "./keys.ts"
 import { readBody, readText } from "./page.ts"
 import { Pusher, pushAddress } from "./push.ts"
 import { localSmall, smallOver } from "./small.ts"
@@ -149,6 +149,15 @@ export async function startVault(o: VaultOpts): Promise<{ port: number; close: (
         const b = await readBody(req)
         try {
           return send(200, { ok: true, ...(await fetchClientDoc(String(b.url ?? ""), o.docHosts)) })
+        } catch (e: any) {
+          return send(400, { error: "bad_input", message: String(e?.message ?? e) })
+        }
+      }
+      // How a tool server signs in, or where an API description's calls go: its public description, read without a key.
+      if (req.method === "POST" && url.pathname === "/probe") {
+        const b = await readBody(req)
+        try {
+          return send(200, { ok: true, ...(await probe(String(b.url ?? ""), !!b.api)) })
         } catch (e: any) {
           return send(400, { error: "bad_input", message: String(e?.message ?? e) })
         }
@@ -361,6 +370,8 @@ export function vaultClient(address = process.env.SINGULAR_VAULT ?? "", token = 
     push: (endpoint: string, contact: string): Promise<{ ok: boolean; status?: number; gone?: boolean; message?: string }> => ask("POST", "/push", { endpoint, contact }),
     /** An agent app's client ID document, fetched by the vault (the box has no other way out). */
     clientDoc: (url: string): Promise<FetchedDoc> => ask("POST", "/client-doc", { url }),
+    /** How a tool server signs in (server, app or key), or the hosts an API description's calls go to: read by the vault. */
+    probe: (url: string, api = false): Promise<{ kind: "server" | "app" | "key"; hosts: string[] }> => ask("POST", "/probe", { url, api }),
     async keep(name: string, plainFile: string): Promise<KeptBackup> {
       const url = new URL(`${address}/backup?name=${encodeURIComponent(name)}`)
       const headers = { ...auth, "content-type": "application/octet-stream", "content-length": fs.statSync(plainFile).size }

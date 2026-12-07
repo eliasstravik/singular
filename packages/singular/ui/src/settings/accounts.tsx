@@ -467,7 +467,7 @@ export function AddKeyPage() {
 }
 
 /** A sign-in link, on the page: open it in the browser, or copy it. */
-function SignInLink({ made, minutes, onDone }: { made: Made; minutes: number; onDone: () => void }) {
+export function SignInLink({ made, minutes, onDone }: { made: Made; minutes: number; onDone: () => void }) {
   const f = useFormat()
   return (
     <Card className="gap-4" data-slot="sign-in-link">

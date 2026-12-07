@@ -300,6 +300,7 @@ export class Loader {
       if (e.state !== "running") continue
       for (const [t, { def }] of e.tools) {
         if (person && def.roles && !def.roles.includes(person.role)) continue
+        if (person && def.shown && !def.shown(person)) continue
         out.push({ name: `${e.name}.${t}`, plugin: e.name, does: def.does, about: def.about, input: def.input, ...(def.output ? { output: def.output } : {}), ...(def.guessed ? { guessed: true } : {}) })
       }
     }
@@ -340,10 +341,12 @@ export class Loader {
     const reloading = dot > 0 ? this.reloading.get(name.slice(0, dot)) : undefined
     if (reloading) await reloading.catch(() => {})
     const e = dot > 0 ? this.entries.get(name.slice(0, dot)) : undefined
-    const t = e?.tools.get(name.slice(dot + 1))
+    const found = e?.tools.get(name.slice(dot + 1))
+    // A tool shown only to some people is not there for the others.
+    const t = found && (!found.def.shown || found.def.shown(person)) ? found : undefined
     if (!e || !t) {
       if (e && e.state !== "running") throw new Refusal("not_running", `${e.name} is not running: ${e.problem}`)
-      const near = closest(name, this.tools().map((x) => x.name))
+      const near = closest(name, this.tools(person).map((x) => x.name))
       throw new Refusal("no_such_tool", `There is no tool "${name}".${near.length ? ` Did you mean ${near.join(" or ")}?` : ""}`, { closest: near })
     }
     if (e.state !== "running") throw new Refusal("not_running", `${e.name} is not running: ${e.problem}`)
@@ -616,6 +619,7 @@ export class Loader {
         if (!DOES.includes(def.does)) throw new Error(`${owner}.${name} must say what it does: ${DOES.join(", ")}.`)
         e.tools.set(name, { def, file: "" })
       },
+      untool: (name) => void e.tools.delete(name),
       guard: (fn) => void this.guards.push({ owner, value: fn }),
       after: (fn) => void this.afters.push({ owner, value: fn }),
       toolCtx: (plugin, person, opts = {}) => {

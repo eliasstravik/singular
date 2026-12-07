@@ -9,6 +9,11 @@ version once, by 0.0.1, and writes each entry from the merged pull requests' tit
 - A pass for an exe.dev VM in one step (Settings, You; `singular key vm <vm>`; `agent.make_pass`): a link and a key
   named after the VM, kept in an exe.dev integration so the VM never holds it. New docs page: Connect an exe.dev VM.
 - Member login controls: a service can take only each member's own login; one switch cuts off a service, or a member's logins and agent passes at once; Your logins shows each member their own logins and the agents that used them; Activity names whose login, which label and which pass each use took.
+- Services (`base:services`): add an outside service at runtime, with no file in the repo, from Settings, Services or
+  `services.add`: a catalog pick (Gmail, Google Calendar, Google Drive, Slack, GitHub, Linear, Notion, Stripe, Apify,
+  Brave Search), a tool server by its address (its own sign-in, the business's app entry or a key, found by asking it),
+  or an API description with a key. Its tools are `services.<name>_<tool>` for the people who hold one of its
+  accounts, labelled when several. On in a new repo; `singular enable services` adds it to an older one.
 
 ## [0.1.26] - 2026-12-07
 

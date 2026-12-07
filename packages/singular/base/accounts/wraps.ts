@@ -97,7 +97,7 @@ const toolName = (s: string) =>
  * read-only hint) and clearly a delete is Delete. Everything else is Send (a read-only link never reaches it), until the wraps
  * file labels it ("not destructive" is not taken to mean safe). `guessed` marks a label nobody set: check lists them.
  */
-export function label(w: WrapFile, name: string, hint: { readOnly?: boolean; destructive?: boolean; method?: string }): { does: Does; guessed?: true } {
+export function label(w: Pick<WrapFile, "labels">, name: string, hint: { readOnly?: boolean; destructive?: boolean; method?: string }): { does: Does; guessed?: true } {
   const l = w.labels?.[name]
   if (l) return { does: l }
   if (hint.method) return hint.method === "GET" || hint.method === "HEAD" ? { does: "View" } : hint.method === "DELETE" ? { does: "Delete" } : { does: "Send", guessed: true }
@@ -180,7 +180,7 @@ export class ToolServer {
     }
   }
 
-  async list(account: string, w: WrapFile): Promise<Listed[]> {
+  async list(account: string, w: Pick<WrapFile, "prefix" | "labels">): Promise<Listed[]> {
     const out: Listed[] = []
     let cursor: string | undefined
     for (let page = 0; page < 20; page++) {
@@ -228,6 +228,11 @@ export async function readApi(dir: string, w: WrapFile, fetchText: (url: string)
   const server = w.base ?? spec.servers?.[0]?.url
   if (!server) throw new Error(`${w.api} names no address to call: add "base" to the wraps file.`)
   const base = local || /^https?:/.test(server) ? server : new URL(server, w.api).href
+  return { base, tools: toolsOfSpec(spec, w) }
+}
+
+/** The tools an API description (OpenAPI, as an object) makes: one per operation. */
+export function toolsOfSpec(spec: any, w: Pick<WrapFile, "prefix" | "labels">): Listed[] {
   const refs = (r: string) => (r.startsWith("#/") ? r.slice(2).split("/").reduce((o: any, k) => o?.[k.replace(/~1/g, "/").replace(/~0/g, "~")], spec) : undefined)
   const tools: Listed[] = []
   for (const [p, item] of Object.entries<any>(spec.paths)) {
@@ -259,7 +264,7 @@ export async function readApi(dir: string, w: WrapFile, fetchText: (url: string)
       })
     }
   }
-  return { base, tools }
+  return tools
 }
 
 /** Run one call of an API description. */
