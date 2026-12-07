@@ -13,7 +13,7 @@ import { Link, useNav } from "@/lib/router"
 import { Problem } from "@/screen"
 import { Block, Facts } from "./parts"
 
-type Client = { name: string; title: string; kind: string; for: string; signsInBy: string; reaches: string; offers: string[]; state: string; approval?: string; folder: string }
+type Client = { name: string; title: string; kind: string; for: string; signsInBy: string; reaches: string; offers: string[]; state: string; folder: string }
 type Device = { client: string; id: string; name: string; kind: "device" | "person"; place?: string | null; lastSeen: string | null; madeBy?: string }
 type Build = { client: string; version: string; platform: string; name: string; size: number; at: string; download: string }
 
@@ -48,13 +48,6 @@ export function Clients() {
                   ...(c.offers.length ? [[f.t("clients.offers"), c.offers.join(", ")] as [string, React.ReactNode]] : []),
                 ]}
               />
-              {c.approval && (
-                <div>
-                  <Button size="sm" variant="outline" render={<Link to="/approvals" />}>
-                    {f.t("clients.answer")}
-                  </Button>
-                </div>
-              )}
             </li>
           ))}
         </ul>

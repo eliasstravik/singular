@@ -1,9 +1,9 @@
 // The sidebar: the business on top, Add plugin and Search, the plugins in groups (with More for hidden ones), and you
-// at the bottom with Approvals, Plugins and Settings in your menu. It folds to icons, and on a phone it takes the
+// at the bottom with Plugins and Settings in your menu. It folds to icons, and on a phone it takes the
 // page while open (no drawer over it).
 import { format, roleName } from "@/lib/format"
 import * as React from "react"
-import { ChevronRight, ChevronsUpDown, CirclePlus, Eye, EyeOff, Folder, FolderPlus, GitBranch, LayoutGrid, LifeBuoy, LogOut, MoreHorizontal, Puzzle, Search, Settings2, ShieldCheck, Sparkles, SlidersHorizontal } from "lucide-react"
+import { ChevronRight, ChevronsUpDown, CirclePlus, Eye, EyeOff, Folder, FolderPlus, GitBranch, LayoutGrid, LifeBuoy, LogOut, MoreHorizontal, Puzzle, Search, Settings2, Sparkles, SlidersHorizontal } from "lucide-react"
 import { cn } from "cn"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -349,24 +349,22 @@ function Plugins() {
   )
 }
 
-/** You, at the bottom: shadcn's nav-user. A dot on the avatar while approvals wait; the count is in the menu. */
+/** You, at the bottom: shadcn's nav-user. */
 function NavUser() {
   const f = format()
   const { frame, signedIn } = useFrame()
   const { go } = useNav()
   const { isMobile, setOpenMobile } = useSidebar()
-  const waiting = frame.approvals ?? 0
   const nav = (to: string) => {
     setOpenMobile(false)
     go(to)
   }
-  const who = (dot: boolean) => (
+  const who = () => (
     <>
       <span className="relative shrink-0">
         <Avatar className="h-8 w-8 rounded-lg">
           <AvatarFallback className="rounded-lg">{initials(frame.me.name)}</AvatarFallback>
         </Avatar>
-        {dot && waiting > 0 && <span data-slot="approvals-dot" aria-hidden className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-destructive ring-2 ring-sidebar" />}
       </span>
       <div className="grid flex-1 text-left text-sm leading-tight">
         <span className="truncate font-medium">{frame.me.name}</span>
@@ -378,27 +376,16 @@ function NavUser() {
     <SidebarMenu>
       <SidebarMenuItem>
         <DropdownMenu>
-          <DropdownMenuTrigger render={<SidebarMenuButton size="lg" aria-label={waiting ? format().t("frame.youWaiting", { count: waiting }) : format().t("frame.you")} className="data-[open]:bg-sidebar-accent data-[open]:text-sidebar-accent-foreground" />}>
-            {who(true)}
+          <DropdownMenuTrigger render={<SidebarMenuButton size="lg" aria-label={format().t("frame.you")} className="data-[open]:bg-sidebar-accent data-[open]:text-sidebar-accent-foreground" />}>
+            {who()}
             <ChevronsUpDown className="ml-auto size-4" />
           </DropdownMenuTrigger>
           <DropdownMenuContent className="w-(--anchor-width) min-w-56 rounded-lg" side={isMobile ? "bottom" : "right"} align="end" sideOffset={4}>
             <DropdownMenuHeader className="p-0 font-normal">
-              <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">{who(false)}</div>
+              <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">{who()}</div>
             </DropdownMenuHeader>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              {frame.approvals !== undefined && (
-                <DropdownMenuItem onClick={() => nav("/approvals")}>
-                  <ShieldCheck />
-                  {format().t("frame.approvals")}
-                  {waiting > 0 && (
-                    <span data-slot="approvals-count" className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-xs font-medium text-white tabular-nums">
-                      {waiting}
-                    </span>
-                  )}
-                </DropdownMenuItem>
-              )}
               {frame.plugins && (
                 <DropdownMenuItem onClick={() => nav("/plugins")}>
                   <Puzzle />

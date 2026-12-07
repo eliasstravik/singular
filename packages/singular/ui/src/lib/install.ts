@@ -1,7 +1,6 @@
 // The installable web app: the browser's own offer to install (the whole Singular, or one plugin's page as its own
-// app), the worker that shows nudges, and which app the page names as it moves. No store, no download.
+// app), its worker, and which app the page names as it moves. No store, no download.
 import * as React from "react"
-import { call } from "./api"
 
 type Offer = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> }
 let offer: Offer | undefined
@@ -95,35 +94,3 @@ export async function install(): Promise<{ shown: boolean; words: string }> {
   return { shown: false, words: `Your browser offers to install this page as its own app, with its own icon. ${howTo()}` }
 }
 
-// ---------- the nudge ----------
-
-const b64 = (s: string) => {
-  const raw = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4))
-  return Uint8Array.from(raw, (c) => c.charCodeAt(0))
-}
-
-/** Can this browser get nudges, and does it now? */
-export async function nudgeState(): Promise<{ can: boolean; endpoint?: string; blocked: boolean }> {
-  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !window.isSecureContext) return { can: false, blocked: false }
-  const reg = await navigator.serviceWorker.getRegistration("/")
-  const sub = await reg?.pushManager.getSubscription()
-  return { can: true, endpoint: sub?.endpoint, blocked: typeof Notification !== "undefined" && Notification.permission === "denied" }
-}
-
-/** Let this browser nudge its person: it asks the browser's permission, then tells Singular where to send. */
-export async function nudgeOn(key: string): Promise<void> {
-  const reg = (await navigator.serviceWorker.getRegistration("/")) ?? (await navigator.serviceWorker.register("/_ui/sw.js", { scope: "/" }))
-  await navigator.serviceWorker.ready
-  if (typeof Notification !== "undefined" && Notification.permission !== "granted" && (await Notification.requestPermission()) !== "granted") throw new Error("The browser said no. Allow notifications for this app in its settings, then try again.")
-  const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(key) }))
-  await call("ui.nudge_on", { endpoint: sub.endpoint, device: navigator.userAgent.slice(0, 120) })
-}
-
-export async function nudgeOff(): Promise<void> {
-  const reg = await navigator.serviceWorker.getRegistration("/")
-  const sub = await reg?.pushManager.getSubscription()
-  if (sub) {
-    await call("ui.nudge_off", { endpoint: sub.endpoint })
-    await sub.unsubscribe().catch(() => {})
-  }
-}

@@ -6,11 +6,11 @@ import { cn } from "cn"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
-import { changed, inChat } from "@/lib/api"
+import { inChat } from "@/lib/api"
 import { useFormat } from "@/lib/format"
 import { appPlugin, nameApp } from "@/lib/install"
 import { Link, useNav } from "@/lib/router"
-import { ApprovalsPage } from "@/approvals/page"
+import { Questions } from "@/components/question"
 import { SettingsPage, sectionsOf } from "@/settings/settings"
 import { PluginsPage } from "@/plugins/plugins"
 import { brandOf, useFrame } from "./data"
@@ -78,9 +78,7 @@ export function Shell({ onBack }: { onBack?: () => void }) {
   const settingsTitle = settingsPage ? f.t(settingsPage) : undefined
   const tab = query.get("tab")
   const crumbs: Crumb[] =
-    at.kind === "approvals"
-      ? [{ title: f.t("frame.approvals") }]
-      : at.kind === "settings"
+    at.kind === "settings"
         ? section
           ? settingsPage
             ? [{ title: f.t("frame.settings"), to: "/settings" }, { title: section.title, to: `/settings/${section.id}` }, { title: settingsTitle! }]
@@ -109,19 +107,6 @@ export function Shell({ onBack }: { onBack?: () => void }) {
   React.useEffect(() => {
     if (!inChat) nameApp(appFor, logo)
   }, [appFor, logo])
-  // A nudge came while the app is open: read again. The app's icon shows the count while approvals wait.
-  React.useEffect(() => {
-    if (inChat || !("serviceWorker" in navigator)) return
-    const on = (e: MessageEvent) => e.data?.singular === "waiting" && changed()
-    navigator.serviceWorker.addEventListener("message", on)
-    return () => navigator.serviceWorker.removeEventListener("message", on)
-  }, [])
-  React.useEffect(() => {
-    if (inChat) return
-    const n = navigator as Navigator & { setAppBadge?: (n?: number) => Promise<void>; clearAppBadge?: () => Promise<void> }
-    if (frame.approvals) n.setAppBadge?.(frame.approvals).catch(() => {})
-    else n.clearAppBadge?.().catch(() => {})
-  }, [frame.approvals])
   // Opened as one plugin's own app: only that plugin's page, without the sidebar.
   const single = !inChat && !!pluginName && appPlugin() === pluginName
   const wide = at.kind === "plugin" || (at.kind === "home" && !!pluginName)
@@ -157,9 +142,8 @@ export function Shell({ onBack }: { onBack?: () => void }) {
         {signedIn && !inChat && <form id="sign-out-form" method="post" action="/sign-in/out" hidden />}
         <div className={cn("flex flex-1 flex-col gap-4 p-4 pt-0", inChat && "max-[400px]:px-2")} {...page.surface}>
           <div className={cn("w-full", !wide && "mx-auto max-w-5xl lg:pt-2")}>
-            {at.kind === "approvals" ? (
-              <ApprovalsPage />
-            ) : at.kind === "settings" ? (
+            <Questions className="mb-4" />
+            {at.kind === "settings" ? (
               <SettingsPage section={at.section} page={at.page} id={at.id} />
             ) : at.kind === "details" ? (
               <DetailsPage plugin={at.plugin} page={at.page} />

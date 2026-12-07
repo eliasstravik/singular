@@ -16,8 +16,6 @@ export type Frame = {
   me: { id: string; name: string; email?: string; role: "Owner" | "Admin" | "Member" | "Guest" }
   sidebar: SidebarItem[]
   settings: Section[]
-  /** How many approvals wait for this person's yes; absent where nothing holds approvals. */
-  approvals?: number
   prefs: { theme: string; handover: string; language?: string; sidebar?: SidebarPrefs }
   /** The business's language: for anyone who picked none and whose browser asks for none Singular has. */
   language?: string

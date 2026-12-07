@@ -198,8 +198,7 @@ function RollBackPage({ plugin }: { plugin: string }) {
                 setBusy(true)
                 try {
                   const r: any = await call("plugins.roll_back", { plugin, to: x.commit })
-                  if (r?.waitingForApproval) toast(r.message)
-                  else toast.success(r.message)
+                  toast.success(r.message)
                   changed()
                   go(back.to)
                 } catch (e: any) {

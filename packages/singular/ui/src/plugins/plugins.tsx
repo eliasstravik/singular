@@ -31,7 +31,7 @@ type Row = { name: string; title: string; line: string; on: boolean; shared: boo
 type Listing = { business: string; rows: Row[]; count: number; fresh: boolean; mayAdd: boolean; mayBrowse: boolean }
 type Listed = { repo: string; name: string; about: string; by: string; stars: number; added?: string }
 type Browse = { list: Listed[]; at?: string; offline?: boolean; stale?: boolean; message?: string; topic: string }
-type Look = { repo: string; from: string; commit: string; by: string; pack?: { title: string; about: string }; plugins: { name: string; title: string; about: string; parts: string; reaches: string; here?: string }[]; asks?: string }
+type Look = { repo: string; from: string; commit: string; by: string; pack?: { title: string; about: string }; plugins: { name: string; title: string; about: string; parts: string; reaches: string; here?: string }[]; adminOnly?: boolean }
 
 const EXAMPLES = ["home.exampleInvoices", "home.exampleRooms", "home.exampleReceipts"]
 const TEXT = "text-base text-pretty text-muted-foreground sm:text-sm"
@@ -100,8 +100,7 @@ function AddPage({ repo, back }: { repo: string; back: string }) {
     setBusy(true)
     try {
       const r: any = await call("plugins.add", { repo: l ? `${repo.split("@")[0]}@${l.commit}` : repo })
-      if (r?.waitingForApproval) toast(r.message)
-      else toast.success(r.message)
+      toast.success(r.message)
       changed()
       go("/plugins")
     } catch (e) {
@@ -143,7 +142,7 @@ function AddPage({ repo, back }: { repo: string; back: string }) {
       )}
       {l && (
         <p className={TEXT}>
-          {f.t("plugins.addNote", { business: frame.business, asks: l.asks ? "yes" : "no", pack: l.pack ? "yes" : "no" })}
+          {f.t("plugins.addNote", { business: frame.business, asks: l.adminOnly ? "yes" : "no", pack: l.pack ? "yes" : "no" })}
         </p>
       )}
       {taken && <Problem title={f.t("plugins.taken", { business: frame.business, name: taken.name })} text={f.t("plugins.takenHint")} />}
@@ -162,9 +161,9 @@ function AddPage({ repo, back }: { repo: string; back: string }) {
         <Button variant="outline" onClick={() => go(back)}>
           {f.t("common.cancel")}
         </Button>
-        <Button disabled={!l || busy || !!taken} onClick={() => void add()}>
+        <Button disabled={!l || busy || !!taken || !!l?.adminOnly} onClick={() => void add()}>
           {busy && <Spinner />}
-          {l?.asks ? f.t("plugins.askAdmin") : f.t("plugins.add")}
+          {f.t("plugins.add")}
         </Button>
       </PageFooter>
     </SubPage>
