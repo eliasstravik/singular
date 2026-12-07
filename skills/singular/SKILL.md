@@ -128,7 +128,7 @@ npx singular restore <file>       put one back; every stored sign-in then reads 
 npx singular update [version]     the newest from the npm registry into package.json, its changelog printed, committed
 npx singular owner-link           a new one-time owner link
 npx singular safe [--off]         start with only the base pack, after a bad plugin
-npx singular enable users|live    the people the business serves (Users, with Live) or live pages: off until added
+npx singular enable users|live|services    the people the business serves (Users, with Live), live pages, or Services in an older repo
 npx singular rollback [--resume]  the real one back on the version before the last update
 npx singular revoke               wipe every stored sign-in; prints where to change each key
 npx singular audit [--json]       who and what can reach what, and what is worth a second look

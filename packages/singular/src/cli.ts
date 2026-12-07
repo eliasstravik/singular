@@ -8,7 +8,7 @@ const HELP = `${brand.command} <command>
   new <name>                 start a business's repo ("." for the folder you are in)
     --with users,live        also the people the business serves (Users, with Live) or pages that update
                              by themselves (Live); both are off unless asked for
-  enable users|live|clients  add them to a repo made without them
+  enable <part>              users, live, clients or services: added to a repo made without them
   app new <kind> <name>      make a desktop, phone or station app from its starter
   client new <kind> <name>   a client: desktop, phone or station from its starter; a connector or system
                              as only its file (--for members, --plugins a,b)

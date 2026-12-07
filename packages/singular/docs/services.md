@@ -1,0 +1,52 @@
+# Services: an outside service, added without code
+
+A service is an outside service whose tools people and their agents use: Gmail, Slack, GitHub, any tool server, or an
+API with a key. It is added at runtime, from Settings, Services or by an agent's call, with no file in the repo and no
+change to review. (A plugin that wants a service's tools as its own still uses a `wraps/` file: see a new repo's
+AGENTS.md.) `base:services` is on in a new repo; `singular enable services` adds it to an older one, right after
+`base:accounts`, which it needs.
+
+## Adding one
+
+- **From the catalog**: one pick and one sign-in. `services.add { "catalog": "gmail" }`. The catalog: Gmail, Google
+  Calendar, Google Drive (the business's own Google app entry, typed once for all three), Slack (the business's own
+  Slack app, or a bot token), GitHub (a personal access token, or the business's own GitHub app), Linear and Notion
+  (their own sign-in), Stripe and Apify (a key, to their tool servers) and Brave Search (a key). `services.list` names
+  each one and where its key or app entry is made.
+- **A tool server by its address**: `services.add { "server": "https://mcp.example.com/mcp", "title": "Bookkeeping" }`.
+  The vault asks the server how it signs in, from its public description of itself: its own sign-in when it lets a new
+  client sign up by itself (discovery and dynamic client registration), else the business's own app entry there,
+  else a key. `kind` says otherwise.
+- **An API with a key**: `services.add { "api": "https://api.example.com/openapi.json", "title": "Invoices" }`. One
+  tool per operation of its description; the key may go to the description's host and the address its calls go to.
+
+Each answers with a sign-in link for the person to open in the browser (single use, 30 minutes): the key, or the app
+entry's ID and secret, is typed on the vault's own page. Never ask for a key in the chat.
+
+Owners and admins add one for everyone; anyone adds their own (`"for": "me"`). A second account of a service it has
+already takes a label: `{ "catalog": "gmail", "label": "personal" }`. Its sign-ins are Accounts' records named like
+the service, so Settings, Accounts lists them too, "used by Services".
+
+## Its tools
+
+A service's tools are `services.<name>_<tool>`: `services.gmail_send_email`, `services.linear_list_issues`. They show
+in `search` and run in `execute` for the people who hold one of the service's accounts (everyone's, or their own);
+a guest and a user never see them. A tool server's are read once someone signs in, and kept, so they are there while
+it does not answer and after a restart; `services.refresh` reads them again (a server that added some). A catalog
+API's are written here and are there at once.
+
+With several accounts of one service, a call picks one by its label: `services.gmail_list_messages({ as: "work", q:
+"is:unread" })`; an agent link's runs-as (`{ gmail: "work" }`) sets the default. With none picked, the person's own
+comes first, then everyone's; with several of those, the call says which labels there are.
+
+Every call goes through the vault, as the person calling, and is a line in Activity. Each tool says what it does: a
+tool server's read-only hint and a GET are View, a delete Delete, everything else Send until an owner or admin sets it
+with `services.label { "name": "books", "tool": "send_reminder", "does": "Edit" }`. A read-only agent link reaches only
+View.
+
+## Removing one
+
+`services.remove { "name": "gmail", "label": "work" }` removes that account and its key in the vault; the service and
+its tools go with its last account (`"all": true`, owners and admins: every account of it). Removing and labelling
+are for the person's own browser (Settings, Services), never through an agent. Take back its access at the service
+too if it should stop working there.

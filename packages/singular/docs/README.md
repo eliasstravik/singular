@@ -13,6 +13,7 @@ Served by each Singular through its agent connection, from the version it runs: 
 | [kit.md](kit.md) | The screen kit: every part a screen imports, and no pop-ups: a form on a page of its own, with a pick-one list |
 | [outside.md](outside.md) | Users (the people a business serves), the Site, the Live line, and users' own agents |
 | [clients.md](clients.md) | Desktop and phone apps, stations, systems and connectors: one file each in clients/, sign-in, the HTTP door, the typed client, device powers, builds |
+| [services.md](services.md) | Outside services added at runtime with no code: the catalog (Gmail, Slack, GitHub, …), any tool server or API, their tools for the people allowed |
 | [agents.md](agents.md) | The agent plugin, the connection, chat apps and a team's own copy |
 | [exe-dev.md](exe-dev.md) | Connect an exe.dev VM: a pass per VM kept in an exe.dev integration, never on the VM |
 | [plugin-runtimes.md](plugin-runtimes.md) | Runtime contracts, reviewed pins, host requirements and migration |
