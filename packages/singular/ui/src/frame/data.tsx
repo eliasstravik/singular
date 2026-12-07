@@ -2,7 +2,7 @@ import * as React from "react"
 import { FormatProvider } from "@/lib/format"
 import { useTool } from "@/lib/hooks"
 
-export type SidebarItem = { name: string; title: string; view?: string; count?: number; problem?: string; missing?: string[]; category?: string; icon?: string }
+export type SidebarItem = { name: string; title: string; view?: string; count?: number; problem?: string; category?: string; icon?: string }
 /** The person's own sidebar: plugins they hid (under More), and which group each plugin sits in. */
 export type SidebarPrefs = { hidden: string[]; groups: Record<string, string>; made: string[] }
 /** The business as the sidebar's top shows it: its logo (or its colour and first letter), name and second line. */

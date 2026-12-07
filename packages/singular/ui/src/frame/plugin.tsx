@@ -123,11 +123,6 @@ export function PluginPage({ page }: { page: ReturnType<typeof usePluginPage> })
   if (!page.view) return <p className="text-base text-muted-foreground sm:text-sm">{p.about}</p>
   return (
     <div className="flex flex-col gap-4">
-      {p.missing.length > 0 && (
-        <p className="rounded-lg border border-dashed px-3 py-2 text-base text-pretty text-muted-foreground sm:text-sm">
-          {f.t("pluginPage.missing", { title: p.title, list: p.missing.join(", "), count: p.missing.length, who: p.maker && p.maker.name !== "you" ? "named" : "maker", maker: p.maker?.name ?? "" })}
-        </p>
-      )}
       <Screen info={{ plugin: p.name, view: page.view, title: p.title, inChat, expanded: true }} />
     </div>
   )

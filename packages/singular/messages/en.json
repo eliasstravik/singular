@@ -109,7 +109,6 @@
   "pluginPage.offHint": "It left the sidebar for everyone and its tools stop answering. Its data stays. {link}",
   "pluginPage.offLink": "Switch it on again in its Details",
   "pluginPage.offHintOther": "It left the sidebar for everyone and its tools stop answering. Its data stays. {who, select, named {{maker}} other {Its maker}} or an admin can switch it on again.",
-  "pluginPage.missing": "{title} uses {list}, and nothing here offers {count, plural, one {it} other {them}} yet. {who, select, named {{maker}, who made it,} other {Its maker}} or an admin can add what it needs.",
   "share.groupCount": "Group · {count}",
   "share.you": "{name} (you)",
   "share.maker": "Maker",

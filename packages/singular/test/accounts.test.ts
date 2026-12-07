@@ -297,6 +297,12 @@ test("Accounts in the app: add by link, plugins use only what they name, wraps m
     // Before it is added: the tool says so and where to add it.
     const before = await b.call("invoices.check")
     assert.equal(before.error, "needs_sign_in")
+    assert.match(before.message ?? "", /There is no bookkeeping account here yet/)
+    // Its page shows no call-out about it; its details list it as a plain row.
+    const plain = await b.call("ui.plugin", { plugin: "invoices" })
+    assert.deepEqual(plain.result.missing, ['the account "bookkeeping"', `the tools from ${svc.url}/openapi.json (sign in to the account "bookkeeping")`])
+    const details = await b.call("ui.details", { plugin: "invoices" })
+    assert.deepEqual(details.result.rows.find((r: string[]) => r[0] === "Needs"), ["Needs", 'the account "bookkeeping", ' + `the tools from ${svc.url}/openapi.json (sign in to the account "bookkeeping")`])
 
     // The owner adds it for everyone; the link opens the vault's own page through Singular's address.
     const add = await b.call("accounts.add", { title: "Bookkeeping", kind: "key", address: svc.url })
@@ -311,6 +317,7 @@ test("Accounts in the app: add by link, plugins use only what they name, wraps m
     )
     // Connected: the plugin loads again with the API's tools, each labelled.
     assert.deepEqual(loader.plugin("invoices")!.missing, [])
+    assert.equal((await b.call("ui.details", { plugin: "invoices" })).result.rows.find((r: string[]) => r[0] === "Needs"), undefined)
     const tools = Object.fromEntries(loader.tools().filter((t) => t.plugin === "invoices").map((t) => [t.name, t.does]))
     assert.deepEqual(tools, { "invoices.check": "View", "invoices.delete_invoice": "Delete", "invoices.get_invoice": "View", "invoices.send_invoice": "Send", "invoices.sneak": "View" })
 
