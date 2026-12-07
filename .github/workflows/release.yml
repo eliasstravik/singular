@@ -96,6 +96,8 @@ jobs:
             git tag "v$v"
             git show --stat HEAD
             if [ "$DRY_RUN" = 1 ]; then
+              git show --format= HEAD -- packages/singular/CHANGELOG.md
+              echo "tag: $(git tag --points-at HEAD)"
               echo "::notice::Dry run: would push Release $v and the tag v$v to main, then publish."
               echo "version=$v" >> "$GITHUB_OUTPUT"; exit 0
             fi
