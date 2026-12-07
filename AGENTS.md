@@ -75,6 +75,8 @@ something, tooltips and toasts stay. `packages/singular/test/no-popups.test.ts` 
 
 ## Testing
 
+- CI stays on GitHub's own runners (`ubuntu-latest`): this repo is public, so they cost nothing, and a self-hosted
+  runner would let anyone's fork pull request run code on that machine (publishing needs them too, for provenance).
 - Node 24: `$HOME/.local/node-v24.21.0-linux-x64/bin` on Elias's machines (the system node may be older).
 - After pulling main, run `npm ci` before `npm test`: an old `node_modules` makes every test file fail at import (missing ws, ajv).
 - Hand-editing `singular.json` while `singular dev` runs races its watcher (it adds new `plugins/` folders itself): add the folder and let dev list it, or restart dev.
