@@ -21,6 +21,8 @@ const ROOT = path.resolve(import.meta.dirname, "..")
 const TIMES: Record<string, number> = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/test-times.json"), "utf8"))
 /** A single test (one test() call) that runs longer than this fails. */
 export const TEST_TIMEOUT_MS = 240_000
+/** A whole file that runs longer than this is stopped and fails (a child that outlives its tests holds the job). */
+export const FILE_TIMEOUT_MS = 600_000
 /** Files that share a fixed resource (a port, a process name) and must not run beside each other. */
 export const ALONE = new Set<string>(JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/test-alone.json"), "utf8")))
 
@@ -65,14 +67,20 @@ function runFile(file: string): Promise<Result> {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, ["--no-wasm-code-gc", "--import", "./packages/singular/src/register.js", "--test", "--test-concurrency=1", `--test-timeout=${TEST_TIMEOUT_MS}`, "--test-reporter=spec", file], { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] })
     let out = ""
+    let late = false
+    const limit = setTimeout(() => {
+      late = true
+      child.kill("SIGKILL")
+    }, FILE_TIMEOUT_MS)
     child.stdout.on("data", (d) => (out += d))
     child.stderr.on("data", (d) => (out += d))
     child.on("close", (code) => {
+      clearTimeout(limit)
       const seconds = (Date.now() - start) / 1000
       const ran = testsRan(out)
-      const ok = code === 0 && !!ran
+      const ok = code === 0 && !!ran && !late
       process.stdout.write(`\n━━ ${file} · ${ok ? "passed" : "FAILED"} · ${seconds.toFixed(1)} s\n${out}`)
-      resolve({ file, ok, seconds, ...(ok ? {} : { why: code !== 0 ? `exit ${code}` : "it ran no tests" }) })
+      resolve({ file, ok, seconds, ...(ok ? {} : { why: late ? `stopped after ${FILE_TIMEOUT_MS / 60_000} minutes` : code !== 0 ? `exit ${code}` : "it ran no tests" }) })
     })
   })
 }
