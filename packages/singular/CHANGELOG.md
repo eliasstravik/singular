@@ -1,8 +1,8 @@
 # Changelog
 
 Every version of Singular, newest first, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) shape.
-`singular update` prints the entries it moves across. Changes gather under Unreleased; a release raises the version
-once, by 0.0.1.
+`singular update` prints the entries it moves across. Changes gather under Unreleased; the release workflow raises the
+version once, by 0.0.1, and writes each entry from the merged pull requests' titles and those notes.
 
 ## [Unreleased]
 

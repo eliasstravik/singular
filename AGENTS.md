@@ -14,19 +14,31 @@ The GitHub repo is `eliasstravik/singular`; the folder on Elias's machine may st
   registry on 127.0.0.1 (`packages/singular/test/registry.ts`, `SINGULAR_REGISTRY`). `SINGULAR_VENDOR=1` packs the
   framework into a new repo's `vendor/` instead, before a version is on the registry. Each version's entry goes in
   `packages/singular/CHANGELOG.md` (`singular update` prints the ones it moves across).
-- A change goes under `## [Unreleased]` in `packages/singular/CHANGELOG.md` and leaves the version alone. The version
-  is raised once, at release, on Elias's go: by 0.0.1 (0.1.13 → 0.1.14), never more, and Unreleased becomes that
-  version's entry. An agent keeps a plugin by its version: until the release, an installed agent plugin stays cached as
-  the old code.
+- A task never raises the version, tags or publishes: it merges its change, and the release workflow does the rest
+  (Releases, below). A change may add a note under `## [Unreleased]` in `packages/singular/CHANGELOG.md` and leaves
+  the version alone. An agent keeps a plugin by its version: until the release, an installed agent plugin stays cached
+  as the old code.
 
 ## Releases
 
 The repo is public and the four packages are on the public npm registry (`publishConfig`: `access: public`,
-`provenance: true`). A release, on Elias's go: the version raised by 0.0.1 everywhere and merged to main, then a tag
-`v<version>` on that commit pushed. `.github/workflows/publish.yml` checks the tag matches the version and is on
-main, then publishes all four with npm's trusted publishing (short-lived credentials, no stored token).
-`prepublishOnly` refuses unless `SINGULAR_RELEASE=yes`, which only that workflow sets. The workspace root stays
-`"private": true`. Never write a client's name, a machine's name or a private address into the repo: it is public.
+`provenance: true`). Releases are automatic: a task merges its change to main and never bumps, tags or publishes
+itself.
+
+- `.github/workflows/release.yml` owns every release. A push to main that changes what ships (the four packages
+  outside their `test/` and the changelog, or `plugin.json`) starts it; it waits until main has been still for 10
+  minutes, so merges close together ship as one version. Then `scripts/release.ts` raises the version by 0.0.1 everywhere (never more) and
+  writes the version's changelog entry: the merged pull requests' titles, then any notes under Unreleased. It pushes
+  `Release <version>` and the tag `v<version>` to main together and starts `publish.yml` on the tag. One run at a
+  time (concurrency group `release`); a run that finds nothing new since the last tag does nothing.
+- By hand: Actions, release, Run workflow (`dry_run` raises, commits and tags on the runner only and pushes nothing).
+- `.github/workflows/publish.yml` checks the tag matches the version and is on main, then publishes all four with
+  npm's trusted publishing (environment `npm`, short-lived credentials, no stored token). Once npm lists the version
+  it sends `singular-released` (with the version) to the app repo, with the `STRAVIK_TECHNOLOGIES_DISPATCH_TOKEN`
+  secret; without it, it warns and goes on.
+- `prepublishOnly` refuses unless `SINGULAR_RELEASE=yes`, which only that workflow sets. The workspace root stays
+  `"private": true`. `test/release.test.ts` tries the release script. Never write a client's name, a machine's name or
+  a private address into the repo: it is public.
 
 ## The agent plugin, the skill and the docs
 
