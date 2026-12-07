@@ -44,14 +44,6 @@ export async function start(port: number, clients = CLIENTS) {
     loader,
     address: server.address,
     browser: b,
-    /** The owner says yes to every client waiting, on the machine. */
-    approveAll: async () => {
-      // Listing waits for client registration to finish before we read the pending approvals.
-      const listed = await b.call("clients.list")
-      assert.equal(listed.ok, true, JSON.stringify(listed))
-      const ap = loader.need<any>("approvals")
-      for (const a of await ap.waiting()) if (a.tool === "clients.permit" || a.tool === "plugins.permit") await ap.answerOnMachine(a.id, true)
-    },
     close: async () => {
       await server.close()
       await loader.stop()

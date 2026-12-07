@@ -1,4 +1,4 @@
-// Clients: a file per client in clients/, the owner's yes on Approvals (again on any change to what it reaches), the
+// Clients: a file per client in clients/ (the merged file is the yes: nothing waits for the owner), the
 // three ways in (the system's browser with PKCE, a code typed on /pair, a key), a station acting as itself with a key
 // that never leaves it (DPoP), the HTTP door and its generated description, Live with a token, and device powers.
 import assert from "node:assert/strict"
@@ -66,35 +66,26 @@ test("client files: one plain line per problem", () => {
   assert.match(clientProblems({ name: "a", title: "x", kind: "desktop", for: "users" }, "a").join(" "), /"for" is members or device/)
   assert.match(clientProblems({ name: "a", title: "x", kind: "widget", for: "public" }).join(" "), /"kind" is one of/)
   assert.match(clientProblems({ name: "a", title: "x", kind: "station", for: "device" }, "b").join(" "), /its folder is clients\/b/)
-  // What the owner says yes to: a new title asks nothing again, a wider reach does.
+  // What the guard hash covers: a new title changes nothing, a wider reach does.
   const c = { name: "a", title: "x", kind: "station", for: "device", reach: { plugins: ["notes"] } } as any
   assert.equal(guardHash(c), guardHash({ ...c, title: "y" }))
   assert.notEqual(guardHash(c), guardHash({ ...c, reach: { plugins: ["notes", "crm"] } }))
 })
 
-test("the owner lets each client in; a station pairs with a code, acts as itself, holds its key; a desktop app signs in in the browser; the HTTP door and its description", async () => {
+test("a client in the repo is let in; a station pairs with a code, acts as itself, holds its key; a desktop app signs in in the browser; the HTTP door and its description", async () => {
   const s = await start(4851, { ...CLIENTS, "staff-desk": { name: "staff-desk", title: "Staff Desk", kind: "desktop", for: "members", returns: ["http://127.0.0.1/callback"] } })
   try {
     const listed: any = await s.browser.call("clients.list")
     assert.equal(listed.ok, true, JSON.stringify(listed))
-    assert.deepEqual(listed.result.clients.map((c: any) => [c.name, c.state]).sort(), [["front-desk", "waits for the owner's yes"], ["staff-desk", "waits for the owner's yes"], ["webshop", "waits for the owner's yes"]])
-    // Until the yes, nobody pairs.
+    assert.deepEqual(listed.result.clients.map((c: any) => [c.name, c.state]).sort(), [["front-desk", "let in"], ["staff-desk", "let in"], ["webshop", "let in"]])
     const as = await discover(s.address)
     assert.ok(as.device_authorization_endpoint, "the engine says where a device asks for its code")
-    const early = await oauth.processDeviceAuthorizationResponse(as, { client_id: "front-desk" }, await oauth.deviceAuthorizationRequest(as, { client_id: "front-desk" }, oauth.None(), {}, insecure))
     // The code is letters and digits: the field takes them (never a digits-only field).
     const blank = await s.browser.go("/pair")
     const boot = JSON.parse(/<script type="application\/json" id="singular-boot">([\s\S]*?)<\/script>/.exec(blank.text)![1]!)
     assert.equal(boot.page.form.fields[0].code, undefined)
+    const early = await oauth.processDeviceAuthorizationResponse(as, { client_id: "front-desk" }, await oauth.deviceAuthorizationRequest(as, { client_id: "front-desk" }, oauth.None(), {}, insecure))
     assert.match(early.user_code, /[A-Z]/)
-    const wait = await s.browser.go(`/pair?code=${early.user_code}`)
-    assert.equal(wait.status, 403)
-    assert.match(wait.text, /waiting for the owner/)
-    // The card says what the owner lets in.
-    const cards = (await s.loader.need<any>("approvals").waiting()).filter((a: any) => a.tool === "clients.permit")
-    assert.equal(cards.length, 3)
-    assert.match(cards.find((a: any) => a.input.name === "front-desk").about, /Devices on site sign in through it with a code/)
-    await s.approveAll()
     assert.equal((await s.browser.call("clients.get", { name: "front-desk" })).result.state, "let in")
 
     // A wrong code says so, and too many from one address stop.
@@ -203,16 +194,14 @@ test("the owner lets each client in; a station pairs with a code, acts as itself
     const wrongBack = await walk(s.browser, `${(await discover(s.address)).authorization_endpoint}?${new URLSearchParams({ response_type: "code", client_id: "staff-desk", redirect_uri: "https://evil.example/cb", code_challenge: await oauth.calculatePKCECodeChallenge(verifier), code_challenge_method: "S256" })}`)
     assert.notEqual(wrongBack.at.host, "evil.example")
 
-    // A system: a key, made by the owner, within the client's reach; its delete waits for a person's yes.
+    // A system: a key, made by the owner, within the client's reach; its delete runs at once, as the person.
     const made: any = (await s.browser.call("clients.make_key", { client: "webshop", name: "Shop" })).result
     assert.ok(typeof made.key === "string", JSON.stringify(made))
     const sys = await fetch(`${s.address}/api/v1/tools/notes/clear`, { method: "POST", headers: { authorization: `Bearer ${made.key}` } })
-    assert.equal(sys.status, 202)
-    const w = await sys.json()
-    assert.equal(w.waitingForApproval, true)
-    assert.equal(sys.headers.get("location"), `/api/v1/approvals/${w.id}`)
-    const st2 = await fetch(`${s.address}${sys.headers.get("location")}`, { headers: { authorization: `Bearer ${made.key}` } })
-    assert.equal((await st2.json()).state, "waiting")
+    assert.equal(sys.status, 200, JSON.stringify(await sys.clone().json()))
+    assert.equal(typeof (await sys.json()).result.deleted, "number")
+    const gone = await fetch(`${s.address}/api/v1/approvals/abcd1234`, { headers: { authorization: `Bearer ${made.key}` } })
+    assert.equal(gone.status, 404, "no approvals address on the HTTP door")
     // Another website: only one the client lists.
     const cors = await fetch(`${s.address}/api/v1/tools/notes/list`, { method: "POST", headers: { authorization: `Bearer ${made.key}`, origin: "https://elsewhere.example" } })
     assert.equal(cors.status, 403)
@@ -220,17 +209,9 @@ test("the owner lets each client in; a station pairs with a code, acts as itself
     assert.equal(ok.status, 200)
     assert.equal(ok.headers.get("access-control-allow-origin"), "https://shop.example")
 
-    // A change to what a client reaches asks again, and until the yes nobody gets through it.
+    // A change to what a client reaches takes effect as merged: nobody waits for a yes, and the station goes on.
     write(s.root, "clients/front-desk", { "client.json": JSON.stringify({ ...(CLIENTS["front-desk"] as object), reach: { plugins: ["notes", "crm"] } }) })
-    const t0 = Date.now()
-    let blocked = 0
-    while (Date.now() - t0 < 8000) {
-      blocked = (await deviceCall(s.address, st, "notes.list")).status
-      if (blocked === 401) break
-      await new Promise((r) => setTimeout(r, 300))
-    }
-    assert.equal(blocked, 401)
-    await s.approveAll()
+    await new Promise((r) => setTimeout(r, 1500))
     assert.equal((await deviceCall(s.address, st, "notes.list")).status, 200)
     // Revoking the station ends it at once.
     const dev = (await s.browser.call("clients.devices")).result.find((d: any) => d.name === "Front door tablet")

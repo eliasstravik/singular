@@ -44,7 +44,6 @@
   "packages/singular/test/sign-in-engine.test.ts": 16,
   "packages/singular/test/site.test.ts": 18,
   "packages/singular/test/slices.test.ts": 22,
-  "packages/singular/test/standing.test.ts": 14,
   "packages/singular/test/starters.test.ts": 24,
   "packages/singular/test/storage.test.ts": 15,
   "packages/singular/test/triggers.test.ts": 50,

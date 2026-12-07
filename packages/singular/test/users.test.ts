@@ -293,9 +293,8 @@ test("the team's side: add a user who claims the account with a code, import tho
     // Block: signed out at once, no more sign-in.
     await s.loader.call("users.block", { user: "eva@example.com" }, DEV_OWNER)
     assert.equal((await b.go("/account")).location, "/account/sign-in")
-    // Export and erase ask first when an agent calls them; users.import too.
-    assert.ok(await s.loader.asking("users.export", { user: "eva@example.com" }, DEV_OWNER))
-    assert.ok(await s.loader.asking("users.import", { rows: [] }, DEV_OWNER))
+    // Export, import and erase run at once for an owner or admin: their labels say what they do (Activity names them).
+    assert.ok(!s.loader.tools().some((x) => (x as any).asks), "no tool asks first")
     const erase = s.loader.tools().find((x) => x.name === "users.erase")!
     assert.equal(erase.does, "Delete")
     // A member who is not an admin may look, not change.

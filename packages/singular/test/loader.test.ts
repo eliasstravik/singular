@@ -81,7 +81,7 @@ test("one broken plugin is reported and the rest run; what a plugin names but la
 })
 
 test("the manifest: plain data, names the frame keeps are refused", async () => {
-  for (const name of ["approvals", "plugins", "settings", "sign-in", "join", "agent", "p"]) {
+  for (const name of ["plugins", "settings", "sign-in", "join", "agent", "p"]) {
     assert.match(manifestProblems({ name, title: "X", about: "x" }).join(" "), /an address the frame keeps for itself/, name)
   }
   assert.match(manifestProblems({ name: "Notes", title: "X", about: "x" }).join(" "), /lower case/)
@@ -115,7 +115,7 @@ test("the config: a bad one stops before anything runs, with what to fix", async
     await l.stop()
     fs.writeFileSync(path.join(root, "singular.json"), JSON.stringify({ name: "Acme", plugins: ["base:storage", "base:nothing"] }))
     ;({ l, r } = await start(root))
-    assert.match(l.plugin("nothing")!.problem!, /The base pack has no "nothing". It has: base:accounts, base:activity, base:agent, base:approvals, base:clients, base:hosting, base:live, base:mail, base:members, base:plugins, base:storage, base:triggers/)
+    assert.match(l.plugin("nothing")!.problem!, /The base pack has no "nothing". It has: base:accounts, base:activity, base:agent, base:clients, base:hosting, base:live, base:mail, base:members, base:plugins, base:storage, base:triggers/)
     await l.stop()
   } finally {
     rm(root)
@@ -203,14 +203,16 @@ export default tool({ does: "Edit", about: "Set or clear a company.", input: { t
   assert.match(schemaProblems({ type: "object", properties: { a: { type: ["number", "nothing"] } } }).join(), /"nothing" is not one of/)
 })
 
-test("an older config's base:inbox loads as base:approvals", () => {
+test("an older config's base:approvals (or base:inbox) is passed over: Approvals left the base pack", () => {
   const root = repo({}, { people: true })
   try {
     const file = path.join(root, "singular.json")
     const c = JSON.parse(fs.readFileSync(file, "utf8"))
-    fs.writeFileSync(file, JSON.stringify({ ...c, plugins: c.plugins.map((p: string) => (p === "base:approvals" ? "base:inbox" : p)) }))
-    assert.ok(readConfig(root).plugins.includes("base:approvals"))
-    assert.ok(!readConfig(root).plugins.includes("base:inbox"))
+    fs.writeFileSync(file, JSON.stringify({ ...c, plugins: [...c.plugins, "base:approvals", "base:inbox"] }))
+    const plugins = readConfig(root).plugins
+    assert.ok(!plugins.includes("base:approvals"))
+    assert.ok(!plugins.includes("base:inbox"))
+    assert.deepEqual(plugins, c.plugins)
   } finally {
     rm(root)
   }

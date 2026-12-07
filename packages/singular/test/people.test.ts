@@ -216,7 +216,7 @@ test("members: invitations, the four roles, and you can only let in people below
   }
 })
 
-test("Share: named people, the general-access ladder, a member's step up asks an admin once, and Sharing outside", async () => {
+test("Share: named people, the general-access ladder, a member's first step up is for an admin, and Sharing outside", async () => {
   const s = await real(4740)
   try {
     await becomeOwner(s)
@@ -255,24 +255,16 @@ test("Share: named people, the general-access ladder, a member's step up asks an
     assert.equal(view.generalWords, "Anyone at the business")
     await assert.rejects(call("members.share_general", { plugin: "notes", general: "invited" }, kaj), { message: "Only its maker and admins can change this." })
 
-    // A member who is the maker moves it up: an admin says yes first, once per step.
+    // A member who is the maker moves it up only to a step an admin opened: else a plain refusal, nothing waits.
     await s.people.setMaker("notes", sara.id)
     await call("members.share_general", { plugin: "notes", general: "invited" }, sara)
-    const asked = (await call("members.share_general", { plugin: "notes", general: "link" }, sara)) as any
-    assert.equal(asked.waitingForApproval, true)
-    assert.equal(((await call("members.share", { plugin: "notes" }, sara)) as any).general, "invited", "nothing changed yet")
-    const approvals = s.loader.need<any>("approvals")
-    assert.deepEqual((await approvals.waiting(maja)).map((a: any) => a.id), [asked.id])
-    assert.deepEqual(await approvals.waiting(sara), [], "the asker does not answer it")
-    await assert.rejects(approvals.answer(asked.id, sara, true, "test"), /an admin answers it/)
-    const done = await approvals.answer(asked.id, maja, true, "approvals")
-    assert.equal(done.state, "done")
-    assert.equal(done.answeredBy, "Maja Lind")
-    assert.equal(((await call("members.share", { plugin: "notes" }, sara)) as any).general, "link")
-    // Answered once: a second answer changes nothing.
-    assert.equal((await approvals.answer(asked.id, owner, false, "approvals")).state, "done")
+    await assert.rejects(call("members.share_general", { plugin: "notes", general: "link" }, sara), { code: "not_allowed", message: /is for the owner and admins the first time\. Ask / })
+    assert.equal(((await call("members.share", { plugin: "notes" }, sara)) as any).general, "invited", "nothing changed")
+    // An admin it is shared with moves it up: that opens the step for the plugin's members from then on.
+    await call("members.share_add", { plugin: "notes", member: "maja@acme.example" }, sara)
+    await call("members.share_general", { plugin: "notes", general: "link" }, maja)
     await call("members.share_general", { plugin: "notes", general: "invited" }, sara)
-    assert.equal(((await call("members.share_general", { plugin: "notes", general: "link" }, sara)) as any).general, "link", "that step was asked once already")
+    assert.equal(((await call("members.share_general", { plugin: "notes", general: "link" }, sara)) as any).general, "link", "that step was opened by an admin")
 
     // Sharing outside: owner only; off greys out Anyone with the link.
     await assert.rejects(call("members.sharing_outside", { on: false }, maja), { message: "Only the owner can change this." })

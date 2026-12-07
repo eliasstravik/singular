@@ -45,7 +45,6 @@ test("five parallel retries take one turn across two client doors, and a wide cl
       byName: () => undefined,
       all: () => [],
       conn: () => ({ who: async () => ({ person: DEV_OWNER, scope: { id: "client:desktop" }, client: "desktop", via: "person" }) }) as any,
-      approvals: () => undefined,
       title: () => "Example",
     })
     async function send(i: number, tool = "notes/add", body = '{"text":"One note"}') {

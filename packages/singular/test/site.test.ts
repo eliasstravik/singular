@@ -84,7 +84,7 @@ test("the Site on its own name: files are addresses, one layout, drawn on the se
     assert.equal((await get(`${s.site}/nowhere`)).status, 404)
 
     // On the Site's name, nothing of the team's answers.
-    for (const p of ["/settings", "/sign-in", "/approvals", "/notes", "/_ui/screens.css"]) assert.equal((await get(`${s.site}${p}`)).status, 404, p)
+    for (const p of ["/settings", "/sign-in", "/notes", "/_ui/screens.css"]) assert.equal((await get(`${s.site}${p}`)).status, 404, p)
     const call = await fetch(`${s.site}/_ui/call`, { method: "POST", headers: { "content-type": "application/json", origin: s.site, "x-singular": "1" }, body: JSON.stringify({ tool: "members.list" }) })
     assert.equal(call.status, 404)
     // On the team's name, the Site is under /p, and a user's pages go to the Site's name.

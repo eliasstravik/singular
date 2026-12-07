@@ -26,12 +26,11 @@ export const WHOLE: Scope = { asPerson: true }
 /** Never through an agent: the person's own browser. */
 const ADMIN_PLUGINS = ["members", "accounts", "hosting"]
 const PERSONAL = ["members.me", "members.rename", "members.sign_out_everywhere"]
-/** Groups and sharing through an agent: each change still waits for the person's yes (the tools ask). */
+/** Groups and sharing through an agent: each change runs at once, as the person, within their role. */
 const SHARING = ["members.groups", "members.group_make", "members.group_add", "members.group_remove", "members.group_rename", "members.group_delete", "members.share", "members.share_add", "members.share_remove", "members.share_group"]
 /**
- * Accounts through an agent: it may see which exist and start adding one (or a new sign-in for one), each waiting for
- * the person's yes; the person then types the key or signs in on the vault's own page, which lists every address it
- * may go to. The agent never sees a key, and never removes an account. accounts.key is a screen's Add key (a chat
+ * Accounts through an agent: it may see which exist and start adding one (or a new sign-in for one); the person then types the key or signs in on the vault's own page, which lists every address it
+ * may go to. The agent never sees a key. accounts.key is a screen's Add key (a chat
  * app's view calls through the agent link too): it adds only a missing key, to where the plugin's plugin.json says.
  */
 const ACCOUNTS = ["accounts.list", "accounts.check", "accounts.add", "accounts.again", "accounts.key"]

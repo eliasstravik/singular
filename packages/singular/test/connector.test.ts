@@ -122,7 +122,7 @@ test("a screen shown in the chat comes with its plugin's tools, which it offers 
     assert.deepEqual(inputFor(edit, { text: "Hi" }), { id: 7, text: "Hi" })
     assert.deepEqual(inputFor(edit, { id: 8, text: "Hi" }), { id: 8, text: "Hi" })
     const clear = app[1]!
-    assert.match(clear.description, /It deletes, so the person says yes first/)
+    assert.doesNotMatch(clear.description, /says yes/, "nothing waits for a yes")
     assert.equal(clear.annotations!.destructiveHint, true)
     assert.deepEqual(clear.inputSchema, { type: "object", properties: {} })
     assert.deepEqual(boundFrom({ id: 7, result: { a: 1 }, tags: ["x"], name: "Ada" }), { id: 7, name: "Ada" })
@@ -131,13 +131,13 @@ test("a screen shown in the chat comes with its plugin's tools, which it offers 
   }
 })
 
-test("a screen's calls run as the person, through approvals: a delete from a screen tool waits for a yes", async () => {
+test("a screen's calls run as the person at once: a delete from a screen tool just runs", async () => {
   const s = await dev()
   try {
     const r = await s.tool("call", { tool: "notes.clear", input: {} })
-    assert.equal(r.structuredContent.waitingForApproval, true)
-    assert.ok(r._meta.singular.key, "the page gets the card's key, to show the approval card")
-    assert.doesNotMatch(JSON.stringify(r.content), new RegExp(r._meta.singular.key))
+    assert.equal(r.isError, false, JSON.stringify(r))
+    assert.equal(r.structuredContent.waitingForApproval, undefined)
+    assert.equal(r._meta?.singular?.key, undefined, "no card key: nothing to answer")
   } finally {
     await s.stop()
   }

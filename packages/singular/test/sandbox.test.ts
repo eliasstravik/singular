@@ -71,14 +71,14 @@ test("a plugin's program sees only the functions it gives, is called with its in
     assert.equal(one.ok, true, JSON.stringify(one))
     assert.deepEqual(one.result, { boss: "ACME.COM", hits: 1 })
     assert.equal(one.made, 1)
-    // Nothing else is there: no tools, no call, no approval, no job, no fetch, no engine door, no modules or clock to wait on.
+    // Nothing else is there: no tools, no call, no job, no fetch, no engine door, no modules or clock to wait on.
     const seen = await go(`async () => ({
-      tools: typeof tools, call: typeof call, approval: typeof approval, job: typeof job, fetch: typeof fetch, host: typeof __host, hostFn: typeof __hostFn,
+      tools: typeof tools, call: typeof call, job: typeof job, fetch: typeof fetch, host: typeof __host, hostFn: typeof __hostFn,
       require: typeof require, process: typeof process, setTimeout: typeof setTimeout, importing: await import("node:fs").then(() => "yes", (e) => "no"),
       hit: typeof hit, gate: typeof gate,
     })`)
     assert.equal(seen.ok, true, JSON.stringify(seen))
-    assert.deepEqual(seen.result, { tools: "undefined", call: "undefined", approval: "undefined", job: "undefined", fetch: "undefined", host: "undefined", hostFn: "undefined", require: "undefined", process: "undefined", setTimeout: "undefined", importing: "no", hit: "function", gate: "function" })
+    assert.deepEqual(seen.result, { tools: "undefined", call: "undefined", job: "undefined", fetch: "undefined", host: "undefined", hostFn: "undefined", require: "undefined", process: "undefined", setTimeout: "undefined", importing: "no", hit: "function", gate: "function" })
     // A function's refusal reaches the program as an error with its code; uncaught, the run fails with it.
     const caught = await go(`async () => { try { await oops() } catch (e) { return e.code + ": " + e.message } }`)
     assert.equal(caught.result, "bad_input: No such company.")

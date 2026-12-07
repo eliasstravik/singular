@@ -1,4 +1,4 @@
-// No hard-coded words on a screen: every word the web app (the frame and its settings, plugins, approvals, chat, sign-in
+// No hard-coded words on a screen: every word the web app (the frame and its settings, plugins, chat, sign-in
 // and public pages) and the Example plugin's screens show comes from a message file, read with f.t("id", values), so a
 // language pack can say it in another language. TypeScript's own parser reads each screen and finds words written in
 // the code: text between tags, a string in an attribute that people read (a title, a hint, a placeholder, an

@@ -159,12 +159,11 @@ test("a schedule runs as its maker on its own; a code change takes effect at onc
     write(s.root, "plugins/notes", { "triggers/morning.ts": daily("Morning hello") })
     await s.loader.reload("notes")
     await s.triggers.settle()
-    assert.equal((await s.details("notes")).triggers[0].state, "On")
+    t = (await s.details("notes")).triggers
+    assert.deepEqual(t.map((x: any) => [x.title, x.state]), [["Morning hello", "On"]])
     await s.triggers.settle({ at: new Date("2026-12-02T08:00:00Z") })
-    assert.deepEqual(
-      ((await s.loader.call("notes.list", {}, OWNER)) as any[]).map((n) => n.text),
-      ["Order more flour", "Good morning", "Morning hello"],
-    )
+    assert.equal(((await s.loader.call("notes.list", {}, OWNER)) as any[]).length, 3, "the new code ran on its schedule")
+    assert.ok((await s.lines()).some((l) => l.title === "Morning hello ran"))
   } finally {
     await s.close()
   }

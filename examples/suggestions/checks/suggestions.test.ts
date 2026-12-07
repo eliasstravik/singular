@@ -32,12 +32,10 @@ test("the weekly tidy hides done suggestions older than 30 days", async () => {
   try {
     const all = await s.call("suggestions.list", { done: true })
     assert.ok(all.some((r: any) => r.text === "Fix the door bell"))
-    // A trigger runs once its maker said yes: here the owner, on the machine.
+    // A trigger in the repo runs: nothing waits for a yes.
     await s.call("hosting.set_time_zone", { time_zone: "UTC" })
     const triggers = s.loader.need("triggers")
     await triggers.settle()
-    const approvals = s.loader.need("approvals")
-    for (const a of await approvals.waiting()) if (a.kind === "Trigger") await approvals.answerOnMachine(a.id, true)
     const monday = new Date()
     monday.setUTCDate(monday.getUTCDate() + ((8 - monday.getUTCDay()) % 7 || 7))
     monday.setUTCHours(7, 0, 0, 0)

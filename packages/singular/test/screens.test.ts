@@ -1,5 +1,5 @@
-// The screens: the frame as each role sees it, a plugin's screens built and served, Approvals, the business's name and
-// logo, the sign-in pages drawn with the kit, and the chat's screens and approval card. Real mode.
+// The screens: the frame as each role sees it, a plugin's screens built and served, the business's name and
+// logo, the sign-in pages drawn with the kit, and the chat's screens. Real mode.
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
@@ -87,7 +87,7 @@ test("the frame as each role sees it, and a plugin's screens built and served", 
     assert.equal(f.me.email, "elias@acme.example")
     assert.deepEqual(f.sidebar, [{ name: "notes", title: "Notes", view: "list", count: 1 }])
     assert.deepEqual(f.settings.map((x: any) => x.id), ["you", "members", "system"])
-    assert.equal(f.approvals, 0)
+    assert.equal(f.approvals, undefined)
     assert.deepEqual(f.brand, { name: "Acme" })
     assert.deepEqual(f.prefs.sidebar, { hidden: [], groups: {}, made: [] })
 
@@ -136,73 +136,53 @@ test("the frame as each role sees it, and a plugin's screens built and served", 
   }
 })
 
-test("Approvals: what waits for a yes, answered in the browser, with the count in the frame and a history", async () => {
+test("no approvals: nothing waits for a yes, role rules refuse plainly, and no inbox or bell anywhere", async () => {
   const s = await real(4762)
   try {
     const b = await owner(s)
     const kaj = await invite(s, b, "kaj@acme.example", "Member", "Kaj Berg")
 
-    // The Inbox, its notifications and change requests are gone.
-    for (const t of ["inbox.list", "inbox.notifications", "inbox.ask_change", "approvals.ask_change", "approvals.notifications"]) assert.equal((await b.call(t)).error, "no_such_tool", t)
-    const old = await fetch(`${s.address}/_inbox/answer`, { method: "POST", headers: { "content-type": "application/json", origin: s.address, "x-singular": "1", cookie: [...b.jar].map(([k, v]) => `${k}=${v}`).join("; ") }, body: JSON.stringify({ id: "x", yes: true }) })
-    assert.equal(old.status, 404)
+    // The Inbox, Approvals and their pages are gone.
+    for (const t of ["inbox.list", "inbox.notifications", "approvals.list", "approvals.count", "approvals.withdraw", "approvals.notifications"]) assert.equal((await b.call(t)).error, "no_such_tool", t)
+    for (const p of ["/_inbox/answer", "/_approvals/answer"]) {
+      const old = await fetch(`${s.address}${p}`, { method: "POST", headers: { "content-type": "application/json", origin: s.address, "x-singular": "1", cookie: [...b.jar].map(([k, v]) => `${k}=${v}`).join("; ") }, body: JSON.stringify({ id: "x", yes: true }) })
+      assert.equal(old.status, 404, p)
+    }
+    assert.equal((await b.call("ui.frame")).result.approvals, undefined)
 
-    // A member who made a plugin asks to share it wider: an admin answers, on the Approvals page.
+    // A member who made a plugin moves its sharing up the first time: a plain refusal that names an admin, nothing waits.
     const kajP: Person = (await s.people.person("kaj@acme.example"))!
     await s.people.setMaker("notes", kajP.id)
     await b.call("members.share_general", { plugin: "notes", general: "invited" })
-    const wait = (await kaj.call("members.share_general", { plugin: "notes", general: "business" })).result
-    assert.equal(wait.waitingForApproval, true)
-    const forOwner = (await b.call("approvals.list", { plugin: "notes" })).result.waiting
-    assert.deepEqual([forOwner[0].kind, forOwner[0].title, forOwner[0].mayAnswer], ["Share", "Share Notes with anyone at Acme?", true])
-    assert.equal((await b.call("approvals.count")).result.count, 1)
-    assert.equal((await b.call("ui.frame")).result.approvals, 1)
-    assert.equal((await kaj.call("ui.frame")).result.approvals, 0, "Kaj asked: it is not his to answer")
-    const kl = (await kaj.call("approvals.list")).result
-    assert.deepEqual([kl.waiting.length, kl.sent[0].id], [0, wait.id])
-    // Kaj cannot answer his own; the page's answer needs this Singular's own page.
-    assert.equal((await kaj.answer(wait.id, true)).error, "not_allowed")
-    const bare = await fetch(`${s.address}/_approvals/answer`, { method: "POST", headers: { "content-type": "application/json", origin: s.address, cookie: [...b.jar].map(([k, v]) => `${k}=${v}`).join("; ") }, body: JSON.stringify({ id: wait.id, yes: true }) })
-    assert.equal(bare.status, 403)
-    const yes = await b.answer(wait.id, true)
-    assert.deepEqual([yes.ok, yes.result.state, yes.result.where], [true, "done", "approvals"])
-    assert.equal((await b.answer(wait.id, false)).result.state, "done", "answered once")
+    const no = await kaj.call("members.share_general", { plugin: "notes", general: "business" })
+    assert.equal(no.error, "not_allowed", JSON.stringify(no))
+    assert.match(no.message ?? "", /Ask /)
+    assert.equal((await kaj.call("members.share", { plugin: "notes" })).result.general, "invited")
+    // The member gives the owner access; the owner moves it at once, and that step is then open to the member.
+    const me: Person = (await s.people.person("elias@acme.example"))!
+    assert.equal((await kaj.call("members.share_add", { plugin: "notes", member: me.id })).ok, true)
+    { const r = (await b.call("members.share_general", { plugin: "notes", general: "business" })); assert.equal(r.ok, true, JSON.stringify(r)) }
+    assert.equal((await kaj.call("members.share_general", { plugin: "notes", general: "invited" })).ok, true)
+    assert.equal((await kaj.call("members.share_general", { plugin: "notes", general: "business" })).ok, true)
     assert.equal((await kaj.call("members.share", { plugin: "notes" })).result.general, "business")
-    const history = (await b.call("approvals.list")).result
-    assert.deepEqual([history.waiting.length, history.answered[0].answeredBy, history.answered[0].where], [0, "elias", "approvals"])
-    assert.equal((await kaj.call("approvals.list")).result.answered[0].id, wait.id, "the asker sees how it went")
-    assert.equal((await b.call("ui.frame")).result.approvals, 0)
-
-    // Answered on the page it is about.
-    const other = (await kaj.call("members.share_general", { plugin: "notes", general: "link" })).result
-    assert.equal(other.waitingForApproval, true, JSON.stringify(other))
-    assert.deepEqual([(await b.answer(other.id, false, "page")).result.where, (await b.call("approvals.list")).result.answered[0].state], ["page", "declined"])
-
-    // Kaj withdraws what he asked.
-    const again = (await kaj.call("members.share_general", { plugin: "notes", general: "link" })).result
-    assert.equal((await kaj.call("approvals.withdraw", { id: again.id })).result.where, "withdrawn")
-    assert.equal((await b.call("approvals.withdraw", { id: again.id })).error, "bad_input", "only the asker withdraws")
-    assert.equal((await b.call("approvals.list")).result.waiting.length, 0)
   } finally {
     await s.close()
   }
 })
 
-test("the web app: Approvals first in your menu with its count and dot, its own page, and no inbox or bell anywhere", async () => {
+test("the web app: no Approvals in the menu, no count or dot, no inbox or bell anywhere", async () => {
   const ui = path.join(import.meta.dirname, "..", "ui", "src")
   const read = (f: string) => fs.readFileSync(path.join(ui, f), "utf8")
   const sidebar = read("frame/sidebar.tsx")
-  // The menu: Approvals (with its count) above Plugins and Settings, where shadcn's menu has Notifications.
   const menu = sidebar.slice(sidebar.indexOf("<DropdownMenuHeader"))
-  const [a, p, st] = ["<ShieldCheck />\n                  {format().t(\"frame.approvals\")}", "<Puzzle />\n                  {format().t(\"frame.plugins\")}", "<Settings2 />\n                {format().t(\"frame.settings\")}"].map((t) => menu.indexOf(t))
-  assert.ok(a > 0 && a < p! && p! < st!, "Approvals, then Plugins, then Settings")
-  assert.match(menu, /waiting > 0 && \(\s*<span data-slot="approvals-count"/, "its count, only while something waits")
-  assert.match(sidebar, /dot && waiting > 0 && <span data-slot="approvals-dot"/, "a dot on the avatar, only while something waits")
-  assert.match(read("frame/where.ts"), /"approvals"/)
-  // Nothing of the inbox, the bell or its notifications is left (the chat protocol's own "ui/notifications/…" are not ours).
+  const [p, st] = ["<Puzzle />\n                  {format().t(\"frame.plugins\")}", "<Settings2 />\n                {format().t(\"frame.settings\")}"].map((t) => menu.indexOf(t))
+  assert.ok(p > 0 && p < st!, "Plugins, then Settings")
+  assert.doesNotMatch(sidebar, /approvals|ShieldCheck/i)
+  assert.doesNotMatch(read("frame/where.ts"), /"approvals"/)
+  // Nothing of the inbox, the bell, its notifications or approvals is left (the chat protocol's own "ui/notifications/…" are not ours).
   const all = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? all(path.join(d, e.name)) : [path.join(d, e.name)]))
   for (const f of all(ui).filter((f) => /\.tsx?$/.test(f) && !f.endsWith("icons.ts")))
-    assert.equal(fs.readFileSync(f, "utf8").match(/\binbox\b|<Bell\b|BellIcon|"notifications?"|notification (?:count|banner|bell)/i)?.[0], undefined, path.relative(ui, f))
+    assert.equal(fs.readFileSync(f, "utf8").match(/\binbox\b|<Bell\b|BellIcon|"notifications?"|notification (?:count|banner|bell)|approval/i)?.[0], undefined, path.relative(ui, f))
 })
 
 test("the business's name, second line, colour and logo (owners and admins), and each person's own sidebar", async () => {
@@ -261,7 +241,7 @@ test("the business's name, second line, colour and logo (owners and admins), and
   }
 })
 
-test("in the chat: one screen with its code, the approval card only the person's click answers, a tool's own screen", async () => {
+test("in the chat: one screen with its code, a delete that just runs, a tool's own screen", async () => {
   const s = await real(4764)
   try {
     const b = await owner(s)
@@ -272,7 +252,7 @@ test("in the chat: one screen with its code, the approval card only the person's
 
     const listed = (await rpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }, me, { apps: true })).result.tools
     assert.match(listed.find((t: any) => t.name === "show")._meta.ui.resourceUri, /^ui:\/\/singular\/app\/[0-9a-f]{12}$/)
-    assert.deepEqual(listed.find((t: any) => t.name === "answer")._meta.ui.visibility, ["app"])
+    assert.equal(listed.find((t: any) => t.name === "answer"), undefined, "no approval answers from the chat's page")
     const res = (await rpc({ jsonrpc: "2.0", id: 1, method: "resources/read", params: { uri: "ui://singular/app" } }, me)).result.contents[0]
     assert.equal(res.mimeType, "text/html;profile=mcp-app")
     assert.match(res.text, /id="singular-boot">\{"surface":"chat"\}/)
@@ -289,18 +269,12 @@ test("in the chat: one screen with its code, the approval card only the person's
     const listedNotes = await callTool("call", { tool: "notes.list" })
     assert.deepEqual(listedNotes._meta.singular.screen.input, { result: [{ text: "Order more flour" }] })
 
-    // A delete waits; the card holds a key the agent never reads, and only that answers it.
-    const asked = await callTool("call", { tool: "notes.clear" })
-    assert.equal(asked.structuredContent.waitingForApproval, true)
-    assert.equal(asked.structuredContent.key, undefined)
-    const card = asked._meta.singular
-    assert.deepEqual([card.approval.kind, card.approval.title], ["Delete", "Delete every note?"])
-    const guess = await callTool("answer", { id: asked.structuredContent.id, yes: true, key: "x".repeat(43) })
-    assert.equal(guess.structuredContent.error, "not_allowed")
-    const done = await callTool("answer", { id: asked.structuredContent.id, yes: true, key: card.key })
-    assert.deepEqual([done.structuredContent.state, done.structuredContent.where, done.structuredContent.outcome.result.deleted], ["done", "chat", 1])
-    // Answered in the chat, it reads answered on the Approvals page too.
-    assert.equal((await b.call("approvals.list")).result.answered[0].where, "chat")
+    // A delete just runs: no card, nothing waits.
+    const done = await callTool("call", { tool: "notes.clear" })
+    assert.equal(done.structuredContent.waitingForApproval, undefined)
+    assert.equal(done._meta?.singular?.approval, undefined)
+    assert.equal(done.structuredContent.result.deleted, 1, JSON.stringify(done.structuredContent))
+    assert.equal((await b.call("notes.list")).result.length, 0)
 
     // The screen's own code, for the page in the chat when it moves around after Expand.
     const sc = await callTool("screen", { view: "notes.list" })
@@ -451,7 +425,7 @@ test("accessibility: axe finds nothing serious on any frame screen, a plugin's s
     // A user, and a caught mail (an invitation), so Users and Mail have rows.
     const nina = (await b.call("users.add", { email: "nina@example.com", name: "Nina" })).result.user
     await b.call("members.invite", { email: "kaj@acme.example", role: "Member" })
-    const screens = ["/", "/approvals", "/plugins", "/notes", "/notes/details", "/notes/details/share", "/notes/parts", "/settings/you", "/settings/business", "/settings/appearance", "/settings/members", "/settings/members/invite", "/settings/members/group", "/settings/users", `/settings/users/user/${nina.id}`, `/settings/users/erase/${nina.id}`, "/settings/mail", "/settings/activity", "/settings/system", "/settings/system/zone"]
+    const screens = ["/", "/plugins", "/notes", "/notes/details", "/notes/details/share", "/notes/parts", "/settings/you", "/settings/business", "/settings/appearance", "/settings/members", "/settings/members/invite", "/settings/members/group", "/settings/users", `/settings/users/user/${nina.id}`, `/settings/users/erase/${nina.id}`, "/settings/mail", "/settings/activity", "/settings/system", "/settings/system/zone"]
     for (const at of screens) {
       await page.goto(server.address + at)
       await page.waitForLoadState("networkidle")
