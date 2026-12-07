@@ -1275,7 +1275,7 @@
   "accounts.cutMineHint": "None of your calls uses a login, and every agent link, app sign-in and key of yours ends now. Only an owner or admin turns your logins on again; your agents then sign in anew.",
   "accounts.cutDone": "Your logins are cut off.",
   "accounts.noneMine": "You have no logins of your own yet.",
-  "accounts.services": "Services",
+  "accounts.services": "Switches per service",
   "accounts.servicesHint": "Each service's switches. Own logins only: a member's call uses only their own login, never the shared one. Cut off: no login of it is used, for anyone, until it is turned on again.",
   "accounts.serviceLine": "{name} · {shared} shared · {own} own",
   "accounts.ownOnly": "Own logins only",
