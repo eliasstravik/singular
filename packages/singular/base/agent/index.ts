@@ -41,8 +41,20 @@ const NOTICES = "agent-notices"
 const ASKS = ["Send", "Spend", "Delete"]
 const SKILL = path.join(import.meta.dirname, "skill.md")
 const PKG = path.join(import.meta.dirname, "..", "..")
-/** The one page a chat app shows Singular's screens in (an MCP App). */
-const APP = "ui://singular/app"
+/**
+ * The one page a chat app shows Singular's screens in (an MCP App). Its address carries the built web app's hash: a
+ * chat app keeps a page by its address, so a new build is a new address and the page never lags behind the screens'
+ * code (an old page lacks the kit's newer parts). The bare address still answers, with the page of now.
+ */
+const APP_BARE = "ui://singular/app"
+const APP = (() => {
+  try {
+    const h = fs.readFileSync(path.join(import.meta.dirname, "..", "ui", "dist", "source.sha256"), "utf8").trim().slice(0, 12)
+    return /^[0-9a-f]{12}$/.test(h) ? `${APP_BARE}/${h}` : APP_BARE
+  } catch {
+    return APP_BARE
+  }
+})()
 const APP_TYPE = "text/html;profile=mcp-app"
 const onScreen = { ui: { resourceUri: APP }, "ui/resourceUri": APP }
 const appOnly = { ui: { resourceUri: APP, visibility: ["app"] } }
@@ -1083,8 +1095,8 @@ export default plugin({
             throw new McpError(-32002, `There is no resource "${uri}".`)
           }
         }
-        if (uri !== APP || !ui()) throw new McpError(-32002, `There is no resource "${uri}".`)
-        return { contents: [{ uri: APP, mimeType: APP_TYPE, text: ui()!.chatPage(), _meta: { ui: appMeta() } }] }
+        if ((uri !== APP && uri !== APP_BARE) || !ui()) throw new McpError(-32002, `There is no resource "${uri}".`)
+        return { contents: [{ uri, mimeType: APP_TYPE, text: ui()!.chatPage(), _meta: { ui: appMeta() } }] }
       },
       events: async (method, params) => {
         try {

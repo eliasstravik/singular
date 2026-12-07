@@ -1,8 +1,8 @@
-// Add key: a plugin's screen takes a missing key right where it is missing. One button; pressed, a password field and
-// Save open in its place (no pop-up). Accounts gives an owner or admin a one-time form address and the field posts
-// straight there, to the vault: the key never passes through a tool, an agent or the chat, and is never shown back
-// (only its last four, once). A member's press asks the admins instead. In a chat app whose view may not reach the
-// site, the vault's own page opens through the chat app, and the screen reads again when the person is back.
+// Add key: a plugin's screen links a missing key to its own page in Settings, Accounts (/settings/accounts/key), where
+// the key is typed, kept with every other account and usable by every plugin that names it. On that page the field
+// posts straight to the vault: Accounts gives an owner or admin a one-time form address, and the key never passes
+// through a tool, an agent or the chat, and is never shown back (only its last four, once). A member's press asks the
+// admins instead. In a chat app whose view may not reach the site, the vault's own page opens through the chat app.
 import * as React from "react"
 import { Check, ExternalLink, KeyRound } from "lucide-react"
 import { cn } from "cn"
@@ -12,6 +12,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { call, changed, inChat } from "@/lib/api"
+import { useNav } from "@/lib/router"
 import * as bridge from "@/lib/bridge"
 import { useFormat } from "@/lib/format"
 
@@ -29,11 +30,31 @@ type Answer = Form | { waitingForApproval: true; title: string; message: string 
 
 export type KeyState = "idle" | "asking" | "open" | "saving" | "opened" | "saved" | "asked"
 
+/** Where a key is added: its page in Settings, Accounts, with a way back to where the person was. */
+export const keyPage = (account: string, from?: string) => `/settings/accounts/key?name=${encodeURIComponent(account)}${from ? `&from=${encodeURIComponent(from)}` : ""}`
+
 /**
- * The parts of Add key, to place apart: the button (in a page's actions, say) and the panel (in the page's body).
- * account: the name the plugin's plugin.json gives it in "accounts" and "keys". onSaved: read the screen again.
+ * Add key on a plugin's screen: a button to the key's page in Settings, Accounts, which comes back here once saved.
+ * account: the name the plugin's plugin.json gives it in "accounts" and "keys". The panel is kept for older screens.
  */
-export function useAddKey({ account, onSaved, replace, size, variant }: { account: string; onSaved?: (s: { title: string; ends?: string }) => void; replace?: boolean; size?: "sm" | "default"; variant?: "default" | "outline" }) {
+export function useAddKey({ account, replace, size, variant }: { account: string; onSaved?: (s: { title: string; ends?: string }) => void; replace?: boolean; size?: "sm" | "default"; variant?: "default" | "outline" }) {
+  const f = useFormat()
+  const nav = useNav()
+  const from = nav.path + (nav.query.toString() ? `?${nav.query}` : "")
+  const button = (
+    <Button size={size} variant={variant} onClick={() => nav.go(keyPage(account, from))}>
+      <KeyRound aria-hidden />
+      {replace ? f.t("kit.key.replace") : f.t("kit.key.add")}
+    </Button>
+  )
+  return { button, panel: null as React.ReactNode, state: "idle" as KeyState, open: async () => nav.go(keyPage(account, from)) }
+}
+
+/**
+ * The key's field and Save, on its page in Settings, Accounts. account: its name in plugin.json's "accounts" and
+ * "keys". onSaved: read again, or go back.
+ */
+export function useKeyForm({ account, onSaved, onCancel, replace, size, variant }: { account: string; onCancel?: () => void; onSaved?: (s: { title: string; ends?: string }) => void; replace?: boolean; size?: "sm" | "default"; variant?: "default" | "outline" }) {
   const f = useFormat()
   const [state, setState] = React.useState<KeyState>("idle")
   const [form, setForm] = React.useState<Form>()
@@ -118,6 +139,7 @@ export function useAddKey({ account, onSaved, replace, size, variant }: { accoun
     setForm(undefined)
     setError("")
     setState("idle")
+    onCancel?.()
   }
 
   const busy = state === "asking"
@@ -205,17 +227,9 @@ export function useAddKey({ account, onSaved, replace, size, variant }: { accoun
   return { button, panel, state, open: start }
 }
 
-/**
- * Add key in one place: the button, which opens the field and Save right where it is. For a button in a page's
- * actions and the field in its body, use useAddKey's parts.
- */
+/** Add key in one place: the button to the key's page in Settings, Accounts. */
 export function AddKey(props: { account: string; onSaved?: (s: { title: string; ends?: string }) => void; replace?: boolean; size?: "sm" | "default"; variant?: "default" | "outline"; className?: string }) {
   const k = useAddKey(props)
-  return (
-    <div className={cn("flex flex-col gap-3", props.className)}>
-      {k.button && <div>{k.button}</div>}
-      {k.panel}
-    </div>
-  )
+  return <div className={cn("flex flex-col gap-3", props.className)}>{k.button}</div>
 }
 

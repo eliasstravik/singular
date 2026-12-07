@@ -1,7 +1,9 @@
 // Settings, Accounts: stored sign-ins to outside services, kept in the vault. Owners and admins see all of them (a
 // member's own only that it exists) and add them for everyone; a member sees and adds their own. Adding one, or
 // signing in again, makes a link the person opens in the browser: the key is typed on the vault's own page. Add
-// account is a page of its own (/settings/accounts/add); a sign-in link shows on the page, never in a pop-up.
+// account is a page of its own (/settings/accounts/add); a sign-in link shows on the page, never in a pop-up. A pasted key
+// a plugin names (plugin.json's keys) has its own page, /settings/accounts/key?name=…: its field and Save, straight to
+// the vault, where every plugin's Add key leads.
 import * as React from "react"
 import { ExternalLink } from "lucide-react"
 import { toast } from "@/components/ui/toast"
@@ -18,9 +20,11 @@ import { useNav } from "@/lib/router"
 import { Segmented } from "@/components/ui/tabs"
 import { useFormat } from "@/lib/format"
 import { Block, CopyRow } from "./parts"
+import { keyPage, useKeyForm } from "@/components/add-key"
 
-type Account = { id: string; title: string; label?: string; line: string; state: "waiting" | "connected" | "again"; why?: string; maySignIn: boolean; mayRemove: boolean }
-type List = { accounts: Account[]; mayAddForEveryone: boolean; minutes: number }
+type Account = { id: string; title: string; label?: string; line: string; state: "waiting" | "connected" | "again"; why?: string; maySignIn: boolean; mayRemove: boolean; key?: string }
+type Missing = { name: string; title: string; usedBy: string[] }
+type List = { accounts: Account[]; missing?: Missing[]; mayAddForEveryone: boolean; minutes: number }
 type Made = { title: string; link: string; endsAt: string }
 
 export function Accounts() {
@@ -69,6 +73,21 @@ export function Accounts() {
       hint={v.mayAddForEveryone ? f.t("accounts.hintAdmin") : f.t("accounts.hintMember")}
     >
       {made && <SignInLink made={made} minutes={v.minutes} onDone={() => (setMade(null), l.reload())} />}
+      {(v.missing?.length ?? 0) > 0 && (
+        <ul className="divide-y divide-foreground/5" aria-label={f.t("accounts.missing")}>
+          {v.missing!.map((m) => (
+            <li key={m.name} className="flex items-center gap-3 py-3">
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="text-base font-medium sm:text-sm">{m.title}</span>
+                <span className="text-base text-pretty text-muted-foreground sm:text-sm">{f.t("accounts.missingLine", { plugins: m.usedBy.join(", ") })}</span>
+              </span>
+              <Button size="sm" onClick={() => nav.go(keyPage(m.name))}>
+                {f.t("kit.key.add")}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
       {v.accounts.length > 0 ? (
         <ul className="divide-y divide-foreground/5">
           {v.accounts.map((a) => (
@@ -82,6 +101,10 @@ export function Accounts() {
               </span>
               {a.state === "connected" ? (
                 <Badge variant="outline">{f.t("accounts.connected")}</Badge>
+              ) : a.key ? (
+                <Button size="sm" variant="outline" onClick={() => nav.go(keyPage(a.key!))}>
+                  {f.t("kit.key.add")}
+                </Button>
               ) : a.maySignIn ? (
                 <Button size="sm" variant="outline" onClick={() => void again(a)}>
                   {a.state === "waiting" ? f.t("accounts.signIn") : f.t("accounts.signInAgain")}
@@ -92,7 +115,7 @@ export function Accounts() {
             </li>
           ))}
         </ul>
-      ) : (
+      ) : v.missing?.length ? null : (
         <p className="text-base text-muted-foreground sm:text-sm">{v.mayAddForEveryone ? f.t("accounts.none") : f.t("accounts.noneOwn")}</p>
       )}
       <div>
@@ -201,6 +224,38 @@ export function AddAccountPage() {
           </Button>
         </PageFooter>
       </form>
+    </SubPage>
+  )
+}
+
+/** A pasted key's own page: its field and Save, straight to the vault; then back to where the person came from. */
+export function AddKeyPage() {
+  const f = useFormat()
+  const l = useTool<List>("accounts.list")
+  const { query, go } = useNav()
+  const name = query.get("name") ?? ""
+  const from = query.get("from")
+  const back = from && from.startsWith("/") && !from.startsWith("//") ? { to: from, label: f.t("common.back") } : { to: "/settings/accounts", label: f.t("section.accounts") }
+  const k = useKeyForm({ account: name, onCancel: () => go(back.to) })
+  const started = React.useRef(false)
+  React.useEffect(() => {
+    if (name && !started.current) {
+      started.current = true
+      void k.open()
+    }
+  }, [name])
+  const title = l.data?.missing?.find((m) => m.name === name)?.title ?? l.data?.accounts.find((a) => a.key === name)?.title ?? name
+  return (
+    <SubPage back={back} title={f.t("accounts.keyTitle", { title })} className="mx-0">
+      <div className="flex min-w-0 flex-col gap-4">
+        {k.panel}
+        {k.state === "idle" && k.button}
+        {k.state === "saved" && (
+          <div>
+            <Button onClick={() => go(back.to)}>{f.t("accounts.done")}</Button>
+          </div>
+        )}
+      </div>
     </SubPage>
   )
 }

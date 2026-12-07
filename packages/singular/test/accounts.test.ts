@@ -422,6 +422,8 @@ export default tool({ does: "View", about: "Ask the lookup service.", run: async
     // Missing: the call says so.
     assert.equal((await b.call("leads.find")).error, "needs_sign_in")
     assert.equal((await b.call("accounts.key", { name: "nope" })).error, "bad_input")
+    // Settings, Accounts lists the key a plugin names and nobody added yet: its Add key page takes it.
+    assert.deepEqual((await b.call("accounts.list")).result.missing, [{ name: "blitz", title: "BlitzAPI", usedBy: ["Leads"] }])
 
     // The owner's Add key: a one-time form address at once, no approval, to where plugin.json says.
     const k = await b.call("accounts.key", { name: "blitz" })
@@ -452,7 +454,9 @@ export default tool({ does: "View", about: "Ask the lookup service.", run: async
     const found = await b.call("leads.find")
     assert.ok(found.ok, found.message)
     assert.equal(found.result.status, 200)
-    assert.deepEqual((await b.call("accounts.list")).result.accounts.map((a: any) => [a.title, a.state]), [["BlitzAPI", "connected"]])
+    const listed = (await b.call("accounts.list")).result
+    assert.deepEqual(listed.accounts.map((a: any) => [a.title, a.state, a.key]), [["BlitzAPI", "connected", "blitz"]])
+    assert.deepEqual(listed.missing, [])
     assert.ok(!svc.seen.some((x) => x.path === "/echo" && x.auth !== "Bearer sk-live-123456"))
 
     // A member's Add key asks the admins; their yes lets the admin add it the same way.

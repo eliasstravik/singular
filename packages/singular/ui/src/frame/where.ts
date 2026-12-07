@@ -30,7 +30,8 @@ export const SETTINGS_PAGES: Record<string, Record<string, string>> = {
     "group": "page.members.group"
   },
   "accounts": {
-    "add": "page.accounts.add"
+    "add": "page.accounts.add",
+    "key": "page.accounts.key"
   },
   "users": {
     "user": "page.users.user",

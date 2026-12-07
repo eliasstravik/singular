@@ -109,7 +109,7 @@ test("every former pop-up has an address of its own", () => {
   assert.deepEqual(where("/settings/system/delete", sidebar), { kind: "settings", section: "system", page: "delete", id: undefined })
   assert.deepEqual(where("/settings/help", sidebar), { kind: "settings", section: "help", page: undefined, id: undefined })
   assert.deepEqual(Object.keys(SETTINGS_PAGES.members!), ["invite", "email", "remove", "owner", "work", "group"])
-  assert.deepEqual(Object.keys(SETTINGS_PAGES.accounts!), ["add"])
+  assert.deepEqual(Object.keys(SETTINGS_PAGES.accounts!), ["add", "key"])
   assert.deepEqual(Object.keys(SETTINGS_PAGES.system!), ["zone", "jobs", "delete"])
   assert.deepEqual(Object.keys(SETTINGS_PAGES.clients!), ["remove"])
   assert.deepEqual(where("/settings/clients/remove/phone", sidebar), { kind: "settings", section: "clients", page: "remove", id: "phone" })

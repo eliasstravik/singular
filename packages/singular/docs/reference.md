@@ -31,7 +31,7 @@ The second argument of a tool's `run(input, ctx)`, and of a trigger's `run(job, 
 
 Other plugins of the base pack may give more fields; each is said in its own docs.
 
-## A key people type in place
+## A key people add in Accounts
 
 A plugin that needs a pasted key says how it is added, beside its name in `accounts`:
 
@@ -42,15 +42,18 @@ A plugin that needs a pasted key says how it is added, beside its name in `accou
 
 `header` is where the key goes (`Authorization: Bearer {key}` when left out), `addresses` the hosts it may go to (the
 address's own host when left out), `from` the service's page where a key is made. Its screen then shows the kit's
-`AddKey` where the key is missing: one button, and pressed, a password field and Save right there (no pop-up).
+`AddKey` where the key is missing: one button to the key's own page in Settings, Accounts
+(`/settings/accounts/key?name=blitz`), with a password field and Save, and a back link to the screen. Accounts lists
+every such key that is still missing, with the same Add key. The key is one account, for every plugin that names it.
 
 - An owner or admin saves it at once: the field posts straight to the vault's one-time form (30 minutes), never
-  through a tool, an agent or the chat, and the screen hears only "saved" and the key's last four.
+  through a tool, an agent or the chat, and the page hears only "saved" and the key's last four.
 - A member's press asks the admins (an approval); an admin then adds it the same way.
 - Where the key may go is what `plugin.json` says, never the caller. Through an agent (a chat app's view is one) a
   missing key is added, never a working one replaced: that is the web app.
 - In a chat app that lets the view reach the site (a deployed Singular with a real https name), the field posts there;
-  else the vault's own page opens through the chat app, and Done reads the screen again.
+  else the vault's own page opens through the chat app, and "I added it" reads again. The Accounts page opens inside
+  the chat's view too.
 
 ## Shared rate limits
 
