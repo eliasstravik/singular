@@ -77,7 +77,11 @@ something, tooltips and toasts stay. `packages/singular/test/no-popups.test.ts` 
 - Node 24: `$HOME/.local/node-v24.21.0-linux-x64/bin` on Elias's machines (the system node may be older).
 - After pulling main, run `npm ci` before `npm test`: an old `node_modules` makes every test file fail at import (missing ws, ajv).
 - Hand-editing `singular.json` while `singular dev` runs races its watcher (it adds new `plugins/` folders itself): add the folder and let dev list it, or restart dev.
-- `npm test` runs every test; `npm run typecheck`. A package's tests run alone with
+- `npm install` sets git's hooks to `.githooks/` (`scripts/install-hooks.mjs`): a pre-push hook lints the changed
+  files and checks the types in a few seconds (`git push --no-verify` skips it once). Types use tsgo, the native
+  TypeScript (`npm run typecheck`; `npm run typecheck:tsc` is the old compiler, for a second opinion).
+- `node scripts/test-shard.ts 1/1` runs every test file, one per core side by side (`--jobs N`); a file that must run
+  alone goes in `scripts/test-alone.json`. `npm test` runs every test one file at a time; `npm run typecheck`. A package's tests run alone with
   `node --import ./packages/singular/src/register.js --test packages/singular/test/<file>.test.ts`.
 - The web app (the frame and every screen) is `packages/singular/ui/`, built into `packages/singular/base/ui/dist/`,
   which is committed and ships: after changing `ui/`, run `npm run build:ui -w packages/singular` (a test checks the

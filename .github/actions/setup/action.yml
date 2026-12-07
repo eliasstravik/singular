@@ -1,0 +1,21 @@
+# Node 24 and the installed packages, from cache when the lockfile is the same. Main's runs save the cache and a pull
+# request's runs read it (GitHub lets a branch read its base branch's caches), so a pull request that changes no
+# package skips npm ci.
+name: setup
+description: Node 24 and node_modules, cached by the lockfile
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+    - id: modules
+      uses: actions/cache@v4
+      with:
+        path: |
+          node_modules
+          packages/*/node_modules
+        key: modules-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
+    - if: steps.modules.outputs.cache-hit != 'true'
+      shell: bash
+      run: npm ci --no-audit --no-fund

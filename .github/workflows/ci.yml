@@ -1,9 +1,10 @@
 # Singular's own checks, on every pull request and every push to main. Main stays green: a red check blocks the merge
 # once main is protected (Settings, Branches: require the "checks" check).
 #
-# The tests run in four parallel shares (scripts/test-shard.ts spreads the files by how long each took), each test with
-# a time limit, so a hung test fails in minutes instead of holding the job. The job named "checks" is the one to
-# require: it passes only when every other job passed.
+# The tests run in four parallel shares (scripts/test-shard.ts spreads the files by how long each took, and runs a
+# share's files side by side, one per core), each test with a time limit, so a hung test fails in minutes instead of
+# holding the job. Packages come from a cache keyed by the lockfile (.github/actions/setup), which main's runs fill.
+# The job named "checks" is the one to require: it passes only when every other job passed.
 name: checks
 on:
   pull_request:
@@ -34,11 +35,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
+      - uses: ./.github/actions/setup
       - name: Types
         run: npm run typecheck && npm run typecheck:ui -w packages/singular
       - name: Lint
@@ -57,13 +54,9 @@ jobs:
         share: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
+      - uses: ./.github/actions/setup
       # bubblewrap: the system's own sandbox the real mode walls plugin processes in.
       - run: sudo apt-get install -y --no-install-recommends bubblewrap
-      - run: npm ci
       - name: Tests (they check the web app's build and the agent plugin match their source too)
         run: node scripts/test-shard.ts ${{ matrix.share }}/4
 
@@ -86,10 +79,7 @@ jobs:
       SINGULAR_TEST_DATABASE_URL: postgres://singular:singular@127.0.0.1:5432/singular
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
+      - uses: ./.github/actions/setup
       - run: sudo apt-get install -y --no-install-recommends bubblewrap
       # pg_dump and pg_restore of the server's version, for the restore test (the box has the same).
       - name: Postgres 17's client tools
@@ -99,7 +89,6 @@ jobs:
           echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
           sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client-17
           echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
-      - run: npm ci
       - run: node --no-wasm-code-gc --import ./packages/singular/src/register.js --test --test-concurrency=1 --test-timeout=240000 packages/singular/test/postgres.test.ts
 
   packed:
@@ -109,11 +98,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
+      - uses: ./.github/actions/setup
       - run: node --no-wasm-code-gc --import ./packages/singular/src/register.js --test packages/singular/test/packed.smoke.ts
 
   gate:
@@ -125,10 +110,7 @@ jobs:
       SINGULAR_GATE_HEAVY: ${{ (github.event_name == 'schedule' || inputs.heavy) && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
+      - uses: ./.github/actions/setup
       - run: sudo apt-get install -y --no-install-recommends bubblewrap
       # The large drills hold a 1.5 GB file, a 3 GB backup and a scratch restore at once: more than a runner has free.
       - name: Make disk room for the large drills
@@ -136,7 +118,6 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           df -h /
-      - run: npm ci
       - name: Start throwaway Postgres on loopback
         run: |
           db=$(docker run --rm -d -p 127.0.0.1::5432 -e POSTGRES_USER=singular -e POSTGRES_PASSWORD=singular -e POSTGRES_DB=singular postgres:17)
