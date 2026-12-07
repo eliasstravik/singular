@@ -280,6 +280,17 @@ by it: `ctx.accounts.fetch("google:work", url)` or `fetch("google", url, { as: "
 refused with the labels there are. Several of kind `app` share one app entry: its client ID and secret are typed on
 the first one's page, and every other one's link goes straight to the service's sign-in.
 
+Who controls the logins. Owners and admins set two switches per service in Settings, Accounts, Services
+(`accounts.set_service`): **own logins only** (a member's call uses only their own login of that name, never the shared
+one; with none of their own it is refused with `needs_sign_in`) and **cut off** (no login of it is used, for anyone,
+until it is turned on again). One switch cuts off a member at once (Settings, Members, their menu; `accounts.cut`): none
+of their calls uses a login, no login of theirs is used, and every agent link, app sign-in and key of theirs ends; a
+member may cut themselves off, and only an owner or admin turns them on again. Each member sees their own logins in
+Settings, Accounts, Your logins (`accounts.mine`): which agents and passes used each one and when, which agent links
+are set to use it, and Remove. Every use is a line in Activity naming whose login it was (theirs, someone's, or the
+shared one), its label and the agent pass it came through. A refused use (cut off) is a line too. These switches are
+changed in the person's own browser, never through an agent.
+
 A Node plugin's code runs in its own process: `fetch` there reaches only the addresses in its `reaches` (and an account's
 own addresses through `ctx.accounts`), with no settings and no files outside its folder. An address on this machine
 or a private network needs `"permissions": ["local-network"]` in `plugin.json` and the owner's yes, once.

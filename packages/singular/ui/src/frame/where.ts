@@ -26,11 +26,15 @@ export const SETTINGS_PAGES: Record<string, Record<string, string>> = {
     "remove": "page.members.remove",
     "owner": "page.members.owner",
     "work": "page.members.work",
-    "group": "page.members.group"
+    "group": "page.members.group",
+    "cut": "page.members.cut"
   },
   "accounts": {
     "add": "page.accounts.add",
-    "key": "page.accounts.key"
+    "key": "page.accounts.key",
+    "mine": "page.accounts.mine",
+    "remove": "page.accounts.remove",
+    "cut": "page.accounts.cut"
   },
   "users": {
     "user": "page.users.user",
