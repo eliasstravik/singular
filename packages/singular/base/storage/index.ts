@@ -982,9 +982,26 @@ async function fileRoute(req: import("node:http").IncomingMessage, res: import("
     return plain(200, "Received.")
   }
   if (req.method !== "GET" && req.method !== "HEAD") return plain(405, "Fetch the file with GET.")
-  const data = await store.open(b.k)
+  const head = await store.head(b.k)
+  if (!head) return plain(404, "That file is not here any more.")
+  // One byte range (bytes=a-b, a-, -n), so a player can seek in a video or a sound; several ranges get the whole file.
+  const asked = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? "").trim())
+  let range: { start: number; end: number } | undefined
+  if (asked && (asked[1] || asked[2])) {
+    const start = asked[1] ? Number(asked[1]) : Math.max(0, head.size - Number(asked[2]))
+    const end = asked[1] && asked[2] ? Math.min(Number(asked[2]), head.size - 1) : head.size - 1
+    if (start >= head.size || start > end) {
+      res.writeHead(416, { "content-range": `bytes */${head.size}`, "cache-control": "no-store" })
+      res.end()
+      return true
+    }
+    range = { start, end }
+  }
+  const data = await store.open(b.k, range)
   if (!data) return plain(404, "That file is not here any more.")
-  res.writeHead(200, { "content-type": b.t ?? "application/octet-stream", "content-length": String(data.size), "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(b.n ?? "file")}`, "cache-control": "private, no-store", "x-content-type-options": "nosniff" })
+  const common = { "content-type": b.t ?? "application/octet-stream", "accept-ranges": "bytes", "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(b.n ?? "file")}`, "cache-control": "private, no-store", "x-content-type-options": "nosniff" }
+  if (range) res.writeHead(206, { ...common, "content-length": String(range.end - range.start + 1), "content-range": `bytes ${range.start}-${range.end}/${head.size}` })
+  else res.writeHead(200, { ...common, "content-length": String(data.size) })
   if (req.method === "HEAD") {
     data.stream.destroy()
     res.end()

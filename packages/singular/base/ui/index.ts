@@ -17,6 +17,7 @@ import { buildView, publicPages, screenFiles, viewFile, viewProblem, viewsCss } 
 import { startPublic } from "./public.ts"
 import { startSite } from "./site.ts"
 import { embedOrigin, frameAncestors } from "../../src/embed.ts"
+import { filesOrigin } from "../../src/filestore.ts"
 import { createHash, randomBytes } from "node:crypto"
 import type { PluginsApi } from "../plugins/index.ts"
 import type { TriggersApi } from "../triggers/index.ts"
@@ -109,8 +110,12 @@ export type Brand = { name: string; tagline?: string; color?: string; logo?: str
 const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"]
 const LOGO_MAX = 512 * 1024
 
+// Files kept in object storage are fetched (pictures, video, sound) and sent (uploads) by signed links straight to it:
+// its origin joins 'self' for those, and only for those.
+const FILES = filesOrigin()
+const files = FILES ? ` ${FILES}` : ""
 const SECURITY = {
-  "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' http: https:",
+  "content-security-policy": `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:${files}; media-src 'self'${files}; font-src 'self'; connect-src 'self'${files}; frame-ancestors 'none'; base-uri 'none'; form-action 'self' http: https:`,
   "x-frame-options": "DENY",
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",

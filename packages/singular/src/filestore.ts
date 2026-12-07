@@ -16,7 +16,8 @@ export type FileStore = {
   where: () => string
   put: (key: string, bytes: Buffer, type?: string) => Promise<void>
   get: (key: string) => Promise<Buffer | undefined>
-  open: (key: string) => Promise<{ size: number; stream: Readable } | undefined>
+  /** A file to stream: its whole size, and the bytes from start to end (both included) when a range is given. */
+  open: (key: string, range?: { start: number; end: number }) => Promise<{ size: number; stream: Readable } | undefined>
   saveTo: (key: string, file: string) => Promise<boolean>
   putFile: (key: string, file: string, type?: string) => Promise<void>
   /** Its size, or undefined when there is no such file. */
@@ -51,12 +52,12 @@ export function diskStore(dir: string): FileStore {
         return undefined
       }
     },
-    open: async (key) => {
+    open: async (key, range) => {
       try {
         const file = await fs.promises.open(at(key))
         try {
           const { size } = await file.stat()
-          return { size, stream: file.createReadStream() }
+          return { size, stream: file.createReadStream(range ? { start: range.start, end: range.end } : {}) }
         } catch (e) {
           await file.close()
           throw e
@@ -111,6 +112,22 @@ export function s3PlaceFromEnv(env: NodeJS.ProcessEnv = process.env, name = "SIN
   return { endpoint: (u.searchParams.get("endpoint") ?? "https://s3.amazonaws.com").replace(/\/+$/, ""), bucket: u.hostname, prefix: u.pathname.replace(/^\/+|\/+$/g, ""), region: u.searchParams.get("region") ?? "us-east-1", keyId, secret }
 }
 
+/**
+ * The origin a browser fetches files from and sends them to when they are in object storage (signed links go
+ * straight there), for the screens' content security policy; undefined when files are on the disk (the app's own).
+ */
+export function filesOrigin(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const at = env.SINGULAR_FILES_S3
+  if (!at) return undefined
+  try {
+    const endpoint = new URL(at).searchParams.get("endpoint") ?? "https://s3.amazonaws.com"
+    const u = new URL(endpoint)
+    return u.protocol === "https:" || u.protocol === "http:" ? u.origin : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export function s3Store(o: S3Place): FileStore {
   const aws = new AwsClient({ accessKeyId: o.keyId, secretAccessKey: o.secret, service: "s3", region: o.region, retries: 2 })
   const enc = (p: string) => p.split("/").map(encodeURIComponent).join("/")
@@ -136,11 +153,12 @@ export function s3Store(o: S3Place): FileStore {
       if (!r.ok) throw await fail(r, `reading ${key}`)
       return Buffer.from(await r.arrayBuffer())
     },
-    open: async (key) => {
-      const r = await aws.fetch(url(key))
+    open: async (key, range) => {
+      const r = await aws.fetch(url(key), range ? { headers: { range: `bytes=${range.start}-${range.end}` } } : {})
       if (r.status === 404) { await r.body?.cancel(); return undefined }
       if (!r.ok || !r.body) throw await fail(r, `reading ${key}`)
-      return { size: Number(r.headers.get("content-length") ?? 0), stream: Readable.from(r.body) }
+      const total = Number(/\/(\d+)$/.exec(r.headers.get("content-range") ?? "")?.[1] ?? r.headers.get("content-length") ?? 0)
+      return { size: total, stream: Readable.from(r.body) }
     },
     saveTo: async (key, file) => {
       const r = await aws.fetch(url(key))

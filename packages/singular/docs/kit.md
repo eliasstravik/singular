@@ -65,7 +65,7 @@ tools with `call(…)`, so a send, spend or delete still waits for the person's 
 | Folding | `Collapsible`, `CollapsibleTrigger`, `CollapsibleContent` (also as `CollapsiblePanel`) |
 | Showing | `Badge` (`variant`: default, secondary, outline, destructive, success, warning), `Avatar`, `AvatarImage`, `AvatarFallback`, `Alert`, `AlertTitle`, `AlertDescription`, `AlertAction`, `Separator`, `Skeleton`, `Spinner` |
 | Nothing yet | `Empty`, `EmptyHeader`, `EmptyMedia`, `EmptyTitle`, `EmptyDescription`, `EmptyContent` |
-| The rest | `toast` (`toast.success`, `toast.error`, `toast("…")`), `cn` (joins class names), `icons` (every Lucide icon, `icons.Plus`), `Link` and `useNav` (move between pages), `call`, `useTool`, `useChannel`, `useScreen`, `useAppTool`, `useHost`, `inAChat`, `CallError` |
+| The rest | `toast` (`toast.success`, `toast.error`, `toast("…")`), `cn` (joins class names), `icons` (the frame's set of Lucide icons by name, `icons.Plus`, `icons.Play`), `Link` and `useNav` (move between pages), `call`, `useTool`, `useChannel`, `useScreen`, `useAppTool`, `useHost`, `inAChat`, `CallError` |
 
 ## No pop-ups: a page of its own
 
