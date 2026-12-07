@@ -60,6 +60,13 @@ export default function Class({ data }) { return <h1>{data.name}</h1> }
   on `app.<domain>`, each installable app on its own sub-address. In dev everything is one address, the Site under
   `/p`.
 - A Site page may use its own fonts and libraries. A pop-up there is only a warning from `singular check`.
+- Files beside the pages in `public/` (pictures, fonts, a favicon, `.txt`, `.pdf`, video, sound) answer at their own
+  address while the pages are open: `public/og.png` is `/og.png` on the Site, `/p/<plugin>/og.png` on the team's.
+  Names starting with `_` or a dot, and code, are never served.
+- A page that needs an outside service widens the Site's policy for itself only, with https addresses:
+  `export const csp = { "frame-src": ["https://app.cal.com"], "script-src": ["https://app.cal.com"] }` (also
+  `style-src`, `img-src`, `font-src`, `media-src`, `connect-src`, `form-action`).
+- With `site.domain` set, `www.<domain>` answers too and sends people on to the domain itself.
 - `places.site.nav` adds a plugin's links to the Site's menu. `/robots.txt` and `/sitemap.xml` are made for you.
 
 ## Live

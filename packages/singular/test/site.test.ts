@@ -3,6 +3,7 @@
 // their load and meta, users/ pages for signed-in users, the sitemap and robots, kept pages, and installable apps.
 import assert from "node:assert/strict"
 import fs from "node:fs"
+import http from "node:http"
 import path from "node:path"
 import { test } from "node:test"
 import { DEV_OWNER, Loader } from "../src/loader.ts"
@@ -119,6 +120,46 @@ test("the Site on its own name: files are addresses, one layout, drawn on the se
     assert.match(sw.text, /You are offline/)
     // The page's own code for the browser, nested names and all.
     assert.match(await (await fetch(`${s.site}/_ui/public/bookings/classes/%5Bid%5D.js`)).text(), /__singular\.define\("bookings\/public:classes\/\[id\]"/)
+  } finally {
+    await s.close()
+  }
+})
+
+test("the Site's own files, a page's wider policy, and www", async () => {
+  const s = await site(4839)
+  try {
+    // Files beside the pages answer at their own address, on the Site and under /p on the team's.
+    const og = await fetch(`${s.site}/og.txt`)
+    assert.equal(og.status, 200)
+    assert.equal(await og.text(), "a picture")
+    assert.equal(og.headers.get("content-type"), "text/plain; charset=utf-8")
+    assert.equal(await (await fetch(`${s.site}/fonts/sans.woff2`)).text(), "a font")
+    assert.equal((await fetch(`${s.site}/fonts/sans.woff2`)).headers.get("content-type"), "font/woff2")
+    assert.equal(await (await fetch(`${s.app}/p/website/og.txt`)).text(), "a picture")
+    for (const p of ["/_secret.txt", "/notes.md", "/index.tsx", "/fonts%2F..%2Fog.txt", "/missing.png"]) assert.equal((await fetch(`${s.site}${p}`)).status, 404, p)
+    // Not while its pages are closed.
+    await s.loader.call("members.share_general", { plugin: "website", general: "invited" }, DEV_OWNER)
+    assert.equal((await fetch(`${s.site}/og.txt`)).status, 404)
+    await s.loader.call("members.share_general", { plugin: "website", general: "link" }, DEV_OWNER)
+
+    // A page widens the Site's policy with https sources of its own, only for directives it may widen.
+    const call = await get(`${s.site}/book-a-call`)
+    const csp = call.headers.get("content-security-policy") ?? ""
+    assert.match(csp, /frame-src 'self' https:\/\/cal\.example/)
+    assert.match(csp, /script-src 'self' https:\/\/cal\.example\/embed\.js;/)
+    assert.doesNotMatch(csp, /script-src[^;]*unsafe-inline|object-src/)
+    assert.doesNotMatch((await get(`${s.site}/about`)).headers.get("content-security-policy") ?? "", /cal\.example/)
+
+    // www.<domain> sends people on to the domain itself.
+    const www = await new Promise<{ status: number; location: string }>((done, fail) => {
+      const u = new URL(s.site)
+      http.get({ host: "127.0.0.1", port: u.port, path: "/about?x=1", headers: { host: `www.localhost:${u.port}`, accept: "text/html" } }, (r) => {
+        r.resume()
+        done({ status: r.statusCode ?? 0, location: String(r.headers.location ?? "") })
+      }).on("error", fail)
+    })
+    assert.equal(www.status, 308)
+    assert.match(www.location, /^http:\/\/localhost:\d+\/about\?x=1$/)
   } finally {
     await s.close()
   }

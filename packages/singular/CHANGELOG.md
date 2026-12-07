@@ -6,6 +6,8 @@ version once, by 0.0.1, and writes each entry from the merged pull requests' tit
 
 ## [Unreleased]
 
+- The Site: files beside the pages in public/ answer at their own address; a page may widen the policy with its own https sources (`export const csp`); www.<domain> goes on to the domain.
+
 ## [0.1.24] - 2026-12-07
 
 - Remove approvals completely (#23)

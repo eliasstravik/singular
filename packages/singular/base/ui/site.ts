@@ -8,6 +8,7 @@ import { serverText } from "../../src/i18n.ts"
 import type { LanguageApi } from "./index.ts"
 import type http from "node:http"
 import fs from "node:fs"
+import path from "node:path"
 import { configPath, readConfig, type SiteConfig } from "../../src/config.ts"
 import { type Db, type Person, type PluginCtx, type PluginInfo, Refusal } from "../../src/index.ts"
 import type { Manifest } from "../../src/manifest.ts"
@@ -51,6 +52,43 @@ export type SiteApi = {
 
 const SITE_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https:; font-src 'self' data: https:; media-src 'self' https:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' http: https:"
+/** The directives a Site page may widen with its own sources (export const csp = { "frame-src": ["https://cal.com"] }). */
+const CSP_MORE = ["script-src", "style-src", "img-src", "font-src", "media-src", "connect-src", "frame-src", "form-action"]
+/** A source a page may add: an https address only (a host, a *. host, a path), never a keyword like 'unsafe-inline'. */
+const CSP_SOURCE = /^https:\/\/(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?(\/[\w./~%-]*)?$/i
+/** The Site's policy, with a page's own sources added to the directives it names. */
+export function siteCsp(more: unknown): string {
+  const parts = SITE_CSP.split("; ").map((d) => d.split(" "))
+  if (!more || typeof more !== "object" || Array.isArray(more)) return SITE_CSP
+  for (const [name, list] of Object.entries(more as Record<string, unknown>)) {
+    if (!CSP_MORE.includes(name) || !Array.isArray(list)) continue
+    const add = list.filter((x): x is string => typeof x === "string" && CSP_SOURCE.test(x))
+    if (!add.length) continue
+    let d = parts.find((x) => x[0] === name)
+    if (!d) parts.push((d = [name, "'self'"]))
+    for (const a of add) if (!d.includes(a)) d.push(a)
+  }
+  return parts.map((d) => d.join(" ")).join("; ")
+}
+/** The files a plugin's public/ folder may hold beside its pages, served at their own address, by type. */
+const SITE_FILES: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".avif": "image/avif",
+  ".svg": "image/svg+xml",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
+  ".txt": "text/plain; charset=utf-8",
+  ".pdf": "application/pdf",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".mp3": "audio/mpeg",
+  ".webmanifest": "application/manifest+json",
+}
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!)
 
 export function startSite(ctx: PluginCtx, h: SiteHelpers, pub: Pub): SiteApi {
@@ -68,6 +106,8 @@ export function startSite(ctx: PluginCtx, h: SiteHelpers, pub: Pub): SiteApi {
     } catch {}
     const hosts = new Set<string>()
     if (site.domain) hosts.add(site.domain.toLowerCase())
+    // www.<domain> answers too, and sends people on to the domain itself.
+    if (site.domain && !site.domain.toLowerCase().startsWith("www.")) hosts.add(`www.${site.domain.toLowerCase()}`)
     for (const a of Object.values(site.apps ?? {})) if (a.host) hosts.add(a.host.toLowerCase())
     // Known to the address check too (it refuses names this Singular does not have).
     for (const h of hosts) siteHosts.add(h)
@@ -190,7 +230,7 @@ export function startSite(ctx: PluginCtx, h: SiteHelpers, pub: Pub): SiteApi {
     const b = await buildServer(plugin.name, plugin.dir, folder, name)
     return ctx.draw(plugin.name, b.key, async () => b.code, args)
   }
-  const info = async (plugin: PluginInfo, folder: "public" | "users", name: string): Promise<{ revalidate: number; sitemap: { tool: string; id?: string } | null }> => {
+  const info = async (plugin: PluginInfo, folder: "public" | "users", name: string): Promise<{ revalidate: number; sitemap: { tool: string; id?: string } | null; csp?: unknown }> => {
     if (plugin.runtime === "portable-v1") return { revalidate: 0, sitemap: null }
     try {
       const b = await buildServer(plugin.name, plugin.dir, folder, name)
@@ -228,7 +268,8 @@ export function startSite(ctx: PluginCtx, h: SiteHelpers, pub: Pub): SiteApi {
     const lang = fmt?.lang ?? "en"
     const shared = { params, user: who, url: opts.path, base, nav: nav(req), business: h.business(), path: opts.path, lang, locale: fmt?.locale ?? lang }
     // A page that says it may be kept (export const revalidate = 60) is drawn once a minute for everyone outside.
-    const keepFor = page.folder === "public" && !user && !opts.token ? (await info(plugin, page.folder, page.name)).revalidate : 0
+    const about = await info(plugin, page.folder, page.name)
+    const keepFor = page.folder === "public" && !user && !opts.token ? about.revalidate : 0
     const cacheKey = `${plugin.name}|${page.name}|${opts.path}|${lang}`
     let drawn: Drawn | undefined
     if (keepFor > 0) {
@@ -294,7 +335,8 @@ export function startSite(ctx: PluginCtx, h: SiteHelpers, pub: Pub): SiteApi {
       head,
     )
     const out = boot.replace('<div id="root"></div>', () => `<div id="root">${html}</div>`).replace(/<html lang="[^"]*"/, `<html lang="${lang}"`)
-    return h.sendHtml(res, out, 200, { "content-security-policy": SITE_CSP, "cache-control": user ? "private, no-store" : "no-cache", vary: "cookie, accept-language" })
+    const csp = siteCsp(about.csp)
+    return h.sendHtml(res, out, 200, { "content-security-policy": csp, "cache-control": user ? "private, no-store" : "no-cache", vary: "cookie, accept-language" })
   }
 
   const appFor = (path: string) => {
@@ -325,6 +367,8 @@ export function startSite(ctx: PluginCtx, h: SiteHelpers, pub: Pub): SiteApi {
       if (!link || link.page !== page) return pagesApi().send(res, { ...pub.GONE(), mark: h.business() }, 410)
       return sendPage(req, res, { page: { plugin, folder: "public", name: page, parts: [] }, params: {} }, { token: t[2]!, link, path: url.pathname })
     }
+    // A file beside its pages: /p/<plugin>/og.png.
+    if (rest && !(onSite(req) && config().domain) && (await sendFile(res, plugin, rest))) return true
     return pagesApi().send(res, { ...pub.NOT_AVAILABLE(), mark: h.business() }, 404)
   })
 
@@ -467,7 +511,49 @@ export function startSite(ctx: PluginCtx, h: SiteHelpers, pub: Pub): SiteApi {
 
   // What a request on the Site's own name may reach: its pages, accounts, and what pages load. Nothing of the team's.
   const SITE_OWN = /^\/(account(\/|$)|_site\/|_ui\/(public|users|assets|icon)\/|_ui\/icon|sitemap\.xml$|robots\.txt$|_mail\/events$|_singular\/status$|_live(\/|$)|oauth2?\/|\.well-known\/)/
+  /**
+   * A file beside a plugin's pages in public/ (an image, a font, a favicon), at its own address, while its pages are
+   * open. Only the types in SITE_FILES; no code, no names starting with _ or a dot.
+   */
+  const sendFile = async (res: http.ServerResponse, plugin: string, rel: string): Promise<boolean> => {
+    const parts = rel.split("/").filter(Boolean)
+    if (!parts.length || parts.some((x) => !/^[A-Za-z0-9][\w.-]*$/.test(x))) return false
+    const type = SITE_FILES[path.extname(parts[parts.length - 1]!).toLowerCase()]
+    if (!type) return false
+    const p = pub.find(plugin)
+    if (!p || !mine(p)) return false
+    const file = path.join(p.dir, "public", ...parts)
+    let stat: fs.Stats
+    try {
+      stat = fs.statSync(file)
+    } catch {
+      return false
+    }
+    if (!stat.isFile()) return false
+    const first = publicPages(p.dir)[0]
+    if (!first || !(await pub.open(p.name, first))) return false
+    res.writeHead(200, { "content-type": type, "content-length": String(stat.size), "cache-control": "public, max-age=3600", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" })
+    res.end(fs.readFileSync(file))
+    return true
+  }
+  /** The file a path on the Site's own name names: under the mount of the plugin it falls in. */
+  const siteFile = async (res: http.ServerResponse, at: string): Promise<boolean> => {
+    const ordered = [...mounts().entries()].sort((a, b) => b[1].length - a[1].length)
+    for (const [plugin, mount] of ordered) {
+      if (mount !== "/" && at !== mount && !at.startsWith(`${mount}/`)) continue
+      return sendFile(res, plugin, mount === "/" ? at : at.slice(mount.length))
+    }
+    return false
+  }
+
   const serve = async (req: http.IncomingMessage, res: http.ServerResponse, url: URL, rest: () => Promise<boolean>) => {
+    // www.<domain>: the same Site, on the domain itself.
+    const c = config()
+    if (c.domain && hostOf(req) === `www.${c.domain.toLowerCase()}`) {
+      res.writeHead(308, { location: `${siteAddress()}${url.pathname}${url.search}`, "cache-control": "no-cache" })
+      res.end()
+      return true
+    }
     if (SITE_OWN.test(url.pathname)) {
       if (await rest()) return true
       return pagesApi().send(res, { ...NOT_FOUND, mark: h.business() }, 404)
@@ -475,7 +561,10 @@ export function startSite(ctx: PluginCtx, h: SiteHelpers, pub: Pub): SiteApi {
     if (req.method !== "GET") return pagesApi().send(res, { ...NOT_FOUND, mark: h.business() }, 404)
     const path = url.pathname.replace(/\/+$/, "") || "/"
     const hit = match(all(), path)
-    if (!hit) return pagesApi().send(res, { ...NOT_FOUND, mark: h.business() }, 404)
+    if (!hit) {
+      if (await siteFile(res, path)) return true
+      return pagesApi().send(res, { ...NOT_FOUND, mark: h.business() }, 404)
+    }
     return sendPage(req, res, hit, { path })
   }
 
