@@ -73,8 +73,9 @@ export function repoVersion(root: string): string | undefined {
 }
 
 /** The newest version on the registry, asked with npm from the repo's folder (its .npmrc and token). */
-export async function newestVersion(root: string): Promise<string> {
-  const r = await exec("npm", ["view", brand.package, "dist-tags.latest"], { cwd: root, timeout: 60_000 })
+/** The version a dist-tag names: latest (the batched stable releases) or next (a build of every merge to main). */
+export async function newestVersion(root: string, tag: "latest" | "next" = "latest"): Promise<string> {
+  const r = await exec("npm", ["view", brand.package, `dist-tags.${tag}`], { cwd: root, timeout: 60_000 })
   const v = r.stdout.trim()
   if (!/^\d+\.\d+\.\d+/.test(v)) throw new Error(`the registry answered "${v.slice(0, 80)}"`)
   return v

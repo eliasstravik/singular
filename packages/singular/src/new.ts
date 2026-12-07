@@ -114,8 +114,9 @@ export function newRepo(given: string | undefined, opts: { cwd?: string; dryRun?
     "plugins/.gitkeep": "",
     ".gitignore": `node_modules/\n${brand.dir}/\n.env\n.env.*\n`,
     [CI_FILE]: ciWorkflow(),
+    [UPDATE_FILE]: updateWorkflow(),
     // The one box, built by CI from every merge to main.
-    Dockerfile: dockerfile(undefined, !!source || !npmrc(registry)),
+    Dockerfile: dockerfile(undefined, !!source || !npmrc(registry), !!source),
     ".dockerignore": DOCKERIGNORE,
     "AGENTS.md": fill(fs.readFileSync(path.join(TEMPLATE, "AGENTS.md"), "utf8"), { title, command: brand.command, package: brand.package, config: brand.config, dir: brand.dir, lock: brand.lock }),
     "CLAUDE.md": "@AGENTS.md\n",
@@ -187,12 +188,13 @@ export const CI_FILE = ".github/workflows/checks.yml"
 
 /**
  * The checks workflow: every plugin's manifest against its code, then its own checks, as `singular check` runs them;
- * then, on main, the one box built and pushed to the private container registry. A merge to main is the deploy.
+ * on main the box is built at the same time and becomes :main once the checks pass. A merge to main is the deploy.
  */
 export function ciWorkflow(): string {
-  return `# Every pull request and every push to main: ${brand.command} check (each plugin's manifest against its code, then its
-# own checks). On main, once they pass, the box is built and pushed to GitHub's private container registry as :main
-# and :<commit>; the real one's updater (or the host) takes it from there. Written by ${brand.command}.
+  return `# Every pull request and every push to main: ${brand.command} check (each plugin's manifest against its code, its own
+# checks, and no migration changed that may have run already). On main the box is built at the same time from
+# ${brand.name}'s prebuilt base and pushed to GitHub's private container registry as :<commit>; once the checks pass it
+# becomes :main, which the real one's updater (or the host) takes. Written by ${brand.command}.
 name: Checks
 on:
   pull_request:
@@ -201,18 +203,26 @@ on:
 permissions:
   contents: read
   packages: write
+concurrency:
+  group: checks-\${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: \${{ github.event_name == 'pull_request' }}
 jobs:
   check:
     runs-on: ubuntu-latest
+    env:
+      # What the migrations are compared with: the pull request's base, or main before this push.
+      SINGULAR_CHECK_BASE: \${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          filter: blob:none
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: npm ci --ignore-scripts --no-audit --no-fund
+          cache: npm
+      - run: npm ci --prefer-offline --ignore-scripts --no-audit --no-fund
       - run: npx ${brand.command} check
   image:
-    needs: check
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
@@ -228,8 +238,107 @@ jobs:
         with:
           context: .
           push: true
-          tags: \${{ env.IMAGE }}:main,\${{ env.IMAGE }}:\${{ github.sha }}
+          tags: \${{ env.IMAGE }}:\${{ github.sha }}
           secrets: npm=\${{ secrets.GITHUB_TOKEN }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+  main:
+    # The box that passed its checks is the one the real one takes.
+    needs: [check, image]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "IMAGE=ghcr.io/\${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: \${{ github.actor }}
+          password: \${{ secrets.GITHUB_TOKEN }}
+      - run: docker buildx imagetools create -t "$IMAGE:main" "$IMAGE:$GITHUB_SHA"
+`
+}
+
+/** Where a business's repo keeps the workflow that takes each new ${brand.name}. */
+export const UPDATE_FILE = ".github/workflows/singular-update.yml"
+
+/**
+ * The update workflow: on each new ${brand.name} (the framework repo sends singular-next for every merge to its main and
+ * singular-released for each release), every morning, or by hand, it runs singular update, then the same checks as a
+ * pull request right here, and opens the pull request with auto-merge on. A pull request opened with the workflow's
+ * own GITHUB_TOKEN starts no workflows (GitHub shows its checks as waiting), so it uses SINGULAR_UPDATE_TOKEN when the
+ * repo has one: a GitHub App's token or a fine-grained token with Contents and Pull requests: read and write.
+ */
+export function updateWorkflow(): string {
+  return `# Takes each new ${brand.name}: singular update, the checks right here, then a pull request that merges by itself once
+# its required checks pass. FOLLOW (a repository variable) picks the line: next (every merge to ${brand.name}'s main,
+# the default) or latest (the batched releases). SINGULAR_UPDATE_TOKEN (a secret: a GitHub App's token, or a
+# fine-grained token with Contents and Pull requests: read and write) opens the pull request so its checks run;
+# without it GitHub holds them (a pull request opened by GITHUB_TOKEN starts no workflows), which is why the checks
+# also run in this job. Turn on "Allow auto-merge" in the repo's settings. Written by ${brand.command}.
+name: Update ${brand.name}
+on:
+  repository_dispatch:
+    types: [singular-released, singular-next]
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: A version, next or latest (empty for the repo's line)
+        type: string
+        default: ""
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: singular-update
+  cancel-in-progress: true
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: \${{ secrets.SINGULAR_UPDATE_TOKEN || github.token }}
+      WANT: \${{ inputs.version || github.event.client_payload.version || vars.FOLLOW || 'next' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          token: \${{ secrets.SINGULAR_UPDATE_TOKEN || github.token }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --prefer-offline --ignore-scripts --no-audit --no-fund
+      - name: Take it
+        id: up
+        run: |
+          # A singular-released event on a repo that follows next is older than what it has: skip it.
+          if [ "\${{ github.event.action }}" = singular-released ] && [ "\${{ vars.FOLLOW || 'next' }}" = next ]; then echo "follows next"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B singular-update
+          before=$(git rev-parse HEAD)
+          npx ${brand.command} update "$WANT"
+          [ "$(git rev-parse HEAD)" = "$before" ] && { echo "nothing new"; exit 0; }
+          echo "version=$(node -p 'require("./node_modules/${brand.package}/package.json").version')" >> "$GITHUB_OUTPUT"
+      - name: The checks, here (they run again on the pull request when the token lets them)
+        if: steps.up.outputs.version != ''
+        run: npx ${brand.command} check
+        env:
+          SINGULAR_CHECK_BASE: \${{ github.sha }}
+      - name: The pull request, merging by itself once its checks pass
+        if: steps.up.outputs.version != ''
+        env:
+          V: \${{ steps.up.outputs.version }}
+        run: |
+          git push -f origin singular-update
+          n=$(gh pr list --head singular-update --state open --json number --jq '.[0].number')
+          if [ -z "$n" ]; then
+            gh pr create --head singular-update --title "Update ${brand.name} to $V" --body "${brand.name} $V. The checks passed in the run that opened this: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          else
+            gh pr edit "$n" --title "Update ${brand.name} to $V"
+          fi
+          gh pr merge singular-update --auto --squash || echo "::warning::Auto-merge is off in this repo's settings: merge the pull request by hand."
 `
 }
 

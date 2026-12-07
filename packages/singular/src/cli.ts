@@ -41,8 +41,9 @@ const HELP = `${brand.command} <command>
   restore <file>             put a backup back (the real one stops for it, then starts again)
   migrate                    the host's step before a new version takes over: migrations on the real
                              database, and every plugin must load (DATABASE_URL)
-  update [version]           the newest ${brand.name} from the npm registry into package.json,
-                             installed and committed, with its changelog entries
+  update [version|next]      the newest ${brand.name} from the npm registry into package.json,
+                             installed and committed, with its changelog entries; next: the build
+                             of main's newest merge (published at once, no release to wait for)
   owner-link                 on the real one's machine: a new one-time owner link
   revoke                     wipe every stored sign-in from the vault (the real one's, else dev's),
                              and print where to change each key at its service

@@ -6,7 +6,8 @@ import path from "node:path"
 import { readConfig } from "./config.ts"
 import { Isolate } from "./isolate.ts"
 import { portableTools } from "./portable.ts"
-import { selectRuntime, snapshot } from "./runtime.ts"
+import { ownCode, pinOf, selectRuntime, snapshot } from "./runtime.ts"
+import { readLock } from "./lock.ts"
 import { brand } from "./brand.ts"
 import type { ClientFile } from "./clients.ts"
 import { readManifest, toolFiles } from "./manifest.ts"
@@ -92,8 +93,8 @@ export async function repoTools(root: string, pluginDirs: { spec: string; name: 
   for (const p of pluginDirs) {
     const m = readManifest(p.dir)
     const policy = config.runtimes?.[p.spec]
-    const runtime = selectRuntime(m, policy, !!config.runtimes)
-    const snap = runtime === "node-v1" ? undefined : snapshot(p.dir, root, runtime, runtime === "application-v1" ? policy : undefined)
+    const runtime = selectRuntime(m, policy, !!config.runtimes, p.from === "repo" && ownCode(root, p.dir, Object.keys(readLock(root).plugins)))
+    const snap = runtime === "node-v1" ? undefined : snapshot(p.dir, root, runtime, runtime === "application-v1" ? pinOf(policy) : undefined)
     let iso: Isolate | undefined
     try {
       const defs = new Map<string, ToolInfo>()

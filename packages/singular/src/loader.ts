@@ -7,7 +7,8 @@ import { brand } from "./brand.ts"
 import { type Config, readConfig, resolveEntry } from "./config.ts"
 import { type Manifest, ManifestError, readManifest, toolFiles } from "./manifest.ts"
 import { inputProblems } from "./schema.ts"
-import { selectRuntime, snapshot } from "./runtime.ts"
+import { ownCode, pinOf, selectRuntime, snapshot } from "./runtime.ts"
+import { readLock } from "./lock.ts"
 import { preparePage } from "./portable-page.ts"
 import { portableTools } from "./portable.ts"
 import { Isolate, sandbox } from "./isolate.ts"
@@ -423,9 +424,9 @@ export class Loader {
       const state = { spec, from, state: "running" as const, missing: [], tools: new Map() }
       if (from === "base") return { ...state, dir, name: manifest.name, title: manifest.title, manifest }
       const policy = this.config.runtimes?.[spec]
-      const runtime = selectRuntime(manifest, policy, !!this.config.runtimes)
+      const runtime = selectRuntime(manifest, policy, !!this.config.runtimes, from === "repo" && ownCode(this.root, dir, Object.keys(readLock(this.root).plugins)))
       if (runtime !== "node-v1") {
-        const snap = snapshot(dir, this.root, runtime, runtime === "application-v1" ? policy : undefined)
+        const snap = snapshot(dir, this.root, runtime, runtime === "application-v1" ? pinOf(policy) : undefined)
         try {
           manifest = readManifest(snap.dir)
           if (manifest.runtime !== runtime) throw new Error("Runtime changed while loading.")

@@ -58,6 +58,8 @@ test("new: a dry run writes nothing; a real one makes the repo with git, the fra
     assert.match(ci, /npx singular check/)
     assert.doesNotMatch(ci, /NODE_AUTH_TOKEN/)
     assert.match(ci, /packages: write/)
+    // Each new Singular arrives as a pull request whose checks already ran in the job that opened it.
+    assert.match(fs.readFileSync(path.join(repoDir, ".github/workflows/singular-update.yml"), "utf8"), /types: \[singular-released, singular-next\]/)
     assert.equal(execFileSync("git", ["status", "--porcelain"], { cwd: repoDir, encoding: "utf8" }), "")
 
     const again = run(dir, "new", "acme-bakery", "--no-install")
