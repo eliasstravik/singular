@@ -51,6 +51,8 @@ const HELP = `${brand.command} <command>
   safe [--off]               start with only the base pack, to get back in after a bad plugin
   key new <link> --name <n> [--days <n>]   a key for a script or device, tied to one agent link
                              made ahead (its id); shown once, ends after 90 days unless --days
+  key vm <vm> [--days <n>]   a pass for one exe.dev VM: a link and a key named after it, and the exe.dev
+                             command that keeps the key off the VM; shown once, ends after 365 days
   key list                   the keys and agent apps signed in as you, with their links
   key revoke <id>            end one key at once
   audit                      who and what can reach what: people, agent links, accounts and their hosts,
@@ -93,7 +95,7 @@ export const COMMAND_FLAGS: Record<string, readonly string[]> = {
   backup: ["check", "before-update"], restore: ["check", "passphrase-stdin"],
   update: ["no-install", "dry-run"], rollback: ["resume", "dry-run"], "owner-link": [], revoke: ["dry-run"],
   safe: ["off", "port", "address"], start: [], migrate: ["second-step"], vault: [], "vault rotate": ["dry-run"],
-  key: [], "key new": ["name", "days"], "key list": [], "key revoke": [], audit: [],
+  key: [], "key new": ["name", "days"], "key vm": ["days"], "key list": [], "key revoke": [], audit: [],
 }
 
 function commandHelp(command: string) {
@@ -485,11 +487,14 @@ async function keyCmd(cwd: string, rest: string[], out: Out, flags: Map<string, 
   if (what === "new") {
     if (!arg) return fail(`A key is always tied to an agent link made ahead: ${brand.command} key new <link id> --name <what uses it>. Make the link with agent.make_link.`)
     body = { tool: "agent.make_key", input: { link: arg, name: flags.get("name") ?? "", ...(flags.get("days") ? { days: Number(flags.get("days")) } : {}) } }
+  } else if (what === "vm") {
+    if (!arg) return fail(`Say which VM, by its exe.dev name: ${brand.command} key vm <vm> [--days 365].`)
+    body = { tool: "agent.make_pass", input: { vm: arg, ...(flags.get("days") ? { days: Number(flags.get("days")) } : {}) } }
   } else if (what === "list") body = { tool: "agent.connections", input: {} }
   else if (what === "revoke") {
     if (!arg) return fail(`Say which key: ${brand.command} key revoke <id> (key list shows them).`)
     body = { tool: "agent.revoke", input: { connection: arg } }
-  } else return fail(`${brand.command} key new <link id> --name <n>, key list, or key revoke <id>.`)
+  } else return fail(`${brand.command} key new <link id> --name <n>, key vm <vm>, key list, or key revoke <id>.`)
   const { inBox, inDeployed } = await import("./machine.ts")
   const { readDeployed } = await import("./deploy.ts")
   const deployed = inBox() ? undefined : readDeployed(root)
@@ -507,6 +512,13 @@ async function keyCmd(cwd: string, rest: string[], out: Out, flags: Map<string, 
     out.print(`✓ The key "${flags.get("name")}", through the link "${r.link}", ends ${r.endsAt.slice(0, 10)}. Shown once:`)
     out.print(`  ${r.key}`)
     out.print(`Send it as Authorization: Bearer <key> to ${r.address}`)
+  } else if (what === "vm") {
+    out.print(`✓ A pass for the VM "${arg}" (its own agent link), ends ${r.endsAt.slice(0, 10)}. Shown once.`)
+    out.print(`1. On a computer that reaches exe.dev over ssh, keep it in exe.dev (the VM never holds it):`)
+    out.print(`  ${r.exe}`)
+    out.print(`2. On the VM:`)
+    out.print(`  ${r.claude}`)
+    out.print(`To end it: ${brand.command} key revoke ${r.keyId}, or revoke the link "${arg}" in Settings, You.`)
   } else if (what === "list") {
     for (const c of r.connected) out.print(`${c.id.padEnd(14)} ${c.app} · ${c.link} · ${c.reaches}`)
     if (!r.connected.length) out.print("No keys or agent apps yet.")

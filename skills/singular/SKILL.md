@@ -133,6 +133,7 @@ npx singular rollback [--resume]  the real one back on the version before the la
 npx singular revoke               wipe every stored sign-in; prints where to change each key
 npx singular audit [--json]       who and what can reach what, and what is worth a second look
 npx singular key new <link> --name ci   a key for a script, tied to one named agent link (key list, key revoke)
+npx singular key vm <vm>                a pass for one exe.dev VM, kept in exe.dev, never on the VM (docs/exe-dev)
 ```
 
 An agent link lets a person sign in and use their installed plugins and settings. They can end the connection in Settings.

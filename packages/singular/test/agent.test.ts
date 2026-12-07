@@ -4,6 +4,7 @@
 import assert from "node:assert/strict"
 import { createHash, randomBytes } from "node:crypto"
 import fs from "node:fs"
+import http from "node:http"
 import os from "node:os"
 import path from "node:path"
 import { test } from "node:test"
@@ -289,6 +290,56 @@ async function signIn(address: string, browser: Browser, o: { ticks?: string[]; 
   const r = await fetch(as.token_endpoint, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "authorization_code", code, code_verifier: verifier, redirect_uri: "http://127.0.0.1:33418/callback", client_id: reg.client_id }) })
   return { page: page.text, ...((await r.json()) as { access_token: string; refresh_token: string }) }
 }
+
+test("a pass for an exe.dev VM: a link and a key named after it; a stand-in exe.dev proxy adds the key, and revoking the link ends it", async () => {
+  const s = await dev(4797)
+  const b = new Browser(s.address)
+  // The stand-in for exe.dev's http-proxy integration: the VM's call goes out with the key added on the way.
+  let key = ""
+  const proxy = http.createServer(async (req, res) => {
+    const chunks: Buffer[] = []
+    for await (const c of req) chunks.push(c as Buffer)
+    const r = await fetch(`${s.address}${req.url}`, { method: req.method, headers: { "content-type": String(req.headers["content-type"] ?? "application/json"), accept: String(req.headers.accept ?? "*/*"), authorization: `Bearer ${key}` }, body: chunks.length ? Buffer.concat(chunks) : undefined })
+    res.writeHead(r.status, { "content-type": r.headers.get("content-type") ?? "application/json" })
+    res.end(Buffer.from(await r.arrayBuffer()))
+  })
+  await new Promise<void>((ok) => proxy.listen(0, "127.0.0.1", ok))
+  const vmAddress = `http://127.0.0.1:${(proxy.address() as any).port}`
+  const call = (method: string, params: unknown = {}) =>
+    fetch(`${vmAddress}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })
+  try {
+    assert.equal((await b.call("agent.make_pass", { vm: "Not a VM!" })).error, "bad_input")
+    assert.equal((await b.call("agent.make_pass", { vm: "office-vm", days: 400 })).error, "bad_input")
+    const made: any = await b.call("agent.make_pass", { vm: "office-vm" })
+    assert.ok(made.ok, made.message)
+    const p = made.result
+    assert.match(p.integration, /^[a-z0-9-]+-office-vm$/)
+    assert.equal(p.mcp, `https://${p.integration}.int.exe.xyz/mcp`)
+    assert.equal(p.exe, `printf '%s' '${p.key}' | ssh exe.dev integrations add http-proxy --name ${p.integration} --target ${s.address} --bearer=- --attach vm:office-vm`)
+    assert.match(p.claude, new RegExp(`^claude mcp add --transport http [a-z0-9-]+ ${p.mcp.replace(/[.]/g, "\\.")}$`))
+    assert.equal(Object.values(p.mcpJson.mcpServers as Record<string, { url: string }>)[0]!.url, p.mcp)
+    assert.ok(Date.parse(p.endsAt) > Date.now() + 360 * 86_400_000)
+    // Listed: its link by the VM's name, its key among the agents signed in.
+    const listed: any = (await b.call("agent.connections", {})).result
+    assert.ok(listed.links.some((l: any) => l.id === p.link && l.name === "office-vm"))
+    assert.ok(listed.connected.some((c: any) => c.id === p.keyId && c.app === "Key: office-vm" && c.link === "office-vm"))
+    // The VM sends no key; the proxy adds it, and /mcp answers as the person through the VM's link.
+    key = p.key
+    const init = await call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "vm", version: "1" } })
+    assert.equal(init.status, 200, await init.clone().text())
+    const listedTools = await call("tools/list")
+    assert.equal(listedTools.status, 200)
+    assert.match(await listedTools.text(), /"execute"/)
+    // Revoke the link: the pass ends at once.
+    assert.ok((await b.call("agent.revoke", { link: p.link })).ok)
+    assert.equal((await call("tools/list")).status, 401)
+    const after: any = (await b.call("agent.connections", {})).result
+    assert.ok(!after.connected.some((c: any) => c.id === p.keyId))
+  } finally {
+    await new Promise<void>((ok) => proxy.close(() => ok()))
+    await s.close()
+  }
+})
 
 test("one consent uses the app as the person, even with old form fields; revoking a link ends it at once", async () => {
   const root = repo(

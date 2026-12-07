@@ -38,7 +38,7 @@ const ADMIN_TOOLS = ["activity.delete", "triggers.set_secret", "triggers.secret_
 /** Building: changing a plugin's code, or which plugins run. */
 const BUILD = ["hosting.update", "plugins.browse", "plugins.look", "plugins.read_file", "plugins.versions", "plugins.write_file", "plugins.remove_file", "plugins.discard", "plugins.save", "plugins.add", "plugins.switch", "plugins.remove", "plugins.roll_back"]
 /** A client cannot delegate access or mint credentials, even when it acts as the owner. */
-const DELEGATION = ["agent.make_link", "agent.make_key", "clients.make_key", "clients.permit"]
+const DELEGATION = ["agent.make_link", "agent.make_key", "agent.make_pass", "clients.make_key", "clients.permit"]
 
 export const isAdmin = (tool: string) => !PERSONAL.includes(tool) && !SHARING.includes(tool) && !ACCOUNTS.includes(tool) && (ADMIN_PLUGINS.includes(tool.split(".")[0]!) || ADMIN_TOOLS.includes(tool))
 

@@ -49,7 +49,7 @@ export async function deviceCall(address: string, st: Awaited<ReturnType<typeof 
 }
 
 test("even a client that can reach every plugin cannot hand out access", () => {
-  for (const name of ["agent.make_link", "agent.make_key", "clients.make_key", "clients.permit"]) {
+  for (const name of ["agent.make_link", "agent.make_key", "agent.make_pass", "clients.make_key", "clients.permit"]) {
     assert.equal(refused({ id: "client:desktop" }, name, "Edit")?.code, "not_allowed")
     assert.equal(refused(WHOLE, name, "Edit"), undefined)
   }

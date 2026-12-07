@@ -70,6 +70,10 @@ kept only as a hash, and ends (90 days unless set, at most a year). Send it as `
 link's address. Keys show among the agents signed in (`singular key list`, Settings, You); `singular key revoke <id>`
 or `tools.agent.revoke({ connection: <id> })` ends one at once. A key without a link is refused.
 
+An agent on an exe.dev VM gets a pass: a link and a key named after the VM in one step (`tools.agent.make_pass({ vm })`,
+`singular key vm <vm>`, or Settings, You, New pass for an exe.dev VM), with the key kept in an exe.dev integration so
+the VM never holds it: [exe-dev.md](exe-dev.md).
+
 ## execute: the sandbox
 
 `execute({ code })` takes a JavaScript async function, like `async () => tools.notes.add({ text: "Hi" })` (a bare

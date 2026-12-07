@@ -378,6 +378,51 @@ export default plugin({
         return { id: k.id, key: k.key, link: l.name, address: linkAddress(l.id), endsAt: k.endsAt, note: "Shown once: keep it in the script's own secret settings. Send it as Authorization: Bearer <key> to the address." }
       },
     })
+    ctx.tool("make_pass", {
+      does: "Edit",
+      about: "A pass for one exe.dev VM, in one step: an agent link named after the VM and a key tied to it, with the exe.dev integration that keeps the key off the VM (the VM calls https://<integration>.int.exe.xyz/mcp and exe.dev adds the key). Shown once, kept only as a hash; revoke the link to end it. Ends after days (365 unless set, at most 365).",
+      input: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          vm: { type: "string", description: 'The exe.dev VM\'s name, like "office-vm".' },
+          days: { type: "integer", description: "The key ends after this many days (365 unless set, at most 365)." },
+          runsAs: { type: "object", additionalProperties: true, description: 'Which labelled account of a kind its calls use, like { "google": "work" }.' },
+        },
+        required: ["vm"],
+      },
+      activity: (i: any) => serverText("server.agent.madeThePass", { name: String(i?.vm ?? "") }),
+      run: async (i: any, c) => {
+        if (c.person.role === "Guest") throw new Refusal("not_allowed", serverText("server.agent.guestsDoNotMakeAgentLinks"))
+        const vm = String(i?.vm ?? "").trim().toLowerCase()
+        if (!/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(vm)) throw new Refusal("bad_input", serverText("server.agent.vmNameIsNotOne"))
+        const days = i?.days === undefined ? 365 : Number(i.days)
+        if (!(days >= 1 && days <= 365)) throw new Refusal("bad_input", serverText("server.agent.aKeyLastsToDays"))
+        const s = signIns()
+        if (!s) throw new Refusal("failed", serverText("server.agent.membersIsNotOnSoThere"))
+        const runsAs: Record<string, string> = {}
+        for (const [k, v] of Object.entries((i?.runsAs ?? {}) as Record<string, unknown>)) if (typeof v === "string" && v.trim()) runsAs[k] = v.trim()
+        const link = await newLink(c.person.id, { name: vm, runsAs, ends: new Date(Date.now() + days * 86_400_000) })
+        const k = await s.makeKey(c.person.id, link, vm, days)
+        const app = ctx.address().replace(/\/+$/, "")
+        const slug = title().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 20).replace(/-+$/, "") || "singular"
+        const integration = `${slug}-${vm}`.slice(0, 63).replace(/-+$/, "")
+        const mcp = `https://${integration}.int.exe.xyz/mcp`
+        return {
+          link,
+          key: k.key,
+          keyId: k.id,
+          endsAt: k.endsAt,
+          integration,
+          mcp,
+          exe: `printf '%s' '${k.key}' | ssh exe.dev integrations add http-proxy --name ${integration} --target ${app} --bearer=- --attach vm:${vm}`,
+          claude: `claude mcp add --transport http ${slug} ${mcp}`,
+          mcpJson: { mcpServers: { [slug]: { type: "http", url: mcp } } },
+          reaches: describeScope(scopeOf((await linkRow(link))!)),
+          note: "Shown once. Run the exe command on a computer that can reach exe.dev over ssh; the VM never holds the key. Revoke the link to end it.",
+        }
+      },
+    })
     ctx.tool("revoke", {
       does: "Delete",
       about: "End one agent app's sign-in or key at once (connection: its id from connections), or a link made ahead (link: its id), with every agent and key through it.",

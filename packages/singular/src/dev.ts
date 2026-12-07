@@ -553,7 +553,7 @@ export async function commandCall(loader: Loader, body: { tool?: string; input?:
   if (body.list) return { ok: true, tools: loader.tools() }
   const tool = String(body.tool ?? "")
   let person = DEV_OWNER
-  if (loader.mode === "real" && ["agent.make_key", "agent.connections", "agent.revoke"].includes(tool)) {
+  if (loader.mode === "real" && ["agent.make_key", "agent.make_pass", "agent.connections", "agent.revoke"].includes(tool)) {
     // A real key must belong to a real member. Only the private machine listener reaches this command.
     const people = loader.need<PeopleApi>("people")
     const owner = (await people?.admins())?.find((member) => member.role === "Owner")

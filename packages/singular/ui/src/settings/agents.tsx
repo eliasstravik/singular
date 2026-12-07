@@ -87,9 +87,12 @@ export function YourAgents({ guest }: { guest: boolean }) {
               ))}
             </ul>
           )}
-          <div>
+          <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={() => go("/settings/you/link")}>
               {f.t("agents.newLink")}
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => go("/settings/you/pass")}>
+              {f.t("agents.newPass")}
             </Button>
           </div>
         </Block>
@@ -101,6 +104,7 @@ export function YourAgents({ guest }: { guest: boolean }) {
 /** The pages of their own under You: a new link, ending one sign-in, revoking a link. */
 export function YouPage({ page, id }: { page: string; id?: string }) {
   if (page === "link") return <NewLinkPage />
+  if (page === "pass") return <NewPassPage />
   if (page === "end" && id) return <EndPage id={id} />
   if (page === "revoke" && id) return <RevokePage id={id} />
   return <Problem title={format().t("agents.noSuchPage")} />
@@ -130,6 +134,60 @@ function NewLinkPage() {
           </Button>
           <Button type="submit" disabled={!name.trim()}>
             {f.t("agents.makeLink")}
+          </Button>
+        </PageFooter>
+      </form>
+    </SubPage>
+  )
+}
+
+type Pass = { key: string; endsAt: string; integration: string; mcp: string; exe: string; claude: string; mcpJson: unknown }
+
+/** A pass for one exe.dev VM: a link and a key named after it, and the commands that keep the key in exe.dev. */
+function NewPassPage() {
+  const f = useFormat()
+  const { go } = useNav()
+  const [vm, setVm] = React.useState("")
+  const [pass, setPass] = React.useState<Pass>()
+  if (pass)
+    return (
+      <SubPage back={BACK} title={f.t("agents.passMade", { vm })} description={f.t("agents.passShownOnce", { date: new Date(pass.endsAt).toLocaleDateString() })} className="mx-0">
+        <div className="flex min-w-0 flex-col gap-6">
+          <Field>
+            <FieldLabel>{f.t("agents.passStepExe")}</FieldLabel>
+            <CopyRow value={pass.exe} label={f.t("agents.commandCopied")} />
+          </Field>
+          <Field>
+            <FieldLabel>{f.t("agents.passStepVm")}</FieldLabel>
+            <CopyRow value={pass.claude} label={f.t("agents.commandCopied")} />
+            <CopyRow value={JSON.stringify(pass.mcpJson)} label={f.t("agents.commandCopied")} />
+          </Field>
+          <PageFooter>
+            <Button onClick={() => go(BACK.to)}>{f.t("agents.done")}</Button>
+          </PageFooter>
+        </div>
+      </SubPage>
+    )
+  return (
+    <SubPage back={BACK} title={f.t("agents.newPass")} description={f.t("agents.newPassHint")} className="mx-0">
+      <form
+        className="flex min-w-0 flex-col gap-6"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          const r = await runTool("agent.make_pass", { vm: vm.trim() }, f.t("agents.passMade", { vm: vm.trim() }))
+          if (r && typeof r === "object") setPass(r as Pass)
+        }}
+      >
+        <Field>
+          <FieldLabel htmlFor="pass-vm">{f.t("agents.vmName")}</FieldLabel>
+          <Input id="pass-vm" name="vm" value={vm} onChange={(e) => setVm(e.target.value)} placeholder={f.t("agents.vmPlaceholder")} required autoComplete="off" spellCheck={false} className="max-sm:text-base" />
+        </Field>
+        <PageFooter>
+          <Button type="button" variant="outline" onClick={() => go(BACK.to)}>
+            {f.t("common.cancel")}
+          </Button>
+          <Button type="submit" disabled={!vm.trim()}>
+            {f.t("agents.makePass")}
           </Button>
         </PageFooter>
       </form>
