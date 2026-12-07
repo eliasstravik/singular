@@ -364,7 +364,7 @@ export default plugin({
         }
         const category = manifestOf(p)?.category?.trim()
         const icon = manifestOf(p)?.icon
-        sidebar.push({ name: p.name, title: p.title, view: firstView(p), ...(icon ? { icon } : {}), ...(category ? { category } : {}), ...(count ? { count } : {}), ...(p.missing.length ? { missing: p.missing } : {}) })
+        sidebar.push({ name: p.name, title: p.title, view: firstView(p), ...(icon ? { icon } : {}), ...(category ? { category } : {}), ...(count ? { count } : {}) })
       }
       const has = (n: string) => ctx.plugins().some((p) => p.name === n && p.state === "running")
       const base = SECTIONS.filter((s) => {
@@ -480,6 +480,8 @@ export default plugin({
           ["From", from(p)],
           ["Parts", parts.join(", ") || "Nothing yet"],
           ["Reaches", m?.reaches?.length ? m.reaches.join(", ") : "Nothing outside"],
+          // What it names that nothing here offers yet: a plain row here, never a call-out on its screen.
+          ...(p.missing.length ? [["Needs", p.missing.join(", ")]] : []),
           ...(info.publicPages ? [["Public pages", info.publicPages.open ? `Open to anyone at ${info.publicPages.address.replace(/^https?:\/\//, "")}` : "Closed: they open when General access is Anyone with the link"]] : []),
           ...(last ? [["Last changed", `${new Date(last.at).toISOString()}|${last.by}`]] : []),
         ],

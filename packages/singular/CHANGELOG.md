@@ -6,6 +6,9 @@ once, by 0.0.1.
 
 ## [Unreleased]
 
+- A plugin's screen no longer shows a box about what it misses (an account or a tool nothing here offers yet), here
+  or in a chat. Its details list it as a plain "Needs" row, and a call that needs a missing account still says which.
+
 ## [0.1.17] - 2026-12-07
 
 - Screens play video and sound kept in object storage: its address joins the app's content security policy for
