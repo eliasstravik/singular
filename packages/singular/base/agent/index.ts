@@ -16,7 +16,7 @@ import type http from "node:http"
 import path from "node:path"
 import { brand } from "../../src/brand.ts"
 import { readConfig } from "../../src/config.ts"
-import { type Db, type Person, plugin, type PluginCtx, Refusal, type Schema } from "../../src/index.ts"
+import { type Db, type Pass, type Person, plugin, type PluginCtx, Refusal, type Schema } from "../../src/index.ts"
 import { readManifest, viewFiles } from "../../src/manifest.ts"
 import { baseOf, type PageState, type PagesApi, readBody, redirect, sameOrigin, sendJson, sendState } from "../../src/page.ts"
 import type { AgentSignInApi, PeopleApi } from "../members/index.ts"
@@ -66,6 +66,10 @@ export type ConnectionApi = {
   connected: (member: string) => Promise<{ id: string; app: string; lastUsed: string; link: string; reaches: string }[]>
   /** End every agent connection of this person. */
   endFor: (member: string) => Promise<void>
+  /** Cut a member off: every agent link they made goes, with every app signed in and every key through it, and every other sign-in of theirs. */
+  cutOff: (member: string) => Promise<{ links: number }>
+  /** The agent links this member made, each with the labelled logins its calls pick (runs as). */
+  passes: (member: string) => Promise<{ id: string; name: string; runsAs: Record<string, string> }[]>
   /**
    * Who a request's token (or key) is for, and what it reaches: an agent app's, a script's, or a client's (a phone,
    * a desktop, a station, a system). For the HTTP door and Live. `at` is the address it was sent to, for a device's
@@ -168,6 +172,23 @@ export default plugin({
         out.push({ id: c.id, app: c.name, lastUsed: new Date(c.last).toISOString(), link: l?.name ?? (l ? "made when it signed in" : "everything you can do"), reaches: describeScope(l ? scopeOf(l) : {}) })
       }
       return out
+    }
+    /**
+     * The pass a call came through, as Accounts writes it beside each use of a login: the link's name, else the app
+     * signed in through it, else the key's name. Looked up only when a login is used.
+     */
+    const passOf = (person: Person, scope: Scope): Pass => {
+      let name: Promise<string> | undefined
+      const look = async () => {
+        if (scope.grant?.key) {
+          const k = ((await signIns()?.keys({ member: person.id })) ?? []).find((x) => x.id === scope.grant!.id)
+          return k ? `Key: ${k.name}` : "A key"
+        }
+        if (scope.name) return scope.name
+        if (scope.id) return ((await signIns()?.connections(person.id)) ?? []).find((c) => c.link === scope.id)?.name ?? "An agent app"
+        return scope.grant ? "An agent app" : "This machine's agent"
+      }
+      return { ...(scope.grant?.key ? { id: scope.grant.id } : scope.id ? { id: scope.id } : {}), name: () => (name ??= look().catch(() => "An agent")) }
     }
     const linkAddress = (id: string) => `${ctx.address()}/mcp/l/${id}`
     const admin = (p: Person) => p.role === "Owner" || p.role === "Admin"
@@ -882,7 +903,7 @@ export default plugin({
       const answers: Record<string, Record<string, string>> = args?.answers && typeof args.answers === "object" && !Array.isArray(args.answers) ? { ...args.answers } : {}
       for (let i = 0; ; i++) {
         try {
-          result = await ctx.call(tool, input, person, { via: "agent", ...(scope.runsAs ? { as: scope.runsAs } : {}), ...(Object.keys(answers).length ? { answers } : {}) })
+          result = await ctx.call(tool, input, person, { via: "agent", pass: passOf(person, scope), ...(scope.runsAs ? { as: scope.runsAs } : {}), ...(Object.keys(answers).length ? { answers } : {}) })
           break
         } catch (e: any) {
           // The tool asks the person something: in a chat that can ask, asked there, and the call runs again with the answer.
@@ -1105,6 +1126,14 @@ export default plugin({
       serve: (req, res, body, person) => sessions.handle(req, res, body, { person, address: ctx.address(), scope: WHOLE }),
       connected: connectedWithLinks,
       endFor,
+      cutOff: async (member) => {
+        const links = await db().query<{ id: string }>("delete from links where made_by = $1 returning id", [member])
+        for (const l of links) await signIns()?.end({ link: l.id })
+        await endFor(member)
+        return { links: links.length }
+      },
+      passes: async (member) =>
+        (await db().query<LinkRow>("select * from links where made_by = $1 and name is not null and (ends_at is null or ends_at > now()) order by made_at", [member])).map((l) => ({ id: l.id, name: l.name!, runsAs: l.runs_as ?? {} })),
     } satisfies ConnectionApi)
 
     /** The tools a plugin opens to users (places.users, and what anyone may use: places.public), by full name. */

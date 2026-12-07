@@ -267,7 +267,7 @@ export type PluginCtx = {
   dataDir: string
   log: import("./logline.ts").Log
   /** Give every plugin something on its tool context, made for that plugin (and, in a tool call, for its person): ctx.<field>. */
-  give: (field: string, make: (plugin: PluginInfo, call?: { person: Person; via: Via; trigger?: string; as?: RunsAs; does?: Does }) => unknown) => void
+  give: (field: string, make: (plugin: PluginInfo, call?: { person: Person; via: Via; trigger?: string; as?: RunsAs; does?: Does; pass?: Pass }) => unknown) => void
   /** Run for every plugin as it loads, and again each time it reloads, before its tools answer. A throw stops it loading. */
   onLoad: (fn: (plugin: PluginInfo) => Promise<void> | void) => void
   /** Run once, when every plugin has loaded at start (their tools answer). */
@@ -306,7 +306,10 @@ export type PluginCtx = {
 }
 
 /** `trigger`: the trigger whose job made the call (its plugin.name), which runs as its starter or its maker. */
-export type CallOpts = { dryRun?: boolean; via?: Via; trigger?: string; link?: PrivateLink; as?: RunsAs; answers?: Answers }
+export type CallOpts = { dryRun?: boolean; via?: Via; trigger?: string; link?: PrivateLink; as?: RunsAs; answers?: Answers; pass?: Pass }
+
+/** The agent pass a call came through (an agent link, an app's sign-in, a key, a client): its id, and its name when asked. */
+export type Pass = { id?: string; name: () => Promise<string> }
 
 /** Which labelled account of a kind a call runs as, by the name plugins use: { google: "work" } (an agent link's). */
 export type RunsAs = Record<string, string>

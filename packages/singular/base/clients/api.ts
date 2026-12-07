@@ -162,7 +162,7 @@ export function httpDoor(
         }
         claimed = true
       }
-      const result = await ctx.call(name, input, w.person, { via: w.via === "agent" ? "agent" : "person" })
+      const result = await ctx.call(name, input, w.person, { via: w.via === "agent" ? "agent" : "person", ...(w.via === "agent" ? { pass: { ...(w.scope.id ? { id: w.scope.id } : {}), name: async () => w.device?.name ?? w.scope.name ?? w.client ?? "A client" } } : {}) })
       return answer(200, { result: result ?? null })
     } catch (e: any) {
       if (!(e instanceof Refusal)) {

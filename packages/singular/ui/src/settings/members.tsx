@@ -26,6 +26,8 @@ import { GroupPage, Groups } from "./groups"
 
 type Row = { id: string; name: string; role: "Owner" | "Admin" | "Member" | "Guest"; lastSeen: string | null; email?: string; you?: boolean }
 type List = { members: Row[]; invited?: { email: string; role: string; daysLeft: number }[] }
+/** From Accounts, when it is here: the members whose logins are cut off. */
+type Controls = { cut: { member: string }[] }
 
 const BACK_TO = "/settings/members"
 const back = () => ({ to: BACK_TO, label: format().t("section.members") })
@@ -37,6 +39,8 @@ export function Members() {
   const f = useFormat()
   const owner = frame.me.role === "Owner"
   const admin = owner || frame.me.role === "Admin"
+  const controls = useTool<Controls>(admin ? "accounts.controls" : null)
+  const cut = new Set((controls.data?.cut ?? []).map((c) => c.member))
   if (l.error) return <p className="text-base text-destructive sm:text-sm">{l.error.message}</p>
   const v = l.data
   if (!v) return null
@@ -65,6 +69,7 @@ export function Members() {
                     <TableCell className="font-medium">
                       {r.name}
                       {r.you ? <span className="font-normal text-muted-foreground">{f.t("members.youTag")}</span> : null}
+                      {cut.has(r.id) ? <span className="font-normal text-destructive">{f.t("members.cutTag")}</span> : null}
                     </TableCell>
                     <TableCell className="text-muted-foreground">{roleName(f, r.role)}</TableCell>
                     <TableCell className="text-right text-muted-foreground">{r.invited !== undefined ? f.t("members.invitedLeft", { count: r.invited }) : r.you ? f.t("members.now") : r.lastSeen ? cap(ago(r.lastSeen)) : f.t("members.notYet")}</TableCell>
@@ -73,6 +78,7 @@ export function Members() {
                         <RowMenu
                           row={r}
                           owner={owner}
+                          cut={controls.data ? cut.has(r.id) : undefined}
                           onInviteLink={() => run("members.invite_link", { email: r.email }).then((x) => x && (x.mailed === "sent" ? toast.success(f.t("members.inviteMailedAgain", { email: r.email ?? "" })) : copy(x.link, f.t("members.inviteCopiedAgain"))))}
                           onWithdraw={() => run("members.withdraw", { email: r.email }, () => f.t("members.withdrawn"))}
                           onRole={(role) => run("members.set_role", { member: r.id, role }, (x) => f.t("members.roleSet", { name: r.name, role, note: x.note ? ` ${x.note}` : "" }))}
@@ -118,7 +124,7 @@ async function run(tool: string, input: unknown, said?: (r: any) => string) {
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-function RowMenu(p: { row: Row & { invited?: number }; owner: boolean; onInviteLink: () => void; onWithdraw: () => void; onRole: (r: string) => void; onReset: () => void; onSecond: () => void; onAsk: (k: "email" | "remove" | "hand") => void }) {
+function RowMenu(p: { row: Row & { invited?: number }; owner: boolean; cut?: boolean; onInviteLink: () => void; onWithdraw: () => void; onRole: (r: string) => void; onReset: () => void; onSecond: () => void; onAsk: (k: "email" | "remove" | "hand" | "cut") => void }) {
   const r = p.row
   const f = useFormat()
   // Nobody manages the owner from here but the owner, and only on their own row.
@@ -160,6 +166,7 @@ function RowMenu(p: { row: Row & { invited?: number }; owner: boolean; onInviteL
             <DropdownMenuItem onClick={() => p.onAsk("email")}>{f.t("members.changeEmail")}</DropdownMenuItem>
             <DropdownMenuItem onClick={p.onReset}>{f.t("members.copyReset")}</DropdownMenuItem>
             <DropdownMenuItem onClick={p.onSecond}>{f.t("members.resetSecond")}</DropdownMenuItem>
+            {p.cut !== undefined && <DropdownMenuItem onClick={() => p.onAsk("cut")}>{p.cut ? f.t("members.uncut") : f.t("members.cut")}</DropdownMenuItem>}
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onClick={() => p.onAsk("remove")}>
               {f.t("members.remove")}
@@ -188,6 +195,7 @@ export function MembersPage({ page, id }: { page: string; id?: string }) {
   if (!row) return <SubPage back={back()} title={f.t("section.members")}><Problem title={f.t("members.gone")} /></SubPage>
   if (page === "email") return <EmailPage row={row} />
   if (page === "remove") return <RemoveMemberPage row={row} business={frame.business} />
+  if (page === "cut") return <CutMemberPage row={row} />
   return <Problem title={f.t("members.noPage")} />
 }
 
@@ -309,6 +317,45 @@ function RemoveMemberPage({ row, business }: { row: Row; business: string }) {
             >
               {busy && <Spinner />}
               {f.t("members.removeName", { name: row.name })}
+            </Button>
+          </>
+        }
+      />
+    </SubPage>
+  )
+}
+
+/** Cut off a member's logins and agent passes at once, or turn their logins on again: a page with its ConfirmCard. */
+function CutMemberPage({ row }: { row: Row }) {
+  const { go } = useNav()
+  const f = useFormat()
+  const c = useTool<Controls>("accounts.controls")
+  const [busy, setBusy] = React.useState(false)
+  if (c.error) return <SubPage back={back()} title={f.t("page.members.cut")} className="mx-0"><Problem title={c.error.message} /></SubPage>
+  if (!c.data) return null
+  const cut = c.data.cut.some((x) => x.member === row.id)
+  return (
+    <SubPage back={back()} title={f.t("page.members.cut")} description={row.email ? f.t("members.roleEmail", { role: roleName(f, row.role), email: row.email }) : roleName(f, row.role)} className="mx-0">
+      <ConfirmCard
+        title={cut ? f.t("members.uncutTitle", { name: row.name }) : f.t("members.cutTitle", { name: row.name })}
+        description={cut ? f.t("members.uncutHint") : f.t("members.cutHint", { name: row.name })}
+        action={
+          <>
+            <Button variant="outline" onClick={() => go(BACK_TO)}>
+              {f.t("common.cancel")}
+            </Button>
+            <Button
+              variant={cut ? "default" : "destructive"}
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true)
+                const r = await run("accounts.cut", { member: row.id, off: !cut }, () => (cut ? f.t("members.uncutDone", { name: row.name }) : f.t("members.cutDone", { name: row.name })))
+                setBusy(false)
+                if (r) go(BACK_TO)
+              }}
+            >
+              {busy && <Spinner />}
+              {cut ? f.t("members.uncut") : f.t("members.cut")}
             </Button>
           </>
         }

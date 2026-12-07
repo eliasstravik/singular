@@ -16,7 +16,7 @@ import { YouPage } from "./agents"
 import { Appearance } from "./appearance"
 import { Business } from "./business"
 import { Members, MembersPage } from "./members"
-import { Accounts, AddAccountPage, AddKeyPage } from "./accounts"
+import { Accounts, AddAccountPage, AddKeyPage, CutMinePage, MinePage, RemoveAccountPage, Services } from "./accounts"
 import { System, SystemPage } from "./system"
 import { Activity } from "./activity"
 import { Users, UsersPage } from "./users"
@@ -106,7 +106,10 @@ export function SettingsPage({ section, page, id: sub }: { section?: string; pag
           ) : id === "mail" && !s?.plugin ? (
             <Mail />
           ) : id === "accounts" && !s?.plugin ? (
-            <Accounts />
+            <>
+              <Accounts />
+              {(frame.me.role === "Owner" || frame.me.role === "Admin") && <Services />}
+            </>
           ) : id === "system" ? (
             <System />
           ) : id === "clients" && !s?.plugin ? (
@@ -138,6 +141,9 @@ export function SettingsSubPage({ section, page, id }: { section: string; page: 
   if (section === "members") return <MembersPage page={page} id={id} />
   if (section === "accounts" && page === "add") return <AddAccountPage />
   if (section === "accounts" && page === "key") return <AddKeyPage />
+  if (section === "accounts" && page === "mine") return <MinePage />
+  if (section === "accounts" && page === "remove") return <RemoveAccountPage id={id} />
+  if (section === "accounts" && page === "cut") return <CutMinePage />
   if (section === "users") return <UsersPage page={page} id={id} />
   if (section === "system") return <SystemPage page={page} />
   if (section === "clients") return <ClientsPage page={page} id={id} />

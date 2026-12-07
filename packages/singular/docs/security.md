@@ -54,6 +54,11 @@
   It keeps the small secrets too, and does the checking itself: each webhook's signing secret, and each code app's secret. Singular asks "does this match" and never holds the value: none is in
   the database, a backup or any tool's answer. A webhook's secret is shown once, on the vault's own page, by a link
   only the person gets (`triggers.secret_page`); the sender's own is pasted there.
+- **Who uses a login.** A service can take only each member's own login (`own logins only`): their calls never fall
+  back to the shared one. A service, or a member (their logins and every agent link, app sign-in and key of theirs at
+  once), is cut off with one switch; a cut-off use is refused before the vault is asked and written in Activity. Every
+  use is a line in Activity with whose login it was, its label and the agent pass it came through; each member sees
+  their own logins and the passes that used them. Only owners and admins set these, in their own browser.
 - **The key page.** It names every address the key may be sent toward; one that is not the service's own needs the
   person's tick, and changing the list later needs a new sign-in.
 - **Its own host names only.** Singular answers only to this computer's own names (127.0.0.1, localhost), the host of

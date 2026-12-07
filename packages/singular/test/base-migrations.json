@@ -1,6 +1,7 @@
 {
   "accounts/001-accounts.sql": "852b327992b13457d851cfc42818ddaab4b8e8787ff3b12bb188746917fc3bf8",
   "accounts/002-labels.sql": "0e414fc53fecbb897659732fdc9016f1fd0d47e158c9fb77d77552683cbdb21c",
+  "accounts/003-controls.sql": "163b7bbce6e49aabcceccac37d289cf450502706db75f3996e06b2e848121f67",
   "activity/001-lines.sql": "c75c965896ead67a092cadecefa8855db4493d8120f47810cc802301e6b767cf",
   "activity/002-keep.sql": "9eeb7358fb0af78eaa9b80ec4a1c97e403b2288ac92051cedb11bc8fbbc43d43",
   "agent/001-connection.sql": "3ec62f38a5fdac2a8d6cbb9943b1ce6a21a23beeb7f870a06e90a4e577b8a815",

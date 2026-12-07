@@ -5,20 +5,25 @@
 // a plugin names (plugin.json's keys) has its own page, /settings/accounts/key?name=…: its field and Save, straight to
 // the vault, where every plugin's Add key leads.
 import * as React from "react"
-import { ExternalLink } from "lucide-react"
+import { Ellipsis, ExternalLink } from "lucide-react"
 import { toast } from "@/components/ui/toast"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
-import { PageFooter, SubPage } from "@/components/ui/page"
+import { ConfirmCard, PageFooter, SubPage } from "@/components/ui/page"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Switch } from "@/components/ui/switch"
+import { Problem } from "@/screen"
+import { ago } from "@/lib/time"
+import { useFrame } from "@/frame/data"
 import { Spinner } from "@/components/ui/spinner"
 import { Input } from "@/components/ui/input"
 import { call, changed } from "@/lib/api"
 import { useTool } from "@/lib/hooks"
 import { useNav } from "@/lib/router"
 import { Segmented } from "@/components/ui/tabs"
-import { useFormat } from "@/lib/format"
+import { format, useFormat } from "@/lib/format"
 import { Block, CopyRow } from "./parts"
 import { keyPage, useKeyForm } from "@/components/add-key"
 
@@ -26,6 +31,24 @@ type Account = { id: string; title: string; label?: string; line: string; state:
 type Missing = { name: string; title: string; usedBy: string[] }
 type List = { accounts: Account[]; missing?: Missing[]; mayAddForEveryone: boolean; minutes: number }
 type Made = { title: string; link: string; endsAt: string }
+type Controls = { services: { name: string; title: string; shared: number; own: number; ownOnly: boolean; off: boolean }[]; cut: { member: string; name: string; by: string; at: string }[] }
+type Mine = { cut: boolean; logins: { id: string; name: string; title: string; label?: string; state: Account["state"]; off?: boolean; usedBy: { pass: string; at: string; times: number }[]; setFor: string[] }[] }
+
+const BACK_TO = "/settings/accounts"
+const back = () => ({ to: BACK_TO, label: format().t("section.accounts") })
+
+/** Run a tool, say how it went, and read again. Undefined when it failed. */
+async function run(tool: string, input: unknown, said?: (r: any) => string) {
+  try {
+    const r = await call(tool, input)
+    if (said) toast.success(said(r))
+    changed()
+    return r ?? true
+  } catch (e: any) {
+    toast.error(e.message)
+    return undefined
+  }
+}
 
 export function Accounts() {
   const f = useFormat()
@@ -112,18 +135,201 @@ export function Accounts() {
               ) : (
                 <Badge variant="outline">{a.state === "waiting" ? f.t("accounts.notSignedIn") : f.t("accounts.needsSignIn")}</Badge>
               )}
+              {a.mayRemove && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={f.t("accounts.actionsFor", { title: a.title })} />}>
+                    <Ellipsis />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-48">
+                    <DropdownMenuItem variant="destructive" onClick={() => nav.go(`/settings/accounts/remove/${encodeURIComponent(a.id)}`)}>
+                      {f.t("accounts.remove")}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
             </li>
           ))}
         </ul>
       ) : v.missing?.length ? null : (
         <p className="text-base text-muted-foreground sm:text-sm">{v.mayAddForEveryone ? f.t("accounts.none") : f.t("accounts.noneOwn")}</p>
       )}
-      <div>
+      <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" onClick={() => nav.go("/settings/accounts/add")}>
           {f.t("accounts.add")}
         </Button>
+        <Button size="sm" variant="outline" onClick={() => nav.go("/settings/accounts/mine")}>
+          {f.t("accounts.seeYours")}
+        </Button>
       </div>
     </Block>
+  )
+}
+
+/** Each service's switches (owners and admins): own logins only, and cut off. */
+export function Services() {
+  const f = useFormat()
+  const c = useTool<Controls>("accounts.controls")
+  if (c.error || !c.data || !c.data.services.length) return null
+  const flip = (s: Controls["services"][number], what: "ownOnly" | "off", on: boolean) =>
+    void run("accounts.set_service", { name: s.name, [what]: on }, () => f.t(what === "off" ? (on ? "accounts.cutOn" : "accounts.cutOffDone") : on ? "accounts.ownOnlyOn" : "accounts.ownOnlyOff", { title: s.title })).then(() => c.reload())
+  return (
+    <Block title={f.t("accounts.services")} hint={f.t("accounts.servicesHint")}>
+      <ul className="divide-y divide-foreground/5">
+        {c.data.services.map((s) => (
+          <li key={s.name} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:gap-4">
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="text-base font-medium sm:text-sm">{s.title}</span>
+              <span className="text-base text-muted-foreground sm:text-sm">{f.t("accounts.serviceLine", { name: s.name, shared: s.shared, own: s.own })}</span>
+            </span>
+            <label className="flex items-center gap-2 text-base sm:text-sm">
+              <Switch checked={s.ownOnly} onCheckedChange={(on: boolean) => flip(s, "ownOnly", on)} aria-label={f.t("accounts.ownOnlyFor", { title: s.title })} />
+              {f.t("accounts.ownOnly")}
+            </label>
+            <label className="flex items-center gap-2 text-base sm:text-sm">
+              <Switch checked={s.off} onCheckedChange={(on: boolean) => flip(s, "off", on)} aria-label={f.t("accounts.cutOffFor", { title: s.title })} />
+              {f.t("accounts.off")}
+            </label>
+          </li>
+        ))}
+      </ul>
+    </Block>
+  )
+}
+
+/** Your logins: each one of your own, which agents and passes used it and when, and Remove; cut off them all at once. */
+export function MinePage() {
+  const f = useFormat()
+  const l = useTool<Mine>("accounts.mine")
+  const { go } = useNav()
+  if (l.error) return <SubPage back={back()} title={f.t("accounts.yourLogins")} className="mx-0"><Problem title={l.error.message} /></SubPage>
+  const v = l.data
+  if (!v) return null
+  return (
+    <SubPage back={back()} title={f.t("accounts.yourLogins")} description={f.t("accounts.yourLoginsHint")} className="mx-0">
+      {v.cut && <p className="text-base text-pretty text-destructive sm:text-sm">{f.t("accounts.cutBanner")}</p>}
+      {v.logins.length ? (
+        <ul className="flex flex-col divide-y rounded-lg border">
+          {v.logins.map((a) => (
+            <li key={a.id} className="flex flex-col gap-2 p-3">
+              <div className="flex items-center gap-3">
+                <span className="min-w-0 flex-1 text-base font-medium sm:text-sm">
+                  {a.title}
+                  {a.label && !a.title.toLowerCase().includes(a.label) ? ` · ${a.label}` : ""}
+                </span>
+                {a.off ? (
+                  <Badge variant="destructive">{f.t("accounts.off")}</Badge>
+                ) : (
+                  <Badge variant="outline">{a.state === "connected" ? f.t("accounts.connected") : a.state === "waiting" ? f.t("accounts.notSignedIn") : f.t("accounts.needsSignIn")}</Badge>
+                )}
+                <Button size="sm" variant="outline" onClick={() => go(`/settings/accounts/remove/${encodeURIComponent(a.id)}?from=mine`)}>
+                  {f.t("accounts.remove")}
+                </Button>
+              </div>
+              {a.usedBy.length ? (
+                <ul className="flex flex-col gap-0.5">
+                  {a.usedBy.map((u) => (
+                    <li key={u.pass + u.at} className="text-base text-muted-foreground sm:text-sm">
+                      {f.t("accounts.usedBy", { pass: u.pass, when: ago(u.at), count: u.times })}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-base text-muted-foreground sm:text-sm">{f.t("accounts.notUsed")}</p>
+              )}
+              {a.setFor.length > 0 && <p className="text-base text-muted-foreground sm:text-sm">{f.t("accounts.setFor", { links: a.setFor.join(", ") })}</p>}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-base text-muted-foreground sm:text-sm">{f.t("accounts.noneMine")}</p>
+      )}
+      {!v.cut && (
+        <div>
+          <Button size="sm" variant="destructive" onClick={() => go("/settings/accounts/cut")}>
+            {f.t("accounts.cutMine")}
+          </Button>
+        </div>
+      )}
+    </SubPage>
+  )
+}
+
+/** Remove one account: a page of its own with its ConfirmCard. */
+export function RemoveAccountPage({ id }: { id?: string }) {
+  const f = useFormat()
+  const l = useTool<List>("accounts.list")
+  const { go, query } = useNav()
+  const to = query.get("from") === "mine" ? { to: "/settings/accounts/mine", label: f.t("accounts.yourLogins") } : back()
+  const [busy, setBusy] = React.useState(false)
+  if (l.error) return <Problem title={l.error.message} />
+  if (!l.data) return null
+  const a = l.data.accounts.find((x) => x.id === id && x.mayRemove)
+  if (!a) return <SubPage back={to} title={f.t("page.accounts.remove")} className="mx-0"><Problem title={f.t("accounts.removeGone")} /></SubPage>
+  const title = `${a.title}${a.label && !a.title.toLowerCase().includes(a.label) ? ` · ${a.label}` : ""}`
+  return (
+    <SubPage back={to} title={f.t("page.accounts.remove")} className="mx-0">
+      <ConfirmCard
+        title={f.t("accounts.removeTitle", { title })}
+        description={f.t("accounts.removeHint")}
+        action={
+          <>
+            <Button variant="outline" onClick={() => go(to.to)}>
+              {f.t("common.cancel")}
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true)
+                const r = await run("accounts.remove", { id: a.id }, () => f.t("accounts.removed", { title }))
+                setBusy(false)
+                if (r) go(to.to)
+              }}
+            >
+              {busy && <Spinner />}
+              {f.t("accounts.remove")}
+            </Button>
+          </>
+        }
+      />
+    </SubPage>
+  )
+}
+
+/** Cut off your own logins and agents at once: a page of its own with its ConfirmCard. */
+export function CutMinePage() {
+  const f = useFormat()
+  const { frame } = useFrame()
+  const { go } = useNav()
+  const [busy, setBusy] = React.useState(false)
+  const to = { to: "/settings/accounts/mine", label: f.t("accounts.yourLogins") }
+  return (
+    <SubPage back={to} title={f.t("page.accounts.cut")} className="mx-0">
+      <ConfirmCard
+        title={f.t("accounts.cutMineTitle")}
+        description={f.t("accounts.cutMineHint")}
+        action={
+          <>
+            <Button variant="outline" onClick={() => go(to.to)}>
+              {f.t("common.cancel")}
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true)
+                const r = await run("accounts.cut", { member: frame.me.id, off: true }, () => f.t("accounts.cutDone"))
+                setBusy(false)
+                if (r) go(to.to)
+              }}
+            >
+              {busy && <Spinner />}
+              {f.t("accounts.cutMine")}
+            </Button>
+          </>
+        }
+      />
+    </SubPage>
   )
 }
 
