@@ -6,6 +6,8 @@ once, by 0.0.1.
 
 ## [Unreleased]
 
+## [0.1.20] - 2026-12-07
+
 - The agent connection moves to `<address>/mcp`, the one MCP address of every Singular: its protected-resource
   metadata (`/.well-known/oauth-protected-resource/mcp`), agent links (`/mcp/l/<id>`), named connectors
   (`/mcp/<name>`), file links and the sign-in pages all live under it. A user's own agent connects at
