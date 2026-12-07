@@ -14,12 +14,12 @@ import { npmrc, registryUrl } from "./registry.ts"
 const PKG_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..")
 const TEMPLATE = path.join(PKG_DIR, "template")
 /** The base plugins a new repo starts with, in order: each one's own Settings and powers go with it if left out. */
-/** The base pack in its order. Users (the people the business serves) and Live (pages that update by themselves) are off until asked for. */
-export const BASE_ALL = ["storage", "members", "accounts", "services", "mail", "users", "live", "triggers", "activity", "ui", "agent", "clients", "plugins", "hosting"]
+/** The base pack in its order. Users (the people the business serves), Live (pages that update by themselves), Clients and Skills (the business's own skills for agents) are off until asked for. */
+export const BASE_ALL = ["storage", "members", "accounts", "services", "mail", "users", "live", "triggers", "activity", "skills", "ui", "agent", "clients", "plugins", "hosting"]
 /** What can be added with --with (new) or enable, and what each brings along. */
 /** Services is on in a new repo; an older one adds it with enable services. */
-export const OPTIONAL: Record<string, string[]> = { users: ["users", "live"], live: ["live"], clients: ["clients", "live"], services: ["services"] }
-export const BASE_ON = BASE_ALL.filter((b) => !["users", "live", "clients"].includes(b))
+export const OPTIONAL: Record<string, string[]> = { users: ["users", "live"], live: ["live"], clients: ["clients", "live"], services: ["services"], skills: ["skills"] }
+export const BASE_ON = BASE_ALL.filter((b) => !["users", "live", "clients", "skills"].includes(b))
 
 /** The base pack's lines with these optional parts in their places; a name that is not one is refused. */
 export function basePack(withParts: string[] = []): string[] {

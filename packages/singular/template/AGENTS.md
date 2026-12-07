@@ -27,6 +27,8 @@ npx {{command}} owner-link                  on the real one's machine: a new one
 npx {{command}} safe [--off]                start with only the base pack, after a bad plugin
 npx {{command}} revoke                      wipe every stored sign-in from the vault; prints where to change each key
 npx {{command}} enable users|live|services  add Users (with Live) or Live (both off in a new repo), or Services to an older repo
+npx {{command}} enable skills               add Skills: the business's own skills for agents, kept in the app
+npx {{command}} skills sync [--at <address>] pointer skills in ~/.claude/skills (--to), so an agent app starts them
 npx {{command}} audit                       who and what can reach what, and what is worth a second look
 npx {{command}} key new <link> --name <n>   a key for a script, tied to one agent link (key list, key revoke)
 npx {{command}} key vm <vm>                 a pass for one exe.dev VM, kept in exe.dev, never on the VM (docs/exe-dev)
@@ -428,6 +430,10 @@ know-how for agents using a plugin in its
 (as `<plugin>/<name>`, with its files) and reads it or one of its files (`search({ read: "sales/pricing/reference/tiers.md" })`);
 apps that read skills as resources find them there too. The people the plugin is shared with see it; `check` says
 when a skill's folder has no `SKILL.md` or its header no description.
+Know-how that belongs to no plugin goes in Skills (`base:skills`, `enable skills`): kept in the app, edited in
+Settings, Skills or with `tools.skills.save({ name, description, body, files })` (owner and admins), found by every
+member's agent by its own name (`search({ read: "weekly-report" })`, `skill://weekly-report`). Skills can also come
+from GitHub repos, read every hour (`tools.skills.add_source({ repo, folder, ref, account })`). See docs/agents.md.
 
 People sign in with email and password (owners and admins add a code app, with recovery codes in Settings, You), a
 passkey (made in Settings, You; a passkey needs a name, so none on a bare address like 127.0.0.1: localhost or a

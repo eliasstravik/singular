@@ -63,6 +63,51 @@ A named link for a machine can be made with `tools.agent.make_link({ name, days 
 made ahead; `tools.agent.revoke({ connection })` ends one app's sign-in at once, `tools.agent.revoke({ link })` a link
 and every agent through it. Settings, You shows the same, with Revoke.
 
+## The business's own skills (base:skills)
+
+Skills an agent follows that belong to no plugin (how the business writes its weekly report, a client's tone of
+voice) live in the app itself, not in a folder: turn the part on with `singular enable skills`, commit it, and
+Settings, Skills lists them. Each is a skill in the shared format: a name (lower case letters, digits and dashes,
+never `singular`, `using-singular` or `docs`), when to use it, the know-how in Markdown, and any other text files
+beside it (`references/order.md`). They are kept in the app's database, so they live on the real one and are backed
+up with it; a change is live at once, with no merge.
+
+- **Agents get them** the way they get a plugin's: `search` lists each by its own name (no plugin before it) and
+  `search({ read: "weekly-report" })` gives it whole (`"weekly-report/references/order.md"` one of its files); MCP
+  resources at `skill://weekly-report`, and the skills extension (`skills/list`, `skills/get`). An agent on a VM or
+  in a chat app that adds the Singular as a tool server finds the same skills everywhere.
+- **Who**: every member (and their agents) reads them; guests, users and a link that does not reach `skills` never
+  see them. The owner and admins add, change and remove them, in Settings, Skills or through tools, since every
+  agent follows what a skill says: `tools.skills.list()`, `tools.skills.get({ name })`,
+  `tools.skills.save({ name, description, body, files })` (or a whole SKILL.md as `text`; a file set to `null` goes;
+  `was` renames one) and `tools.skills.remove({ name })`. Each change is a line in Activity.
+- **Skills from GitHub repos.** A skill kept in a repo reaches every agent by itself: add the repo as a source
+  (Settings, Skills, Add a repo, or `tools.skills.add_source({ repo: "acme/skills", folder: "skills", ref, account })`).
+  Every folder with a `SKILL.md` under that folder (the whole repo when none) becomes a skill here, with the text files
+  beside it, at that branch or tag (its default branch when none). A public repo needs no account; a private one names
+  a GitHub account in Settings, Accounts allowed to `api.github.com` (`account: "github"`, or `"github:work"` for the
+  one labelled work). Each source is read every hour (only when its newest commit changed) and at once with Sync now
+  or `tools.skills.sync({ source? })`; `tools.skills.sources()` says when each was read, what it gave and what went
+  wrong. A repo's skills are changed in the repo, never here; a name the app or another source already has stays
+  theirs (the source says it left one out); `tools.skills.remove_source({ source })` stops one and its skills go. The
+  same repo can be a source of every Singular you have: your own general skills reach each owner's agents, beside
+  that owner's own.
+- **Skills that start by themselves.** An agent app such as Claude Code starts only the skills it finds on its own
+  machine, by their description; a tool server's skills it reads only when told. `singular skills sync` writes one
+  small pointer skill per skill the Singular serves (the plugins', the business's own, Singular's; not the docs) into
+  `~/.claude/skills` (or `--to <folder>`): the real one's description, and a line saying to read it whole through the
+  connection (`search({ read })` or `skill://<name>`). Run it in the repo, or on any machine signed in with
+  `singular login <address>` as `singular skills sync --at <address>`; on an exe.dev VM, `--at` its integration's
+  address, which adds the VM's pass ([exe-dev.md](exe-dev.md)). Each pointer is named `<business>-<skill>`
+  (`--prefix` another start) and may name the agent app's own name for the server (`--server singular-acme`). Run it
+  again to refresh: changed ones are rewritten, gone ones removed, and a folder it did not make (no
+  `.singular-pointer` in it) is never touched. `singular skills read <name> [--at <address>]` prints one whole, for a
+  machine with no connection set up. Both use `tools.agent.skills({ read? })`, which any agent can call too.
+- **Moving skills over** from another place: an agent reads each SKILL.md and its files there and saves them here
+  with `tools.skills.save({ text, files })`, one call each.
+
+A skill only for one plugin's users stays in that plugin's `skills/` folder (it follows the plugin's share).
+
 ## Keys for scripts and devices
 
 A script, a CI job, a phone app or a headset that cannot sign in in a browser uses a key. A key is always tied to one

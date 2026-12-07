@@ -78,6 +78,13 @@ A pass is one agent link and one key, both named after the VM:
 - **Renew** before the end date: make a new pass for the VM, add the new integration (a new name, or remove the old one
   first), and revoke the old link.
 
+## Skills on the VM
+
+Claude Code starts only the skills it finds on the VM. On the VM, `npx @eliasstravik/singular skills sync --at
+https://<integration>.int.exe.xyz` writes a small pointer in `~/.claude/skills` for each skill your Singular serves
+(the integration adds the pass, so no sign-in is kept on the VM); run it again to refresh. See
+[agents.md](agents.md), "The business's own skills".
+
 ## When it does not work
 
 - **401, "Sign in first."**: the key ended or was revoked. Make a new pass.
