@@ -38,6 +38,7 @@
   "plugins/001-plugins.sql": "8d74008bb9787364962b2815edfaa15cc6d6cb4325b177b709ef710c87bac491",
   "plugins/002-permissions.sql": "b518b1fe2a0b4c44f45f4722c423d0d77f548ff92a3ad8ee58437849ebb70178",
   "plugins/003-permission-scope.sql": "4d68bc19e570003c77ec518c39b2fbdcb04df22608ce1e0ceb730ec30669b392",
+  "services/001-services.sql": "906fe683c8b93970279f11238471c8594b6ba264c17cceaa53468e876b78afb1",
   "triggers/001-triggers.sql": "def1d162f71098b71c76dbfdc7e26f5cbd82e6c7697669885cfabcad76f54d19",
   "triggers/002-claims.sql": "820f4d5b676006ed80ec02b6e655d0fe6426144b2740ed55a0db41b40bf0ee46",
   "triggers/003-request-id.sql": "50bc54304f965cce4684f7115f60ed8e98cee118a69343b348bb5c50d4da9fc6",

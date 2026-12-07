@@ -15,10 +15,11 @@ const PKG_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..")
 const TEMPLATE = path.join(PKG_DIR, "template")
 /** The base plugins a new repo starts with, in order: each one's own Settings and powers go with it if left out. */
 /** The base pack in its order. Users (the people the business serves) and Live (pages that update by themselves) are off until asked for. */
-export const BASE_ALL = ["storage", "members", "accounts", "mail", "users", "live", "triggers", "activity", "ui", "agent", "clients", "plugins", "hosting"]
+export const BASE_ALL = ["storage", "members", "accounts", "services", "mail", "users", "live", "triggers", "activity", "ui", "agent", "clients", "plugins", "hosting"]
 /** What can be added with --with (new) or enable, and what each brings along. */
-export const OPTIONAL: Record<string, string[]> = { users: ["users", "live"], live: ["live"], clients: ["clients", "live"] }
-export const BASE_ON = BASE_ALL.filter((b) => !Object.keys(OPTIONAL).includes(b))
+/** Services is on in a new repo; an older one adds it with enable services. */
+export const OPTIONAL: Record<string, string[]> = { users: ["users", "live"], live: ["live"], clients: ["clients", "live"], services: ["services"] }
+export const BASE_ON = BASE_ALL.filter((b) => !["users", "live", "clients"].includes(b))
 
 /** The base pack's lines with these optional parts in their places; a name that is not one is refused. */
 export function basePack(withParts: string[] = []): string[] {
@@ -348,12 +349,10 @@ export function enableParts(root: string, parts: string[], dryRun = false): { ok
   const file = path.join(root, brand.config)
   const c = JSON.parse(fs.readFileSync(file, "utf8"))
   const have = new Set<string>((c.plugins ?? []).filter((p: string) => p.startsWith(brand.base)).map((p: string) => p.slice(brand.base.length)))
-  let want: string[]
-  try {
-    want = basePack([...parts, ...Object.keys(OPTIONAL).filter((o) => have.has(o))])
-  } catch (e: any) {
-    return { ok: false, message: e.message }
-  }
+  const bad = parts.filter((w) => !OPTIONAL[w])
+  if (bad.length) return { ok: false, message: `"${bad.join(", ")}" is not something to add: ${Object.keys(OPTIONAL).join(" or ")}.` }
+  // Only what was asked for (and what it brings along): a base part the repo left out on purpose stays out.
+  const want = BASE_ALL.filter((b) => parts.some((w) => OPTIONAL[w]!.includes(b)))
   const added = want.filter((b) => !have.has(b))
   if (!added.length) return { ok: true, message: `${parts.join(" and ")} ${parts.length === 1 ? "is" : "are"} on already.`, added }
   if (dryRun) return { ok: true, message: `Would add ${added.map((a) => brand.base + a).join(", ")} to ${brand.config}.`, added }

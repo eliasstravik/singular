@@ -12,10 +12,10 @@ const FRAMEWORK = path.basename(PKG) === "runtime" ? path.dirname(PKG) : PKG
 export const BIN = path.join(FRAMEWORK, "bin", "singular.js")
 
 /** A throwaway repo: singular.json listing Storage and these plugins, each a map of file → text. */
-export function repo(plugins: Record<string, Record<string, string>>, opts: { name?: string; extra?: string[]; people?: boolean; accounts?: boolean; triggers?: boolean; users?: boolean; live?: boolean } = {}): string {
+export function repo(plugins: Record<string, Record<string, string>>, opts: { name?: string; extra?: string[]; people?: boolean; accounts?: boolean; services?: boolean; triggers?: boolean; users?: boolean; live?: boolean } = {}): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "singular-test-"))
   const base = opts.people
-    ? ["base:storage", "base:members", ...(opts.accounts || opts.users ? ["base:accounts"] : []), ...(opts.users ? ["base:mail", "base:users"] : []), ...(opts.triggers ? ["base:triggers", "base:activity"] : []), ...(opts.live || opts.users ? ["base:live"] : []), "base:ui", "base:agent", "base:plugins"]
+    ? ["base:storage", "base:members", ...(opts.accounts || opts.services || opts.users ? ["base:accounts"] : []), ...(opts.services ? ["base:services"] : []), ...(opts.users ? ["base:mail", "base:users"] : []), ...(opts.triggers ? ["base:triggers", "base:activity"] : []), ...(opts.live || opts.users ? ["base:live"] : []), "base:ui", "base:agent", "base:plugins"]
     : ["base:storage"]
   fs.writeFileSync(path.join(root, "singular.json"), JSON.stringify({ name: opts.name ?? "Acme", plugins: [...base, ...Object.keys(plugins).map((p) => `./plugins/${p}`), ...(opts.extra ?? [])] }))
   for (const [name, files] of Object.entries(plugins)) write(root, `plugins/${name}`, files)

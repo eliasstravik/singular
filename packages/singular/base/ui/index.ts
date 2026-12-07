@@ -93,6 +93,7 @@ const SECTIONS = [
   { id: "members", title: serverText("server.ui.members") },
   { id: "users", title: serverText("server.ui.users") },
   { id: "accounts", title: serverText("server.ui.accounts") },
+  { id: "services", title: serverText("server.ui.services") },
   { id: "mail", title: serverText("server.ui.mail") },
   { id: "system", title: serverText("server.ui.system") },
   { id: "clients", title: serverText("server.ui.clients") },
@@ -294,7 +295,7 @@ export default plugin({
       const out: BasePage[] = []
       if (has("plugins")) out.push({ name: "plugins", title: serverText("server.ui.plugins"), path: "/plugins" })
       for (const s of SECTIONS) {
-        const open = s.id === "you" || (s.id === "members" ? has("members") && person.role !== "Guest" : s.id === "system" ? isAdmin(person) : s.id === "clients" ? has("clients") && isAdmin(person) : has(s.id) && (s.id !== "activity" || isAdmin(person)))
+        const open = s.id === "you" || (s.id === "members" || s.id === "services" ? has(s.id) && person.role !== "Guest" : s.id === "system" ? isAdmin(person) : s.id === "clients" ? has("clients") && isAdmin(person) : has(s.id) && (s.id !== "activity" || isAdmin(person)))
         if (open) out.push({ name: s.id === "you" ? "settings" : s.id, title: s.id === "you" ? serverText("server.ui.settings") : s.title, path: `/settings/${s.id}` })
       }
       return out
@@ -373,6 +374,7 @@ export default plugin({
         // The people the business serves: the team (never a guest); how mail is sent: owner and admins.
         if (s.id === "users") return has("users") && person.role !== "Guest"
         if (s.id === "mail") return has("mail") && isAdmin(person)
+        if (s.id === "services") return has("services") && has("accounts") && person.role !== "Guest"
         // The business's apps, stations and connectors: owner and admins.
         if (s.id === "clients") return has("clients") && isAdmin(person)
         return has(s.id) && (s.id !== "activity" || isAdmin(person))

@@ -159,6 +159,11 @@ export type ToolDef<I = any, O = any> = {
   activity?: false | ((input: I, result: O) => string)
   /** Its label was guessed, not set (a wrapped tool nobody labelled): check lists it, so its maker sets it once. */
   guessed?: true
+  /**
+   * Who sees and calls it, when not everyone its roles allow: a service added at runtime shows only to the people who
+   * hold one of its accounts (everyone's, or their own). Search leaves it out for the others, and a call is refused.
+   */
+  shown?: (person: Person) => boolean
 }
 
 /** One plugin's corner of the database. Every statement runs as the plugin's own role, in its own schema. */
@@ -282,6 +287,8 @@ export type PluginCtx = {
   need: <T = any>(name: string) => T | undefined
   /** Add a tool from code, as a tools/ file would. */
   tool: (name: string, def: ToolDef) => void
+  /** Take away a tool added from code (a service removed at runtime). */
+  untool: (name: string) => void
   /** Run before every tool call, for every plugin; a throw (a Refusal) stops the call. Members checks Share here. */
   guard: (fn: (call: CallInfo) => Promise<void> | void) => void
   /** Run after every tool call that ran (not a dry run, not one a guard stopped), with how it went. Activity writes here. */

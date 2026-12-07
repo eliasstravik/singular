@@ -1144,6 +1144,7 @@
   "server.ui.members": "Members",
   "server.ui.users": "Users",
   "server.ui.accounts": "Accounts",
+  "server.ui.services": "Services",
   "server.ui.mail": "Mail",
   "server.ui.system": "System",
   "server.ui.clients": "Clients",

@@ -302,8 +302,8 @@ export class Keys {
       title: i.title,
       service: i.service,
       allow,
-      header: i.header,
       // Signing in again names only the account: what it signs in with stays as it was given.
+      header: i.header ?? had?.header,
       scope: i.scope ?? had?.scope,
       authorize: i.authorize ?? had?.authorize,
       token: i.token ?? had?.token,

@@ -57,6 +57,35 @@ export type AccountsApi = {
   revoke: () => Promise<{ title: string; where: string; forWhom: string }[]>
   /** Read the vault's states now. */
   sync: () => Promise<void>
+  /** Add an account record and make its sign-in link, as the add tool does (the person's rights checked there). */
+  add: (input: AddInput, person: Person) => Promise<{ id: string; name: string; title: string; label?: string; link: string; endsAt: string; message: string }>
+  /** Every record, for another base plugin (Services): never a key. */
+  records: () => Promise<{ id: string; name: string; title: string; kind: string; forMember: string; label: string; state: string; service: string }[]>
+  /** The record a person's call uses (their own of that name, else everyone's; by label when several): refused with the way to sign in when it is missing or not signed in. */
+  pick: (name: string, person: Person | undefined, label?: string) => Promise<{ id: string; title: string }>
+  /** One request with a record's key, through the vault, written down as one use of that plugin. */
+  send: (handle: string, url: string, init: { method?: string; headers?: Record<string, string>; body?: string }, by: { plugin: PluginInfo; person?: Person; via?: Via; trigger?: string }) => Promise<Response>
+  /** Run when the records change (added, removed, signed in, signed out): the account names it touched, or all. One per plugin. */
+  onChanged: (plugin: string, fn: (names?: string[]) => Promise<void> | void) => void
+  /** Another base plugin uses these accounts too (Services, by the services added at runtime): it shows in "used by". */
+  usesAlso: (plugin: string, names: () => string[]) => void
+}
+
+/** What adding an account takes: the add tool's input. */
+export type AddInput = {
+  title: string
+  label?: string
+  name?: string
+  kind: Kind
+  address: string
+  for?: "everyone" | "me"
+  addresses?: string[]
+  header?: string
+  scope?: string
+  authorize?: string
+  token?: string
+  /** Other account names whose app entry this one may use (Gmail, Calendar and Drive share one Google app entry). */
+  shareWith?: string[]
 }
 
 /** A service's own switches, by the name plugins call it. */
@@ -89,14 +118,18 @@ export default plugin({
         return undefined
       }
     }
+    /** Other base plugins' accounts that no plugin.json names (Services: the services added at runtime). */
+    const also = new Map<string, () => string[]>()
     /** The plugins whose plugin.json names an account, by title. */
-    const usedBy = (name: string) => ctx.plugins().filter((p) => manifestOf(p)?.accounts?.includes(name))
+    const usedBy = (name: string) => ctx.plugins().filter((p) => manifestOf(p)?.accounts?.includes(name) || also.get(p.name)?.().includes(name))
     const nameOf = async (id: string) => (id ? ((await people()?.person(id))?.name ?? "someone who has left") : "")
 
     // The names that have at least one record, kept here for the loader's sync question "what is missing".
     let known = new Set<string>()
-    const remember = async () => {
+    const changes = new Map<string, (names?: string[]) => Promise<void> | void>()
+    const remember = async (names?: string[]) => {
       known = new Set((await db().query<{ name: string }>("select distinct name from accounts")).map((r) => r.name))
+      for (const fn of changes.values()) await Promise.resolve(fn(names)).catch((e: any) => ctx.log(`after an account changed: ${e?.message ?? e}`))
     }
 
     const rows = () => db().query<Row>("select id, name, title, kind, for_member, service, allow, state, why, made_by, label from accounts order by title, for_member, label")
@@ -162,6 +195,7 @@ export default plugin({
             await db().query("update accounts set state = $2, why = $3, connected_at = case when $2 = 'connected' then now() else connected_at end, expires_at = $4 where id = $1", [r.id, state, k?.why ?? (k ? null : "The vault no longer holds it."), k?.expiresAt ?? null])
             if (state === "again" && r.state === "connected") await askAgain(r)
             if (state === "connected") await connected(r)
+            else await remember([r.name])
           }
         } catch (e: any) {
           ctx.log(`could not read the vault: ${e?.message ?? e}`)
@@ -180,7 +214,7 @@ export default plugin({
     }
 
     const connected = async (r: Row) => {
-      await remember()
+      await remember([r.name])
       // Plugins that use it load again: their wraps/ tools can be read now, and nothing is missing.
       for (const p of usedBy(r.name)) if (p.from !== "base") await ctx.reload(p.name)
     }
@@ -312,11 +346,13 @@ export default plugin({
      * business's own, and the person's own when it is theirs. The vault takes one that signs in at the same place, so
      * the app entry is typed once and every other account's link is only the service's sign-in.
      */
-    const sharesAppWith = async (kind: string, name: string, forMember: string, id: string): Promise<string[] | undefined> => {
+    const sharesAppWith = async (kind: string, name: string, forMember: string, id: string, family: string[] = []): Promise<string[] | undefined> => {
       if (kind !== "app") return undefined
-      const rs = await db().query<{ id: string }>("select id from accounts where name = $1 and kind = 'app' and id <> $2 and (for_member = '' or for_member = $3) order by for_member desc, label", [name, id, forMember])
+      const rs = await db().query<{ id: string }>("select id from accounts where (name = $1 or name = any($4::text[])) and kind = 'app' and id <> $2 and (for_member = '' or for_member = $3) order by (name = $1) desc, for_member desc, label", [name, id, forMember, family])
       return rs.map((r) => r.id)
     }
+    /** The other names whose app entry this name's accounts share: what Services says (Gmail, Calendar, Drive). */
+    const familyOf = (name: string): string[] => ctx.need<{ familyOf: (name: string) => string[] }>("services")?.familyOf(name) ?? []
 
     /** A request with one record's key (a handle), through the vault, written down as one use. */
     const sendAs = async (p: PluginInfo, handle: string, url: string, init: { method?: string; headers?: Record<string, string>; body?: string }, person?: Person, via?: Via, trigger?: string, pass?: Pass) => {
@@ -424,6 +460,42 @@ export default plugin({
       },
     })
 
+    /** Add an account record and make its sign-in link: the add tool, and Services adding a service. */
+    const addAccount = async (i: AddInput, person: Person) => {
+    may(person)
+    const forMe = i.for === "me" || (!i.for && !isAdmin(person))
+    if (!forMe && !isAdmin(person)) throw new Refusal("not_allowed", "Only owners and admins add an account for everyone. Add your own with for: me.")
+    const title = String(i.title).trim().slice(0, 80)
+    const name = String(i.name ?? title)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^[^a-z]+|-+$/g, "")
+      .slice(0, 40)
+    if (!title || !name) throw new Refusal("bad_input", "Give the account a title, like Bookkeeping.")
+    let service: URL
+    try {
+      service = new URL(String(i.address))
+      if (!/^https?:$/.test(service.protocol)) throw new Error()
+    } catch {
+      throw new Refusal("bad_input", `"${i.address}" is not a service's address: it starts with https://.`)
+    }
+    const forMember = forMe ? person.id : ""
+    const label = String(i.label ?? "")
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 30)
+    if (await db().one("select 1 from accounts where name = $1 and for_member = $2 and label = $3", [name, forMember, label])) throw new Refusal("bad_input", `There is a ${name} account${label ? ` labelled "${label}"` : ""} ${forMe ? "of yours" : "for everyone"} already. Sign in to it again, remove it first, or give this one a label (like "work").`)
+    const allow = Array.isArray(i.addresses) && i.addresses.length ? i.addresses.map((a: unknown) => String(a).toLowerCase().trim()).filter(Boolean) : [hostOf(service.href)]
+    for (const a of allow) if (!/^[a-z0-9.-]+(:\d{1,5})?$/.test(a)) throw new Refusal("bad_input", `"${a}" is not an address a key may go to: a host, or host:port.`)
+    const id = "acct_" + randomBytes(12).toString("base64url")
+    const link = await vault().link({ handle: id, kind: i.kind, title, service: service.href, allow, header: i.header, scope: i.scope, authorize: i.authorize, token: i.token, clients: await sharesAppWith(i.kind, name, forMember, id, [...(i.shareWith ?? []), ...familyOf(name)]), mark: business(), address: ctx.address() })
+    await db().query("insert into accounts (id, name, title, kind, for_member, service, allow, made_by, label) values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)", [id, name, title, i.kind, forMember, service.href, JSON.stringify(allow), person.id, label])
+    await remember([name])
+    return { id, name, title, ...(label ? { label } : {}), link: link.link, endsAt: link.endsAt, message: `Open this link in your browser to sign in to ${title}. It works once, for ${LINK_MINUTES} minutes. Plugins name it as "${name}"${label ? `; a call picks this one as "${label}"` : ""}.` }
+    }
+
     ctx.tool("add", {
       does: "Edit",
       activity: (i: any, r: any) => `added the account ${r?.title ?? i.title}${i.for === "me" ? " for themselves" : ""}`,
@@ -446,40 +518,7 @@ export default plugin({
         },
         required: ["title", "kind", "address"],
       },
-      run: async (i: any, tc) => {
-        may(tc.person)
-        const forMe = i.for === "me" || (!i.for && !isAdmin(tc.person))
-        if (!forMe && !isAdmin(tc.person)) throw new Refusal("not_allowed", "Only owners and admins add an account for everyone. Add your own with for: me.")
-        const title = String(i.title).trim().slice(0, 80)
-        const name = String(i.name ?? title)
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/^[^a-z]+|-+$/g, "")
-          .slice(0, 40)
-        if (!title || !name) throw new Refusal("bad_input", "Give the account a title, like Bookkeeping.")
-        let service: URL
-        try {
-          service = new URL(String(i.address))
-          if (!/^https?:$/.test(service.protocol)) throw new Error()
-        } catch {
-          throw new Refusal("bad_input", `"${i.address}" is not a service's address: it starts with https://.`)
-        }
-        const forMember = forMe ? tc.person.id : ""
-        const label = String(i.label ?? "")
-          .toLowerCase()
-          .trim()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/^-+|-+$/g, "")
-          .slice(0, 30)
-        if (await db().one("select 1 from accounts where name = $1 and for_member = $2 and label = $3", [name, forMember, label])) throw new Refusal("bad_input", `There is a ${name} account${label ? ` labelled "${label}"` : ""} ${forMe ? "of yours" : "for everyone"} already. Sign in to it again, remove it first, or give this one a label (like "work").`)
-        const allow = Array.isArray(i.addresses) && i.addresses.length ? i.addresses.map((a: unknown) => String(a).toLowerCase().trim()).filter(Boolean) : [hostOf(service.href)]
-        for (const a of allow) if (!/^[a-z0-9.-]+(:\d{1,5})?$/.test(a)) throw new Refusal("bad_input", `"${a}" is not an address a key may go to: a host, or host:port.`)
-        const id = "acct_" + randomBytes(12).toString("base64url")
-        const link = await vault().link({ handle: id, kind: i.kind, title, service: service.href, allow, header: i.header, scope: i.scope, authorize: i.authorize, token: i.token, clients: await sharesAppWith(i.kind, name, forMember, id), mark: business(), address: ctx.address() })
-        await db().query("insert into accounts (id, name, title, kind, for_member, service, allow, made_by, label) values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)", [id, name, title, i.kind, forMember, service.href, JSON.stringify(allow), tc.person.id, label])
-        await remember()
-        return { id, name, title, ...(label ? { label } : {}), link: link.link, endsAt: link.endsAt, message: `Open this link in your browser to sign in to ${title}. It works once, for ${LINK_MINUTES} minutes. Plugins name it as "${name}"${label ? `; a call picks this one as "${label}"` : ""}.` }
-      },
+      run: (i: any, tc) => addAccount(i, tc.person),
     })
 
     /** The plugin that says how a pasted-key account is added (its plugin.json's keys), and how. */
@@ -536,7 +575,7 @@ export default plugin({
         const r = await row(i.id)
         if (!r || (r.for_member && r.for_member !== tc.person.id && !isAdmin(tc.person))) throw new Refusal("bad_input", "There is no such account.")
         if (r.for_member ? r.for_member !== tc.person.id : !isAdmin(tc.person)) throw new Refusal("not_allowed", r.for_member ? `Only ${await nameOf(r.for_member)} signs in to their own account.` : "Only owners and admins sign in to an account for everyone.")
-        const link = await vault().link({ handle: r.id, kind: r.kind, title: r.title, service: r.service, allow: r.allow, clients: await sharesAppWith(r.kind, r.name, r.for_member, r.id), mark: business(), address: ctx.address() })
+        const link = await vault().link({ handle: r.id, kind: r.kind, title: r.title, service: r.service, allow: r.allow, clients: await sharesAppWith(r.kind, r.name, r.for_member, r.id, familyOf(r.name)), mark: business(), address: ctx.address() })
         return { id: r.id, link: link.link, endsAt: link.endsAt, message: `Open this link in your browser to sign in to ${r.title} again. It works once, for ${LINK_MINUTES} minutes.` }
       },
     })
@@ -587,7 +626,7 @@ export default plugin({
         if (!r.for_member && !isAdmin(tc.person)) throw new Refusal("not_allowed", "Only owners and admins remove an account for everyone.")
         await vault().remove(r.id)
         await db().query("delete from accounts where id = $1", [r.id])
-        await remember()
+        await remember([r.name])
         return { removed: r.title, message: `${r.title} is removed. Change its key at ${new URL(r.service).host} too if it should stop working there.` }
       },
     })
@@ -722,6 +761,17 @@ export default plugin({
         return out
       },
       sync,
+      add: (i, person) => addAccount(i, person),
+      records: async () => (await rows()).map((r) => ({ id: r.id, name: r.name, title: r.title, kind: r.kind, forMember: r.for_member, label: r.label, state: r.state, service: r.service })),
+      pick: async (name, person, label) => {
+        const r = await recordFor(name, person, label)
+        if (!r) throw new Refusal("needs_sign_in", `There is no ${name} account here yet. Add it in Settings, Services.`, { account: name, link: `${ctx.address()}/settings/services` })
+        if (r.state !== "connected") throw new Refusal("needs_sign_in", `${r.title} needs sign-in again. Sign in in Settings, Accounts.`, { account: name, link: `${ctx.address()}${settingsLink(r.id)}` })
+        return { id: r.id, title: r.title }
+      },
+      send: (handle, url, init, by) => sendAs(by.plugin, handle, url, init, by.person, by.via, by.trigger),
+      onChanged: (plugin, fn) => void changes.set(plugin, fn),
+      usesAlso: (plugin, names) => void also.set(plugin, names),
     } satisfies AccountsApi)
 
     ctx.onLoad(async (p) => {
