@@ -57,6 +57,7 @@ test("nothing that ships changed: no release", () => {
   const { dir, v, merge } = scratch()
   merge("README.md", "Docs (#16)")
   merge("packages/singular/test/a.test.ts", "A test (#17)")
+  merge("packages/singular/CHANGELOG.md", "A note (#18)")
   const p = plan(dir)
   assert.equal(p.ships, false)
   assert.equal(p.last, v)

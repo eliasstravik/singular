@@ -10,9 +10,12 @@ import { fileURLToPath } from "node:url"
 
 /** The four packages on the registry, all at one version. */
 export const PACKAGES = ["singular", "client", "create-singular-app", "create-singular"] as const
-/** A change under one of these ships: a release follows (tests ship nothing). */
+/** A change under one of these ships: a release follows (tests ship nothing; a changelog note alone waits for one). */
 export const SHIPS = (file: string) =>
-  (/^packages\/(singular|client|create-singular-app|create-singular)\//.test(file) && !/^packages\/[^/]+\/test\//.test(file)) || file === "plugin.json"
+  (/^packages\/(singular|client|create-singular-app|create-singular)\//.test(file) &&
+    !/^packages\/[^/]+\/test\//.test(file) &&
+    file !== "packages/singular/CHANGELOG.md") ||
+  file === "plugin.json"
 
 /** 0.1.21 → 0.1.22, never a minor or a major. */
 export function raise(version: string): string {
