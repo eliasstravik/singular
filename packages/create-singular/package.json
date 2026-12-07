@@ -1,6 +1,6 @@
 {
   "name": "@eliasstravik/create-singular",
-  "version": "0.1.22",
+  "version": "0.1.23",
   "description": "Starts a business's repo: npm create @eliasstravik/singular acme. The same as singular new acme.",
   "license": "MIT",
   "repository": {
@@ -23,7 +23,7 @@
     "create-singular": "./bin/create-singular.js"
   },
   "dependencies": {
-    "@eliasstravik/singular": "0.1.22"
+    "@eliasstravik/singular": "0.1.23"
   },
   "files": [
     "bin",

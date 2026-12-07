@@ -6,6 +6,11 @@ version once, by 0.0.1, and writes each entry from the merged pull requests' tit
 
 ## [Unreleased]
 
+## [0.1.23] - 2026-12-07
+
+- Speed: merge to live (#18)
+- Releases reach every app: one list of apps, told of each release and next build (#22)
+
 - Merged means live in minutes: every merge to main is on npm at once as a `next` build, and a new repo's "Update
   Singular" workflow takes each one as a pull request that runs its checks and merges by itself
   (`SINGULAR_UPDATE_TOKEN` lets its own checks run). `singular update next` takes it by hand.
