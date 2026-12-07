@@ -166,7 +166,7 @@ test("dev has no backups and no owner link; the safe start loads only the base p
     await safe.start()
     assert.deepEqual(
       safe.plugins().map((p) => p.name),
-      ["storage", "members", "approvals", "ui", "agent", "plugins", "hosting"],
+      ["storage", "members", "ui", "agent", "plugins", "hosting"],
     )
     const sys = (await safe.call("ui.system", {}, OWNER)) as any
     assert.equal(sys.hosting.timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone)

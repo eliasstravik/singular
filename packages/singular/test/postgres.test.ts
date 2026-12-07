@@ -109,8 +109,7 @@ export default trigger({ title: "Ping", on: { event: "notes.ping" }, does: "Edit
         await c.connect()
         try {
           assert.equal((await c.query("select count(*)::int as n from singular_storage.applied where plugin = 'notes' and kind = 'migrations'")).rows[0].n, 1, "the migration ran once")
-          // The owner's yes, as Approvals would record it.
-          await c.query("update plugin_triggers.triggers set approved_hash = hash, approved_by = 'owner', approved_at = now()")
+          // A trigger in the repo runs: nothing waits for the owner's yes.
           const ta = a.need<any>("triggers")
           const tb = b.need<any>("triggers")
           for (let n = 0; n < 50; n++) await ta.emit("notes", "notes.ping", { n })

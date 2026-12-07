@@ -231,7 +231,7 @@ test("the installable app: the whole Singular's manifest, one plugin's page as i
     assert.equal(pm.start_url, "/bookings?app=bookings")
     // The page names the app it installs as.
     assert.match((await b.go("/bookings")).text, /<link rel="manifest" href="\/_ui\/app\/bookings\.webmanifest" crossorigin="use-credentials">/)
-    assert.match((await b.go("/approvals")).text, /<link rel="manifest" href="\/_ui\/app\.webmanifest"/)
+    assert.match((await b.go("/settings")).text, /<link rel="manifest" href="\/_ui\/app\.webmanifest"/)
     assert.match((await new Browser(s.address).go("/sign-in")).text, /rel="apple-touch-icon" href="\/_ui\/icon\/app-180\.png"/)
     assert.equal((await b.call("ui.plugin", { plugin: "bookings" })).result.app, true)
     // Icons: PNGs of the asked size, and SVG.
@@ -243,7 +243,8 @@ test("the installable app: the whole Singular's manifest, one plugin's page as i
     assert.match(await (await fetch(`${s.address}/_ui/icon/app.svg`)).text(), /^<svg/)
     const sw = await fetch(`${s.address}/_ui/sw.js`)
     assert.equal(sw.headers.get("service-worker-allowed"), "/")
-    assert.match(await sw.text(), /Something is waiting for you/)
+    const worker = await sw.text()
+    assert.doesNotMatch(worker, /Something is waiting for you|approvals|"push"/, "nothing waits: the app's worker shows no nudge")
   } finally {
     await s.close()
   }
@@ -268,53 +269,31 @@ const until = async (ok: () => boolean) => {
   for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 20))
 }
 
-test("the nudge: an approval waiting sends an empty push, signed by the vault's own key, to the push services only", async () => {
+test("the nudge: members have none (nothing waits for them); the vault's push is signed by its own key, to the push services only", async () => {
   const push = await pushService()
   const s = await real(4740, { vault: { pushHosts: [`127.0.0.1:${push.port}`] } })
   try {
     const b = await owner(s)
-    const n = await b.call("ui.nudges")
-    assert.match(n.result.key, /^[A-Za-z0-9_-]{87}$/)
-    assert.ok((await b.call("ui.nudge_on", { endpoint: `${push.url}/send/abc` })).ok)
-    assert.equal((await b.call("ui.nudges", { endpoint: `${push.url}/send/abc` })).result.here, true)
-    const me = (await b.call("members.me")).result
-    const approvals = s.loader.need<any>("approvals")
-    const person = (id: string) => s.loader.need<any>("people").person(id)
-    const ask = async (id: string, about: string) => approvals.ask({ tool: "bookings.book", input: {}, person: await person(id), answeredBy: "self", about })
-    await ask(me.id, "Look at this")
+    for (const tool of ["ui.nudges", "ui.nudge_on", "ui.nudge_off"]) assert.equal((await b.call(tool, { endpoint: `${push.url}/send/abc` })).ok, false, tool)
+    // The push a user's installed app gets (Users' notify): empty, signed with the vault's key, for this push service.
+    const v = vaultClient()!
+    const key = await v.pushKey()
+    assert.match(key, /^[A-Za-z0-9_-]{87}$/)
+    assert.equal((await v.push(`${push.url}/send/abc`, "mailto:nobody@invalid")).ok, true)
     await until(() => push.got.length > 0)
     assert.equal(push.got.length, 1)
     assert.equal(push.got[0]!.path, "/send/abc")
     assert.equal(push.got[0]!.length, 0, "the push carries nothing")
-    // Signed with the vault's key, for this push service.
     const m = /^vapid t=([^.]+)\.([^.]+)\.([^,]+), k=(.+)$/.exec(push.got[0]!.auth)!
-    assert.equal(m[4], n.result.key)
+    assert.equal(m[4], key)
     const raw = Buffer.from(m[4]!, "base64url")
-    const key = createPublicKey({ key: { kty: "EC", crv: "P-256", x: raw.subarray(1, 33).toString("base64url"), y: raw.subarray(33).toString("base64url") }, format: "jwk" })
-    assert.ok(verify("sha256", Buffer.from(`${m[1]}.${m[2]}`), { key, dsaEncoding: "ieee-p1363" }, Buffer.from(m[3]!, "base64url")))
+    const pub = createPublicKey({ key: { kty: "EC", crv: "P-256", x: raw.subarray(1, 33).toString("base64url"), y: raw.subarray(33).toString("base64url") }, format: "jwk" })
+    assert.ok(verify("sha256", Buffer.from(`${m[1]}.${m[2]}`), { key: pub, dsaEncoding: "ieee-p1363" }, Buffer.from(m[3]!, "base64url")))
     assert.equal(JSON.parse(Buffer.from(m[2]!, "base64url").toString()).aud, push.url)
-    // At most one a minute for one person.
-    await ask(me.id, "And this")
-    await new Promise((r) => setTimeout(r, 100))
-    assert.equal(push.got.length, 1)
-
-    // A browser that is gone is forgotten.
-    const { result } = await b.call("members.invite", { email: "kaj@acme.example", role: "Member" })
-    const kaj = new Browser(s.address)
-    await kaj.go(result.link, { name: "Kaj", password: PW })
-    assert.ok((await kaj.call("ui.nudge_on", { endpoint: `${push.url}/gone/1` })).ok)
-    const kajId = (await kaj.call("members.me")).result.id
-    await ask(kajId, "For Kaj")
-    await until(() => push.got.length > 1)
-    let here = true
-    for (let i = 0; i < 50 && here; i++) {
-      here = (await kaj.call("ui.nudges", { endpoint: `${push.url}/gone/1` })).result.here
-      if (here) await new Promise((r) => setTimeout(r, 20))
-    }
-    assert.equal(here, false)
-
+    // A browser that is gone says so.
+    assert.equal((await v.push(`${push.url}/gone/1`, "mailto:nobody@invalid")).gone, true)
     // The vault sends nudges to the browsers' push services only.
-    await assert.rejects(vaultClient()!.push("http://169.254.169.254/latest", "mailto:x@y"), /not a browser's push service/)
+    await assert.rejects(v.push("http://169.254.169.254/latest", "mailto:x@y"), /not a browser's push service/)
   } finally {
     await s.close()
     await push.close()

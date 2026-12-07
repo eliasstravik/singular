@@ -59,9 +59,12 @@ export function readConfig(root: string): Config {
     for (const k of Object.keys(c)) if (!["name", "plugins", "feedback", "site", "runtimes"].includes(k)) problems.push(`"${k}" is not a field of ${brand.config} (it has: name, plugins, feedback, site).`)
   }
   if (problems.length) throw new ConfigError(`${brand.config}: ${problems.join(" ")}`)
-  // The Inbox became Approvals: an older config's "base:inbox" loads it.
-  return { name: c.name, ...(c.runtimes ? { runtimes: c.runtimes } : {}), plugins: c.plugins.map((p: string) => (p === `${brand.base}inbox` ? `${brand.base}approvals` : p)), ...(c.feedback ? { feedback: c.feedback } : {}), ...(c.site ? { site: c.site } : {}) }
+  // Approvals (once the Inbox) left the base pack: nothing waits for a yes. An older config's entry is passed over.
+  return { name: c.name, ...(c.runtimes ? { runtimes: c.runtimes } : {}), plugins: c.plugins.filter((p: string) => !GONE.includes(p)), ...(c.feedback ? { feedback: c.feedback } : {}), ...(c.site ? { site: c.site } : {}) }
 }
+
+/** Base plugins that left the pack: an older config may still name them. */
+const GONE = [`${brand.base}inbox`, `${brand.base}approvals`]
 
 const HOST = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/
 const AT = /^\/([a-z0-9][a-z0-9-]*(\/[a-z0-9][a-z0-9-]*)*)?$/

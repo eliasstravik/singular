@@ -11,8 +11,7 @@ The second argument of a tool's `run(input, ctx)`, and of a trigger's `run(job, 
 | `plugin` | This plugin's name. |
 | `mode` | `"dev"` or `"real"`. |
 | `via` | How the call came in: `"person"`, `"agent"` (their agent app) or `"public"` (someone outside, from a public page). |
-| `approved` | Set when the call runs from an approval: `{ id, by }` (the approval and who said yes, also when a standing yes let it run at once). It already has its yes. |
-| `trigger` | Set when a trigger's job made the call (`plugin.trigger`): it runs on its maker's yes to the code, with the rights of the member who started the job, or of its maker when it started on its own. |
+| `trigger` | Set when a trigger's job made the call (`plugin.trigger`): it runs once its code is in the repo, with the rights of the member who started the job, or of its maker when it started on its own. |
 | `link` | Set when someone outside called from a public page opened with a private link: what the plugin kept with it. |
 | `need` | `need(name)`: what another plugin offers by name (Members offers `"people"`), or undefined when it is not here. Only the base pack's plugins get anything: a repo's own plugin always gets undefined and reaches others through their tools. |
 | `db` | This plugin's own tables: `query(sql, params)` (rows), `one(sql, params)` (a row or undefined), `tx(fn)` (several statements, all or nothing). One statement at a time. In a user's call the row rules of `"tables"` hold (only their own rows); `asPlugin.query`/`asPlugin.one` (also on the `tx` handle) step outside them on purpose, and `singular check` lists each use. |
@@ -48,7 +47,7 @@ every such key that is still missing, with the same Add key. The key is one acco
 
 - An owner or admin saves it at once: the field posts straight to the vault's one-time form (30 minutes), never
   through a tool, an agent or the chat, and the page hears only "saved" and the key's last four.
-- A member's press asks the admins (an approval); an admin then adds it the same way.
+- A member's press is refused with whom to ask: an owner or admin adds it the same way.
 - Where the key may go is what `plugin.json` says, never the caller. Through an agent (a chat app's view is one) a
   missing key is added, never a working one replaced: that is the web app.
 - In a chat app that lets the view reach the site (a deployed Singular with a real https name), the field posts there;
@@ -86,7 +85,6 @@ An outside service allows so many calls a second or a minute. Name that in `plug
 | `input` | What started it: the event's data, or a webhook's `{ body, headers }`; null for a schedule. |
 | `step` | `step(name, fn)`: a named step. Its answer is kept, so a finished step is not run again, also after a restart; a failed one is tried again with growing waits, five times. |
 | `wait` | `wait(name, howLong)`: wait for a time (`"10 minutes"`, `"2 hours"`, `"1 day"`, milliseconds, or a date). Nothing runs meanwhile. |
-| `waitForYes` | `waitForYes(name, { title, about, from })`: wait for a person's yes on their Approvals page (the job's person, or with `from: "admins"` the owner and admins). True for yes. |
 | `slices` | `slices(name, fn)`: work through something big (10,000 rows) a slice at a time. `fn(at)` gets where the last slice stopped (null the first time), does one slice and answers where the next starts (the last id it did, a page number: at most 10 KB), or null when there is no more. Each slice's end is kept, so a failed slice, a restart or new code goes on from there. About every half minute the job steps aside between two slices, back on the queue behind what waits, so long jobs never hold every place (four run at once) and none comes near the queue's 15 minutes. Keep a slice under a minute. Answers how many slices ran. |
 | `each` | `each(name, items, fn, { size })`: every item of a list, `size` at a time (100 by default), as slices: `fn(slice, from)`. The list must be the same each run (`job.input`, or a step's answer; a step keeps at most 1 MB); for more, page through the rows with `slices`. Answers how many items. |
 | `call` | `call(tool, input)`: run a tool as the job's person, with their rights: the member who started it from a tool (a run by hand, or an event their call told), else the trigger's maker (a schedule, a webhook, an event outside anyone's call, or one a user or a device set off). A starter who left, or may no longer use the plugin, stops the job: it never runs as someone else. `triggers.jobs` says who started each run and who it ran as. A send, spend or delete only when the trigger's `does` names it (one kind, or a list like `["Spend", "Send"]`). Put it in a step so it does not run twice. |

@@ -87,8 +87,8 @@ something, tooltips and toasts stay. `packages/singular/test/no-popups.test.ts` 
 - The web app (the frame and every screen) is `packages/singular/ui/`, built into `packages/singular/base/ui/dist/`,
   which is committed and ships: after changing `ui/`, run `npm run build:ui -w packages/singular` (a test checks the
   build matches the source). `npm run typecheck:ui -w packages/singular` checks it.
-- Tests make throwaway repos in the system temp folder (`test/helpers.ts`; `repo(…, { people: true })` adds Members,
-  Approvals and the Agent connection); `singular dev` in a test uses a port of its own (`--port`), never 4100 (so does
+- Tests make throwaway repos in the system temp folder (`test/helpers.ts`; `repo(…, { people: true })` adds Members
+  and the Agent connection); `singular dev` in a test uses a port of its own (`--port`), never 4100 (so does
   `singular mcp`, which starts dev itself when none runs). The real mode (everyone signs in) is tried with `serve(loader, port)` from `src/dev.ts` on a `Loader` in mode `"real"`.
 - Accounts: `singular dev` starts the vault as its own process (keys in `.singular/vault/`); tests start it in the same
   process with `startVault` and point `SINGULAR_VAULT`/`SINGULAR_VAULT_TOKEN` at it, with a stand-in service on
@@ -130,15 +130,15 @@ something, tooltips and toasts stay. `packages/singular/test/no-popups.test.ts` 
   WebAssembly), its limits in `LIMITS` (a test passes smaller ones to `runCode`).
   Background runs, questions mid-call and files back to agents are tried there too; events to agents (a stand-in
   receiver checks each notice's signature), skills in the shared format, agent links and feedback in `test/agent.test.ts`.
-- Triggers (`base/triggers/`): a job runs on its maker's yes to the code, as the member who started it from a tool
+- Triggers (`base/triggers/`): a job runs once its code is in the repo, as the member who started it from a tool
   (`triggers.run`, an event their call told), else as its maker: `test/triggers.test.ts`. A second member there is a
-  row put in `plugin_members.members` with the loader stopped; after `loader.start()` again, take Triggers and Approvals
+  row put in `plugin_members.members` with the loader stopped; after `loader.start()` again, take Triggers
   anew with `loader.need` (the old ones are of the stopped start).
 - The web server routes on Hono (`src/router.ts`, `answer` in `src/dev.ts`); plugin handlers keep Node's req/res and
   read their own body: `test/router.test.ts`.
 - Each non-base plugin runs in its own process (`src/isolate.ts`, `src/worker.ts`, `src/wire.ts`): `test/security.test.ts`
   tries every way out. Never put `src/worker.ts` in a `pkill` pattern in the same shell command (it matches itself).
-- Admin never goes through an agent link (`base/agent/scope.ts`); groups and Share do, each change asking first.
+- Admin never goes through an agent link (`base/agent/scope.ts`); groups and Share do.
   `singular audit` (`src/audit.ts`) is tried in `test/command.test.ts`; roll back and groups in `test/plugins.test.ts`.
 - Screens in the chat (MCP Apps): `test/chat.test.ts` checks the protocol; `test/connector.test.ts` the full connector
   (a screen's app tools through `search`/`execute`, open screens hearing changes, the deployed site in the chat's page

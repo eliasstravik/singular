@@ -38,8 +38,6 @@ export class SingularError extends Error {
   }
 }
 
-/** A send, spend or delete from a program waits for a person's yes: this comes back instead of the answer. */
-export type Waiting = { waitingForApproval: true; id: string; message: string }
 /** A call kept for later because there was no connection: it is sent once, when there is. */
 export type Queued = { queued: true; id: string }
 
@@ -238,12 +236,11 @@ export function createClient<T extends AnyTools = AnyTools>(o: ClientOptions) {
 
   const answer = async (r: Response) => {
     const b: any = await r.json().catch(() => null)
-    if (r.status === 202) return b as Waiting
     if (!r.ok) throw new SingularError(b?.code ?? "failed", r.status, b?.detail ?? `It answered ${r.status}.`, b?.detail_data)
     return b?.result
   }
 
-  /** A GET whose answer is the body itself (an approval, the description). */
+  /** A GET whose answer is the body itself (the description). */
   const plain = async (path: string): Promise<any> => {
     const r = await send("GET", path)
     return r.ok ? r.json() : answer(r)
@@ -456,8 +453,6 @@ export function createClient<T extends AnyTools = AnyTools>(o: ClientOptions) {
     /** How many calls wait for a connection. */
     waiting: async () => (await queued()).length,
     onDropped: (fn: typeof dropped) => void (dropped = fn),
-    /** How a call that waited for a yes went: { state: "waiting" | "done" | "declined", … }. */
-    approval: (id: string) => plain(`/api/v1/approvals/${encodeURIComponent(id)}`),
     /** What this sign-in reaches, as OpenAPI 3.1. */
     description: () => plain("/api/v1/openapi.json"),
     close,

@@ -20,7 +20,6 @@ export type AppTool = {
 
 /** At most this many: a chat app may drop every tool of a page that offers more. */
 export const MAX_TOOLS = 64
-const ASKS: Record<string, string> = { Send: "sends", Spend: "spends", Delete: "deletes" }
 
 /** A name a chat app takes: letters, digits, dot, underscore and dash, up to 128. */
 export const okName = (n: string) => /^[A-Za-z0-9_.-]{1,128}$/.test(n)
@@ -54,11 +53,9 @@ export function screenTools(screen: { title: string; input?: unknown }, tools: P
       schema.required = schema.required.filter((r: string) => !(r in bound))
       if (!schema.required.length) delete schema.required
     }
-    const ask = ASKS[t.does]
     const lines = [
       t.about.trim(),
       `On the ${screen.title} screen the person has open: it runs as them, and the screen shows the change.${Object.keys(bound).length ? ` For the one on the screen (${Object.entries(bound).map(([k, v]) => `${k} ${JSON.stringify(v)}`).join(", ")}) unless you say otherwise.` : ""}`,
-      ...(ask ? [`It ${ask}, so the person says yes first: it answers { waitingForApproval, id } and the approval card shows.`] : []),
     ]
     out.push({
       name: t.name,

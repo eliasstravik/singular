@@ -1,8 +1,8 @@
 // Triggers: work that runs unwatched, inside Singular, with the work list in this plugin's own tables. A plugin's
 // triggers/ folder holds one file per trigger: what starts it (a schedule, a webhook, an event), the most it does, and
 // its work as a job of named steps. A finished step is not run again after a restart; a failed one is tried again
-// with growing waits, five times, then it stops and a line in Activity says why. A job may wait for a time or for a person's yes.
-// A trigger runs only once its maker said yes to its code; a change to the code, or a new maker, asks again. A job a
+// with growing waits, five times, then it stops and a line in Activity says why. A job may wait for a time.
+// A trigger runs once its code is in the repo (merged, or saved by its maker): nothing waits for a yes. A job a
 // member starts from a tool (a run by hand, or an event their call tells) runs as that member, with their rights, and
 // records who started it; one that starts on its own (a schedule, a webhook, an event outside anyone's call, or one a
 // user or a device set off) runs as the maker. When and where a job runs is the shared job queue's (pg-boss, need("queue")): each start, retry
@@ -22,8 +22,6 @@ import { alertOut } from "../../src/alert.ts"
 import { logActor, requestLog } from "../../src/logline.ts"
 import { type Db, DOES, type Does, type Job, type Person, plugin, type PluginInfo, Refusal, type Schema, type TriggerDef } from "../../src/index.ts"
 import { sendJson } from "../../src/page.ts"
-import type { ApprovalsApi } from "../approvals/index.ts"
-import type { StorageApi } from "../storage/index.ts"
 import { type Cron, CronError, describe, due as dueAt, parseCron } from "./cron.ts"
 import { type Signature, signatureProblem, verify } from "./signature.ts"
 import type { QueueApi } from "../../src/queue.ts"
@@ -63,12 +61,6 @@ type Row = {
   spec: string
   does: string
   hash: string
-  approved_hash: string | null
-  approved_by: string | null
-  approved_at: string | null
-  asked: string | null
-  asked_hash: string | null
-  asked_for: string | null
   state: "on" | "stopped"
   stopped_why: string | null
   secret: string | null
@@ -101,7 +93,7 @@ export type TriggersApi = {
   list: (plugin: string, person: Person) => Promise<TriggerView[]>
   /** A trigger's name in words, from "plugin.name". */
   title: (id: string) => string | undefined
-  /** Do now what the clock would do soon: ask for missing yeses, start due schedules (at `at`), run due jobs to their next wait. For tests and checks. */
+  /** Do now what the clock would do soon: start due schedules (at `at`), run due jobs to their next wait. For tests and checks. */
   settle: (opts?: { at?: Date; hurry?: boolean }) => Promise<void>
   /** Tell an event, as a plugin's code outside a tool call would (jobs run as each trigger's maker), or as a member's call would with `person` (they run as them). */
   emit: (plugin: string, event: string, data?: unknown, person?: Person) => Promise<void>
@@ -111,7 +103,7 @@ export type TriggersApi = {
   audit: () => Promise<{ plugin: string; name: string; title: string; kind: string; does: string; state: string; signature?: string; signedTime?: boolean }[]>
 }
 
-export type TriggerView = { name: string; title: string; kind: string; line: string; state: "On" | "Stopped" | "Needs a yes"; does: string; address?: string; secret?: string }
+export type TriggerView = { name: string; title: string; kind: string; line: string; state: "On" | "Stopped"; does: string; address?: string; secret?: string }
 
 /** Thrown inside a job to stop it until a time: a wait, a step to run with new code, Singular stopping. */
 class Pause {
@@ -190,7 +182,6 @@ export default plugin({
       }
     }
     const people = () => ctx.need<People>("people")
-    const approvals = () => ctx.need<ApprovalsApi>("approvals")
     const activity = () => ctx.need<ActivityApi>("activity")
     const isOff = async (name: string) => (await ctx.need<{ isOff: (p: string) => Promise<boolean> }>("plugins")?.isOff(name)) ?? false
     const timeZone = async () => (await ctx.need<{ timeZone: () => Promise<string> }>("hosting")?.timeZone()) || process.env.SINGULAR_TIME_ZONE || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
@@ -210,7 +201,6 @@ export default plugin({
       if (!pp) return { id: "owner", name: "You", role: "Owner" }
       return pp.makerOf(p)
     }
-    const hasYes = (r: Row, maker: Person | undefined) => !!maker && r.approved_hash === r.hash && r.approved_by === maker.id
 
     // ---------- reading a plugin's triggers/ folder ----------
 
@@ -287,46 +277,15 @@ export default plugin({
       wake()
     })
 
-    // ---------- the maker's one yes ----------
-
     const whenWords = (d: Pick<Def, "kind" | "cron" | "event" | "plugin" | "name">) =>
       d.kind === "schedule" ? describe(d.cron!) : d.kind === "webhook" ? `When a signed webhook comes in at /_hook/${d.plugin}/${d.name}` : `When ${titleOf(d.event!.split(".")[0]!)} tells "${d.event!.split(".")[1]}"`
-
-    /** Ask the maker for a yes where a trigger has none for its code; withdraw an ask that is out of date. */
-    const askYes = async (d: Def) => {
-      const r = await row(d.plugin, d.name)
-      const maker = await makerOf(d.plugin)
-      if (!r || r.hash !== d.hash || !maker || hasYes(r, maker)) return
-      if (r.asked && r.asked_hash === r.hash && r.asked_for === maker.id) return
-      const ap = approvals()
-      if (!ap) return
-      if (r.asked) await ap.withdraw(r.asked).catch(() => {})
-      // Every risky thing it may do is named, also when its own words say what it does.
-      const does = doesLine(d, ". At most it ")
-      const id = await ap.ask({
-        tool: "triggers.approve",
-        input: { plugin: d.plugin, trigger: d.name, hash: d.hash },
-        person: maker,
-        answeredBy: "self",
-        via: "person",
-        kind: "Trigger",
-        title: `Let ${d.title} run on its own?`,
-        about: `${whenWords(d)}, it ${does}. On its own it runs as you, with your rights, without asking each time; when a member starts it, it runs as them. A change to its code asks again.`,
-      })
-      await db().query("update triggers set asked = $3, asked_hash = $4, asked_for = $5 where plugin = $1 and name = $2", [d.plugin, d.name, id, r.hash, maker.id])
-    }
-    const askPending = async () => {
-      for (const m of defs.values()) for (const d of m.values()) await askYes(d).catch((e) => ctx.log(`asking for ${d.plugin}.${d.name}'s yes: ${e?.message ?? e}`))
-    }
-    let asking: Promise<void> | undefined
-    const askAll = () => asking ??= (ctx.need<StorageApi>("storage")?.locked("trigger-approvals", askPending) ?? askPending()).finally(() => { asking = undefined })
 
     /** Whether a trigger may run now, or why not, in words for its Details line. */
     const blocked = async (d: Def, r: Row | undefined, maker: Person | undefined): Promise<string | undefined> => {
       const p = ctx.plugins().find((x) => x.name === d.plugin)
       if (!p || p.state !== "running") return `${titleOf(d.plugin)} is not running`
       if (await isOff(d.plugin)) return `${titleOf(d.plugin)} is switched off`
-      if (!r || !maker || !hasYes(r, maker)) return `waiting for ${whose(maker?.name ?? "its maker")} yes`
+      if (!r || !maker) return "it has no maker"
       if (r.state === "stopped") return r.stopped_why ?? "stopped"
       return undefined
     }
@@ -421,7 +380,7 @@ export default plugin({
       const maker = await makerOf(d.plugin)
       const why = await blocked(d, r, maker)
       if (why || !maker) {
-        // Its triggers stop while it is off or waits for a yes; the work waits with them.
+        // Its triggers stop while it is off; the work waits with them.
         await db().query("update jobs set state = 'ready', run_at = now() + interval '1 minute' where id = $1", [j.id])
         await kick(j.id, new Date(Date.now() + 60_000), d.kind === "schedule")
         return
@@ -535,36 +494,6 @@ export default plugin({
           if (Date.now() >= until.getTime()) return finish(n, { until: until.toISOString() })
           throw new Pause(until)
         },
-        async waitForYes(name, ask) {
-          const n = named(name)
-          const had = done.get(n)
-          if (had?.state === "done") return !!had.result?.yes
-          const ap = approvals()
-          if (!ap) throw new Error(`Waiting for a yes needs Approvals: add base:approvals to ${brand.config}.`)
-          if (had?.state === "waiting") {
-            const a = await ap.get(had.result.approval, runner)
-            if (!a || a.state === "waiting") throw new Pause(new Date(Date.now() + 5000))
-            const yes = a.state === "done"
-            await finish(n, { yes, by: a.answeredBy ?? null })
-            return yes
-          }
-          fresh()
-          const title = String(ask?.title ?? "").trim()
-          if (!title) throw new Error("waitForYes needs a title: the question, in a few words.")
-          const aid = await ap.ask({
-            tool: "triggers.yes",
-            input: { job: j.id, step: n },
-            person: runner,
-            answeredBy: ask.from === "admins" ? "admins" : "self",
-            via: "person",
-            kind: "Trigger",
-            title: title.slice(0, 200),
-            about: `${d.title} waits for a yes${ask.about ? `: ${ask.about}` : "."}`,
-          })
-          await db().query("insert into steps (job, name, state, result) values ($1, $2, 'waiting', $3::jsonb) on conflict (job, name) do nothing", [j.id, n, JSON.stringify({ approval: aid })])
-          done.set(n, { state: "waiting", result: { approval: aid } })
-          throw new Pause(new Date(Date.now() + 5000))
-        },
         slices: (name, fn) => {
           const n = named(name)
           if (typeof fn !== "function") throw new Error(`slices("${n}", fn) needs fn: one slice's work, answering where the next starts or null.`)
@@ -596,7 +525,7 @@ export default plugin({
         },
         call: async (tool, input) => {
           const t = ctx.tools().find((x) => x.name === tool)
-          if (t && !mayDo(d.effects, t.does)) throw new Refusal("not_allowed", `${d.title} says the most it does is ${and(d.effects)}, and ${tool} does ${t.does}. Change its "does" (its maker is asked again).`)
+          if (t && !mayDo(d.effects, t.does)) throw new Refusal("not_allowed", `${d.title} says the most it does is ${and(d.effects)}, and ${tool} does ${t.does}. Change its "does".`)
           return ctx.call(tool, input ?? {}, runner, { via: "person", trigger: id }) as any
         },
       }
@@ -671,7 +600,6 @@ export default plugin({
       await schedules(at)
       if (Date.now() - lastHour > 3_600_000) {
         lastHour = Date.now()
-        await askAll()
         // The work list keeps done runs 30 days and failed ones 90.
         await db().query("delete from jobs where (state = 'done' and done_at < now() - interval '30 days') or (state = 'failed' and done_at < now() - interval '90 days')")
       }
@@ -696,15 +624,10 @@ export default plugin({
     // The clock: a short loop that never overlaps itself. A newly loaded trigger wakes it at once.
     let timer: NodeJS.Timeout | undefined
     let busy: Promise<void> | undefined
-    let askedAt = 0
     const loop = () => {
       if (stopping) return
       busy = (async () => {
         try {
-          if (Date.now() - askedAt > 60_000) {
-            askedAt = Date.now()
-            await askAll()
-          }
           await tick()
         } catch (e: any) {
           // A plugin still loading has no login yet: the next tick, a second later, finds it.
@@ -716,7 +639,6 @@ export default plugin({
       })
     }
     function wake() {
-      askedAt = 0
       if (busy || stopping) return
       clearTimeout(timer)
       timer = setTimeout(loop, 50)
@@ -753,15 +675,10 @@ export default plugin({
       const you = (id: string | null | undefined, name: string) => (id === person.id ? "You" : name)
       const parts = [whenWords(d), doesLine(d, " · at most it ")]
       const why = await blocked(d, r, maker)
-      if (hasYes(r, maker)) parts.push(`${you(r.approved_by, maker!.name)} said yes ${await dayWords(r.approved_at!)}`)
-      else {
-        const a = r.asked && r.asked_hash === r.hash && maker && r.asked_for === maker.id ? await approvals()?.get(r.asked, maker) : undefined
-        parts.push(a && a.state === "declined" ? `${you(maker?.id, maker?.name ?? "its maker")} said no` : `waiting for ${maker?.id === person.id ? "your" : whose(maker?.name ?? "its maker")} yes`)
-      }
       const lastBy = r.last_by && r.last_by.id !== maker?.id ? ` by ${you(r.last_by.id, r.last_by.name)}` : ""
       if (r.last_at) parts.push(r.last_ok ? `last run ${await dayWords(r.last_at)}${lastBy}${r.last_note ? `, ${r.last_note}` : ""}` : `${r.last_note ?? "last run failed"}${lastBy}`)
       else if (!why) parts.push("not run yet")
-      if (why && hasYes(r, maker) && r.state !== "stopped") parts.push(why)
+      if (why && r.state !== "stopped") parts.push(why)
       const mine = maker?.id === person.id
       return {
         name: d.name,
@@ -769,7 +686,7 @@ export default plugin({
         kind: d.kind,
         does: d.does,
         line: parts.join(" · "),
-        state: !hasYes(r, maker) ? "Needs a yes" : why ? "Stopped" : "On",
+        state: why ? "Stopped" : "On",
         ...(d.kind === "webhook" ? { address: `${ctx.address()}/_hook/${d.plugin}/${d.name}` } : {}),
         ...(d.kind === "webhook" && (mine || isAdmin(person)) ? { secret: "Kept by the vault: triggers.secret_page gives the person a link to see it once, or to paste the sender's own." } : {}),
       }
@@ -818,8 +735,7 @@ export default plugin({
         return def(p!, n!)?.title
       },
       async settle(opts = {}) {
-        await askAll()
-        // For tests: every wait is over now, and a wait for a yes looks at its answer at once.
+        // For tests: every wait is over now.
         const hurry = async () => {
           if (!opts.hurry) return
           await db().query("update steps set result = jsonb_build_object('until', to_char(now() at time zone 'utc', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')) where state = 'waiting' and result ? 'until'")
@@ -846,7 +762,7 @@ export default plugin({
 
     ctx.tool("list", {
       does: "View",
-      about: "A plugin's triggers: what starts each, what it does, who said yes, its last run, and On, Stopped or Needs a yes. For its maker and admins, a webhook's address and secret.",
+      about: "A plugin's triggers: what starts each, what it does, its last run, and On or Stopped. For its maker and admins, a webhook's address and secret.",
       input: obj({ plugin: { type: "string" } }),
       run: (i, c) => list(String(i.plugin), c.person),
     })
@@ -891,7 +807,6 @@ export default plugin({
     })
     ctx.tool("retry_job", {
       does: "Edit",
-      asks: true,
       about: "Run a failed or stuck job again, keeping its completed steps. For owners and admins.",
       input: obj({ id: { type: "string" } }, ["id"]),
       run: async (i, c) => {
@@ -914,38 +829,9 @@ export default plugin({
         return { job: job.id }
       },
     })
-    ctx.tool("approve", {
-      does: "Edit",
-      about: "Its maker's yes to a trigger's code, given on the Approvals page or in the chat. Not for agents: no tool answers an approval.",
-      input: obj({ ...which, hash: { type: "string" } }),
-      activity: (i: any) => `said yes to the trigger ${def(i.plugin, i.trigger)?.title ?? i.trigger}`,
-      run: async (i, c) => {
-        if (!c.approved) throw new Refusal("not_allowed", "A trigger's yes is given by its maker on the Approvals page, not by a tool.")
-        const d = found(i.plugin, i.trigger)
-        const r = await row(d.plugin, d.name)
-        if (!r || r.hash !== i.hash) throw new Refusal("failed", `${d.title}'s code changed since it asked: its maker is asked again.`)
-        const maker = await makerOf(d.plugin)
-        if (maker?.id !== c.person.id) throw new Refusal("not_allowed", `Only ${d.title}'s maker says yes to it.`)
-        await db().query("update triggers set approved_hash = hash, approved_by = $3, approved_at = now(), state = 'on', stopped_why = null where plugin = $1 and name = $2", [d.plugin, d.name, c.person.id])
-        wake()
-        return { trigger: `${d.plugin}.${d.name}`, on: true, message: `${d.title} runs on its own now, as you.` }
-      },
-    })
-    ctx.tool("yes", {
-      does: "Edit",
-      about: "A person's yes to a waiting job, given on the Approvals page or in the chat. Not for agents: no tool answers an approval.",
-      input: obj({ job: { type: "string" }, step: { type: "string" } }),
-      activity: false,
-      run: async (i, c) => {
-        if (!c.approved) throw new Refusal("not_allowed", "A job's yes is given on the Approvals page or in the chat, not by a tool.")
-        await db().query("update jobs set run_at = now() where id = $1 and state = 'waiting'", [String(i.job)])
-        await kick(String(i.job))
-        return { job: i.job, message: "The job goes on." }
-      },
-    })
     ctx.tool("run", {
       does: "Edit",
-      about: "Run a trigger now, once, as you (its maker and admins), with your rights. It needs its maker's yes to its code like any run; input is what a webhook or event would bring.",
+      about: "Run a trigger now, once, as you (its maker and admins), with your rights; input is what a webhook or event would bring.",
       input: obj({ ...which, input: { description: "What the run gets as job.input." } }, ["plugin", "trigger"]),
       activity: (i: any) => `ran the trigger ${def(i.plugin, i.trigger)?.title ?? i.trigger} by hand`,
       run: async (i, c) => {
@@ -992,7 +878,6 @@ export default plugin({
     })
     ctx.tool("set_secret", {
       does: "Edit",
-      asks: true,
       about: "Give a webhook the secret its sender signs with, when the sender makes its own (its maker and admins, as themselves; never an agent). The vault keeps it.",
       input: obj({ ...which, secret: { type: "string" } }),
       activity: (i: any) => `changed the secret of the webhook ${def(i.plugin, i.trigger)?.title ?? i.trigger}`,

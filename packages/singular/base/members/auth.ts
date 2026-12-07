@@ -437,7 +437,7 @@ export function membersEngine(o: {
       [randomBytes(16).toString("base64url"), c.name, c.title, JSON.stringify(c.returns), JSON.stringify(grants), c.dpop],
     )
   }
-  /** A client taken out (or not approved): it signs nobody in, and every token through it ends. */
+  /** A client taken out: it signs nobody in, and every token through it ends. */
   const unregisterClient = async (name: string) => {
     await o.db.query(`delete from "oauthClient" where "clientId" = $1 and metadata ->> 'singular' = 'client'`, [name])
   }

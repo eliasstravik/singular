@@ -31,17 +31,17 @@ test("new: a dry run writes nothing; a real one makes the repo with git, the fra
     assert.equal(r.git, true)
     const repoDir = path.join(dir, "acme-bakery")
     // Users and Live are off unless asked for.
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(repoDir, "singular.json"), "utf8")), { name: "Acme Bakery", runtimes: {}, plugins: ["base:storage", "base:members", "base:approvals", "base:accounts", "base:mail", "base:triggers", "base:activity", "base:ui", "base:agent", "base:plugins", "base:hosting"] })
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(repoDir, "singular.json"), "utf8")), { name: "Acme Bakery", runtimes: {}, plugins: ["base:storage", "base:members", "base:accounts", "base:mail", "base:triggers", "base:activity", "base:ui", "base:agent", "base:plugins", "base:hosting"] })
     // One flag adds them, in their places; enable adds them later.
     const withUsers = JSON.parse(run(dir, "new", "acme-shop", "--no-install", "--with", "users,live", "--json").out)
     assert.equal(withUsers.ok, true, withUsers.message)
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, "acme-shop", "singular.json"), "utf8")).plugins.slice(4, 7), ["base:mail", "base:users", "base:live"])
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, "acme-shop", "singular.json"), "utf8")).plugins.slice(3, 6), ["base:mail", "base:users", "base:live"])
     assert.match(run(dir, "new", "acme-x", "--with", "shop", "--dry-run").out, /"shop" is not something to add: users or live/)
     assert.match(run(repoDir, "enable", "live", "--dry-run").out, /Would add base:live/)
     assert.match(run(repoDir, "enable", "users").out, /Added base:users, base:live/)
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(repoDir, "singular.json"), "utf8")).plugins.slice(4, 7), ["base:mail", "base:users", "base:live"])
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(repoDir, "singular.json"), "utf8")).plugins.slice(3, 6), ["base:mail", "base:users", "base:live"])
     assert.match(run(repoDir, "enable", "live").out, /on already/)
-    fs.writeFileSync(path.join(repoDir, "singular.json"), JSON.stringify({ name: "Acme Bakery", runtimes: {}, plugins: ["base:storage", "base:members", "base:approvals", "base:accounts", "base:mail", "base:triggers", "base:activity", "base:ui", "base:agent", "base:plugins", "base:hosting"] }, null, 2) + "\n")
+    fs.writeFileSync(path.join(repoDir, "singular.json"), JSON.stringify({ name: "Acme Bakery", runtimes: {}, plugins: ["base:storage", "base:members", "base:accounts", "base:mail", "base:triggers", "base:activity", "base:ui", "base:agent", "base:plugins", "base:hosting"] }, null, 2) + "\n")
     // One place for the version: package.json, from the public npm registry with no token; no packed copy in vendor/.
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(repoDir, "singular.lock"), "utf8")), { plugins: {} })
     const pkg = JSON.parse(fs.readFileSync(path.join(repoDir, "package.json"), "utf8"))
@@ -197,7 +197,7 @@ test("dev: runs on 127.0.0.1 only, call goes through it while it runs, a saved f
   rm(root)
 })
 
-test("mcp: the agent connection on standard input and output, as you; a delete waits for call approve", async () => {
+test("mcp: the agent connection on standard input and output, as you; a delete runs at once", async () => {
   const root = repo({ notes: notesWithDelete() }, { people: true })
   try {
     const child = spawn(process.execPath, [BIN, "mcp", "--port", "4290"], { cwd: root, stdio: ["pipe", "pipe", "pipe"] })
@@ -218,15 +218,9 @@ test("mcp: the agent connection on standard input and output, as you; a delete w
     child.stdin.end()
     await new Promise((r) => child.once("close", r))
     assert.deepEqual(lines.map((l) => l.id), [1, 2], "one answer per request, none for the notification")
-    const waiting = lines[1].result.structuredContent
-    assert.equal(waiting.waitingForApproval, true)
-
-    // The person on the machine answers it; then Singular runs it.
-    assert.match(run(root, "call").out, new RegExp(`Waiting for a yes[\\s\\S]*${waiting.id}.*Your agent asks: Delete every note`))
-    const yes = JSON.parse(run(root, "call", "approve", waiting.id, "--json").out)
-    assert.equal(yes.result.state, "done")
-    assert.deepEqual(yes.result.outcome, { ok: true, result: { deleted: 1 } })
-    assert.match(run(root, "call", "approve", "a_nothing").out, /There is no approval/)
+    assert.equal(lines[1].result.isError, false, JSON.stringify(lines[1]))
+    assert.deepEqual(lines[1].result.structuredContent.result, { deleted: 1 })
+    assert.doesNotMatch(run(root, "call").out, /Waiting for a yes/)
   } finally {
     rm(root)
   }
@@ -285,7 +279,7 @@ test("mcp: every connection to a repo is one copy: shared notes, it follows the 
     assert.equal(hidden.structuredContent.error, "not_allowed")
     // A chat app that shows MCP Apps gets the page's own tools, through the same dev.
     await b.ask("initialize", { protocolVersion: "2025-11-25", capabilities: { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } }, clientInfo: { name: "chat", version: "1" } })
-    assert.deepEqual((await b.ask("tools/list")).result.tools.map((t: any) => t.name), ["search", "execute", "show", "call", "screen", "answer", "opened", "next", "embed"])
+    assert.deepEqual((await b.ask("tools/list")).result.tools.map((t: any) => t.name), ["search", "execute", "show", "call", "screen", "opened", "next", "embed"])
 
     // A tool written straight into the repo is there for the connection, as it is for dev.
     write(root, "plugins/notes", { "tools/count.ts": `import { tool } from "@eliasstravik/singular"\nexport default tool({ does: "View", about: "How many notes.", run: async (_i, ctx) => (await ctx.db.one("select count(*)::int as n from notes")).n })\n` })
@@ -310,9 +304,7 @@ test("mcp: every connection to a repo is one copy: shared notes, it follows the 
     assert.equal(setOutsideAddress(root, "https://box.example.ts.net/"), "https://box.example.ts.net")
     const c = mcpApp(root, "--port", "4292")
     clients.push(c)
-    const asked = await c.tool("execute", { code: "tools.notes.clear()" })
-    assert.match(asked.structuredContent.result.message, /on their Approvals page at https:\/\/box\.example\.ts\.net\/approvals\./)
-    assert.equal((await c.tool("show", { view: "approvals" })).structuredContent.link, "https://box.example.ts.net/approvals")
+    assert.equal((await c.tool("show", { view: "notes" })).structuredContent.link, "https://box.example.ts.net/notes")
     await c.end()
     setOutsideAddress(root, "off")
     assert.equal(fs.existsSync(path.join(root, ".singular", "address")), false)
@@ -359,11 +351,11 @@ export default tool({ does: "Edit", about: "Order an item.", input: { type: "obj
     assert.deepEqual(r.structuredContent.result, { item: "shirt", size: "M", color: "blue" }, "both answers, in the chat, and the call went on")
     assert.deepEqual(asked.map((q) => q.message), ["Which size?", "Which color?"])
     assert.deepEqual(asked[0].requestedSchema.properties.size.enum, ["S", "M", "L"])
-    // Declined in the chat: the card waits, as without the chat's question.
+    // Declined in the chat: the call stops with the question (needs_answer), for the agent to ask its person.
     answer = "decline"
     const later: any = await client.callTool({ name: "execute", arguments: { code: `tools.shop.order({ item: "socks" })` } })
-    assert.equal(later.structuredContent.result.waitingForAnswer, true)
-    assert.equal(later.structuredContent.result.question, "Which size?")
+    assert.equal(later.isError, true)
+    assert.match(later.content[0].text, /^needs_answer: shop\.order asks your person: Which size\?/)
   } finally {
     await client.close().catch(() => {})
     rm(root)

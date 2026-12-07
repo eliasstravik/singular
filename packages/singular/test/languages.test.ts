@@ -41,7 +41,7 @@ test("the language: the person's choice, then the browser's, then the business's
   assert.equal(pickLang(undefined, undefined, undefined), "en")
   const gb = formatFor({ accept: "en-GB" })
   assert.equal(gb.date(new Date(2026, 11, 2)), "02/12/2026")
-  assert.equal(gb.t("frame.youWaiting", { count: 1 }), "You: 1 approval waits")
+  assert.equal(gb.t("plugins.count", { count: 1 }), "1 plugin")
   assert.equal(formatFor({ accept: "en-US" }).date(new Date(2026, 11, 2)), "12/02/2026")
   assert.equal(isoDay(new Date("2026-12-02T23:30:00Z"), "Europe/Stockholm"), "2026-12-03")
   // A plugin's own words; an unknown id is itself.

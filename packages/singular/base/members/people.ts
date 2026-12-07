@@ -669,10 +669,10 @@ export class People {
   }
 
   /**
-   * Move General access. A Member moving it up to Anyone at the business or Anyone with the link asks an admin, once
-   * per step and plugin; owners and admins need no second person.
+   * Move General access. A Member moves it up to Anyone at the business or Anyone with the link only to a step an owner
+   * or admin opened for this plugin before; else they ask one of them to.
    */
-  async shareGeneral(actor: Person, plugin: unknown, generalIn: unknown, approved?: { id: string; by: Person }) {
+  async shareGeneral(actor: Person, plugin: unknown, generalIn: unknown) {
     const p = this.pluginInfo(plugin)
     const general = generalIn as General
     if (!LADDER.includes(general)) throw new Refusal("bad_input", serverText("server.members.people.generalAccessIsOneOf", { value: LADDER.map((g) => `"${g}" (${GENERAL_WORDS[g]})`).join(", ") }))
@@ -680,29 +680,13 @@ export class People {
     await this.mayChangeShare(actor, p, s)
     if (general === "link" && !(await this.sharingOutside())) throw no("Sharing outside is switched off by the owner.")
     const up = LADDER.indexOf(general) > LADDER.indexOf(s.general)
-    const asks = up && actor.role === "Member" && !s.approved_steps.includes(general)
-    if (asks && !(approved && (approved.by.role === "Owner" || approved.by.role === "Admin"))) {
-      const approvals = this.env.need<Approvals>("approvals")
-      if (!approvals) throw no(`Moving it to ${GENERAL_WORDS[general]} needs an admin's yes, and nothing here can ask one. Ask ${await this.askAdmin()} to do it.`)
-      const id = await approvals.ask({
-        tool: "members.share_general",
-        input: { plugin: p.name, general },
-        person: actor,
-        answeredBy: "admins",
-        about: `${actor.name} asks to share ${p.title} with ${GENERAL_WORDS[general].toLowerCase()}`,
-        title: general === "link" ? `Share ${p.title} with anyone with the link?` : `Share ${p.title} with anyone at ${this.env.title()}?`,
-        kind: "Share",
-      })
-      return { waitingForApproval: true, id, message: `An admin says yes first: moving ${p.title} to ${GENERAL_WORDS[general]} is asked once. Ask ${await this.askAdmin()}.` }
-    }
-    const steps = asks || (approved && up) ? [...new Set([...s.approved_steps, general])] : s.approved_steps
+    const admin = actor.role === "Owner" || actor.role === "Admin"
+    if (up && !admin && !s.approved_steps.includes(general)) throw no(`Moving ${p.title} to ${GENERAL_WORDS[general]} is for the owner and admins the first time. Ask ${await this.askAdmin()} to do it.`)
+    // An owner's or admin's move up opens that step for this plugin's Members from then on.
+    const steps = up && admin ? [...new Set([...s.approved_steps, general])] : s.approved_steps
     await this.db.query("update shares set general = $2, approved_steps = $3, changed_at = now() where plugin = $1", [p.name, general, steps])
     return this.shareView(actor, p.name)
   }
-}
-
-export type Approvals = {
-  ask: (a: { tool: string; input: unknown; person: Person; answeredBy: "self" | "admins"; about: string; title?: string; kind?: string; via?: "person" | "agent" }) => Promise<string>
 }
 
 /** Recovery codes made before they moved to the sign-in engine: kept as hashes, checked until new ones are made. */

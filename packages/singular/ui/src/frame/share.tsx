@@ -35,8 +35,7 @@ export function ShareBody({ plugin, titled = true }: { plugin: Pick<PluginInfo, 
   const run = async (tool: string, input: Record<string, unknown>) => {
     setBusy(true)
     try {
-      const r = await call(tool, { plugin: plugin.name, ...input })
-      if (r?.waitingForApproval) toast(r.message)
+      await call(tool, { plugin: plugin.name, ...input })
       changed()
     } catch (e: any) {
       toast.error(e.message)

@@ -57,7 +57,7 @@ import { dispatch, pluginRouter } from "./router.ts"
 import { alertOut } from "./alert.ts"
 import { type Log, logActor, requestLog } from "./logline.ts"
 import { isLocal, allowedFor } from "./keys.ts"
-import { type Answers, type Ask, type CallInfo, type CallOpts, type CallOutcome, DOES, type Does, type Handler, type Mode, type Person, type PluginCtx, type PluginDef, type PluginInfo, type Question, type QuestionField, Refusal, type ToolDef, type ToolInfo, type Via } from "./types.ts"
+import { type Answers, type CallInfo, type CallOpts, type CallOutcome, DOES, type Does, type Handler, type Mode, type Person, type PluginCtx, type PluginDef, type PluginInfo, type Question, type QuestionField, Refusal, type ToolDef, type ToolInfo, type Via } from "./types.ts"
 
 type Owned<T> = { owner: string; value: T }
 
@@ -300,7 +300,7 @@ export class Loader {
       if (e.state !== "running") continue
       for (const [t, { def }] of e.tools) {
         if (person && def.roles && !def.roles.includes(person.role)) continue
-        out.push({ name: `${e.name}.${t}`, plugin: e.name, does: def.does, about: def.about, input: def.input, ...(def.output ? { output: def.output } : {}), ...(def.asks ? { asks: true } : {}), ...(def.guessed ? { guessed: true } : {}) })
+        out.push({ name: `${e.name}.${t}`, plugin: e.name, does: def.does, about: def.about, input: def.input, ...(def.output ? { output: def.output } : {}), ...(def.guessed ? { guessed: true } : {}) })
       }
     }
     return out
@@ -349,7 +349,7 @@ export class Loader {
     if (e.state !== "running") throw new Refusal("not_running", `${e.name} is not running: ${e.problem}`)
     const via = opts.via ?? "person"
     if (via === "agent" && t.def.roles && !t.def.roles.includes(person.role)) throw new Refusal("not_allowed", "Your role cannot use this action.")
-    const c: CallInfo = { tool: name, plugin: info(e), does: t.def.does, about: t.def.about, person, via, approved: opts.approved, ...(opts.trigger ? { trigger: opts.trigger } : {}), ...(opts.link ? { link: opts.link } : {}), input }
+    const c: CallInfo = { tool: name, plugin: info(e), does: t.def.does, about: t.def.about, person, via, ...(opts.trigger ? { trigger: opts.trigger } : {}), ...(opts.link ? { link: opts.link } : {}), input }
     for (const g of this.guards) await g.value(c)
     // No input is an empty one, for a tool that takes none or whose input is an object (its required fields still say).
     if (input === undefined || input === null) input = !t.def.input || takesObject(t.def.input) ? {} : input
@@ -374,19 +374,6 @@ export class Loader {
       await this.tellAfter(c, { ok: true, result, ...(line ? { line } : {}) })
     }
     return result
-  }
-
-  /** What the card shows when this tool asks its person first, or undefined when it does not ask. */
-  async asking(name: string, input: unknown, person: Person): Promise<Ask | undefined> {
-    const dot = name.indexOf(".")
-    // A call that comes while its plugin reloads waits for it: there is no moment its tools are missing.
-    const reloading = dot > 0 ? this.reloading.get(name.slice(0, dot)) : undefined
-    if (reloading) await reloading.catch(() => {})
-    const e = dot > 0 ? this.entries.get(name.slice(0, dot)) : undefined
-    const t = e?.tools.get(name.slice(dot + 1))
-    if (!e || !t?.def.asks) return undefined
-    if (t.def.asks === true) return {}
-    return await t.def.asks((input ?? {}) as any, this.toolCtx(e, person, { via: "agent" }))
   }
 
   private async tellAfter(c: CallInfo, o: CallOutcome) {
@@ -516,7 +503,7 @@ export class Loader {
         // The machine itself and private networks: only with the owner's yes to the plugin's "local-network".
         if ((await isLocal(u)) && !(await this.need<{ granted: (plugin: string, p: string, reaches?: readonly string[]) => Promise<boolean> }>("permissions")?.granted(e.name, "local-network", e.manifest?.reaches))) {
           await tried(`fetching ${u.host}, on this machine or a private network`)
-          throw new Refusal("not_allowed", `${u.host} is on this machine or a private network. ${e.title} reaches it only with "permissions": ["local-network"] in its plugin.json and the owner's yes.`)
+          throw new Refusal("not_allowed", `${u.host} is on this machine or a private network. ${e.title} reaches it only with "permissions": ["local-network"] in its plugin.json.`)
         }
         return fetch(u, { method: init.method, headers: init.headers, body: init.body as any, redirect: "manual" })
       },
@@ -606,7 +593,7 @@ export class Loader {
       dataDir: this.dataDir,
       log: (line, level, fields) => this.log(line, level, { ...fields, plugin: owner }),
       give: (field, make) => {
-        if (["person", "plugin", "mode", "via", "approved", "trigger", "link", "need", "ask"].includes(field)) throw new Error(`"${field}" is the loader's own field on a tool's context.`)
+        if (["person", "plugin", "mode", "via", "trigger", "link", "need", "ask"].includes(field)) throw new Error(`"${field}" is the loader's own field on a tool's context.`)
         this.gives.push({ owner, value: { field, make } })
       },
       onLoad: (fn) => void this.loads.push({ owner, value: fn }),
@@ -658,7 +645,6 @@ export class Loader {
         this.routes.push({ owner, value: { prefix, handler } })
       },
       call: (tool, input, person, opts) => this.call(tool, input, person, opts),
-      asking: (tool, input, person) => this.asking(tool, input, person),
       tools: (person) => this.tools(person),
       sync: () => this.sync(),
       reload: (name) => this.reload(name),
@@ -668,14 +654,14 @@ export class Loader {
 
   private toolCtx(e: Entry, person: Person, opts: CallOpts, does?: Does) {
     // A plugin in its own process reaches no other plugin's code: it talks to them through their tools and events.
-    const ctx: Record<string, unknown> = { person, plugin: e.name, mode: this.mode, via: opts.via ?? "person", approved: opts.approved, ...(opts.trigger ? { trigger: opts.trigger } : {}), ...(opts.link ? { link: opts.link } : {}), ...(opts.as ? { as: opts.as } : {}), need: e.from === "base" ? (n: string) => this.need(n) : () => undefined }
+    const ctx: Record<string, unknown> = { person, plugin: e.name, mode: this.mode, via: opts.via ?? "person", ...(opts.trigger ? { trigger: opts.trigger } : {}), ...(opts.link ? { link: opts.link } : {}), ...(opts.as ? { as: opts.as } : {}), need: e.from === "base" ? (n: string) => this.need(n) : () => undefined }
     ctx.ask = async (q: Question) => askOf(q, opts.answers)
     for (const g of this.gives) ctx[g.value.field] = g.value.make(info(e), { person, via: opts.via ?? "person", ...(opts.trigger ? { trigger: opts.trigger } : {}), ...(opts.as ? { as: opts.as } : {}), ...(does ? { does } : {}) })
     return ctx as any
   }
 }
 
-/** A tool's question: its answer when the call carries one, else the call stops and waits for the person. */
+/** A tool's question: its answer when the call carries one, else the call stops with the question (needs_answer). */
 export function askOf(q: Question, answers?: Answers): Record<string, string> {
   if (!q || typeof q.question !== "string" || !q.question.trim()) throw new Refusal("failed", "ctx.ask needs a question: { question: \"Which size?\", fields: [...] }.")
   const fields: QuestionField[] = (q.fields?.length ? q.fields : [{ name: "answer", label: q.question, kind: "text" as const, required: true }]).map((f) => ({
@@ -686,8 +672,18 @@ export function askOf(q: Question, answers?: Answers): Record<string, string> {
     required: f.required !== false,
   }))
   const key = String(q.key ?? q.question).slice(0, 200)
+  // An answer is taken only as the fields asked, each as words; a required one left empty asks again.
   const got = answers?.[key]
-  if (got) return got
+  if (got && typeof got === "object") {
+    const out: Record<string, string> = {}
+    for (const f of fields) {
+      const v = String((got as Record<string, unknown>)[f.name] ?? "").trim().slice(0, 2000)
+      if (v && f.kind === "choice" && f.options?.length && !f.options.includes(v)) throw new Refusal("bad_input", `${f.label} is one of ${f.options.join(", ")}.`)
+      if (v && f.kind === "number" && !Number.isFinite(Number(v))) throw new Refusal("bad_input", `${f.label} is a number.`)
+      out[f.name] = v
+    }
+    if (fields.every((f) => !f.required || out[f.name])) return out
+  }
   throw new Refusal("needs_answer", q.question, { question: { key, question: q.question.slice(0, 500), fields } })
 }
 

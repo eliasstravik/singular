@@ -121,7 +121,8 @@ test("real form, caller scopes, independent stores, application pin and durable 
   fs.writeFileSync(cfg, JSON.stringify(config))
   write(root, "plugins/feedback/portable", {
     "attempt.json": JSON.stringify({ does: "View", about: "Test a named operation.", fields: { op: "string", args: "string" }, grants: ["records.team"] }),
-    "reviewed.json": JSON.stringify({ does: "Edit", asks: true, about: "Save a note after the agent gets approval.", fields: { text: "string" }, grants: ["records.append"] }),
+    // An older tool's "asks" is read and ignored: it runs at once.
+    "reviewed.json": JSON.stringify({ does: "Edit", asks: true, about: "Save a note the agent writes.", fields: { text: "string" }, grants: ["records.append"] }),
     "reviewed.js": '(input, call) => call("records.append", input.text)',
     "attempt.js": '(input, call) => call(input.op, input.args)',
   })
@@ -148,7 +149,7 @@ test("real form, caller scopes, independent stores, application pin and durable 
     assert.match(html, /<article>Pinned page data<\/article>/)
     const publicCall = async (tool: string, input: unknown, customer?: Browser) => (await fetch(address + "/_site/call", {
       method: "POST", headers: { origin: address, "content-type": "application/json", "x-singular": "1", cookie: [...(customer?.jar ?? [])].map(([k, v]) => k + "=" + v).join("; ") },
-      body: JSON.stringify({ plugin: "feedback", tool, input, person: owner, via: "person", approved: true }),
+      body: JSON.stringify({ plugin: "feedback", tool, input, person: owner, via: "person" }),
     })).json()
     assert.equal((await publicCall("submit", { text: "closed" })).ok, false)
     await loader.call("members.share_general", { plugin: "feedback", general: "link" }, owner)
@@ -175,19 +176,16 @@ test("real form, caller scopes, independent stores, application pin and durable 
     const modes = (await audit(loader)).plugins
     assert.equal(modes.find((p) => p.name === "feedback")?.runtime, "portable-v1")
     assert.equal(modes.find((p) => p.name === "website")?.revision, pin)
-    const rpc = await loader.need("connection").rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "execute", arguments: { code: 'tools.feedback.reviewed({text:"approved note"})' } } }, owner)
-    const waiting = rpc.result.structuredContent.result
-    assert.equal(waiting.waitingForApproval, true)
-    assert.deepEqual(await loader.call("feedback.list", {}, owner), rows)
-    await loader.need("approvals").answerOnMachine(waiting.id, true)
-    const approved = await loader.call("feedback.list", {}, owner) as any[]
-    assert.equal(approved[0].text, "approved note")
-    assert.equal(approved[0].author, owner.id)
+    const rpc = await loader.need("connection").rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "execute", arguments: { code: 'tools.feedback.reviewed({text:"agent note"})' } } }, owner)
+    assert.equal(rpc.result.isError ?? false, false, JSON.stringify(rpc.result))
+    const saved2 = await loader.call("feedback.list", {}, owner) as any[]
+    assert.equal(saved2[0].text, "agent note", "the agent's edit ran at once: nothing waits for a yes")
+    assert.equal(saved2[0].author, owner.id)
     const activity = await loader.call("activity.list", {}, owner) as any
-    assert.ok(activity.lines.some((line: any) => line.detail.includes("feedback") && line.detail.includes("approved by") && line.ok))
+    assert.ok(activity.lines.some((line: any) => line.detail.includes("feedback") && line.ok))
     await server.stop()
     server = await start()
-    assert.deepEqual(await server.loader.call("feedback.list", {}, owner), approved)
+    assert.deepEqual(await server.loader.call("feedback.list", {}, owner), saved2)
     await server.stop()
     server = undefined
     write(root, "app/website/tools", { "broken.mjs": "export default {}" })

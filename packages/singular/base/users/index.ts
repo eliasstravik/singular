@@ -775,10 +775,6 @@ export default plugin({
     const view = (u: UserRow) => ({ id: u.id, name: u.name || null, email: u.email, state: u.state ?? "active", language: u.language ?? "en", made: new Date(u.createdAt).toISOString(), lastSeen: u.seenAt ? new Date(u.seenAt).toISOString() : null })
     const obj = (properties: Record<string, Schema>, required: string[] = []): Schema => ({ type: "object", properties, required })
     const userArg: Schema = { type: "string", description: "The user's email or id (users.list has them)." }
-    const asksAdmin = (_i: unknown, c: { person: Person }) => {
-      admins(c.person)
-      return {}
-    }
     const groupOf = async (given: unknown) => {
       const g = await db.one<{ id: string; name: string; slug: string }>('select id, name, slug from "organization" where id = $1 or slug = lower($1) or lower(name) = lower($1)', [String(given ?? "").trim()])
       if (!g) throw new Refusal("bad_input", serverText("server.users.thereIsNoGroupUsersGroups", { given }))
@@ -838,7 +834,6 @@ export default plugin({
     ctx.tool("import", {
       roles: ["Owner", "Admin"],
       does: "Edit",
-      asks: asksAdmin,
       activity: (_i: any, r: any) => serverText("server.users.importedUsers", { value: r?.made ?? 0 }),
       about: "Bring users in (owner and admins): rows of { email, name, language }, up to 10,000 at a time. Matched by email; each is made as \"not signed in yet\" and claims the account with their first code. Consents are never invented: they are asked at first sign-in.",
       input: obj({ rows: { type: "array", maxItems: 10000, items: { type: "object", properties: { email: { type: "string" }, name: { type: "string" }, language: { type: "string" } }, required: ["email"] } } }, ["rows"]),
@@ -876,7 +871,6 @@ export default plugin({
     ctx.tool("block", {
       roles: ["Owner", "Admin"],
       does: "Edit",
-      asks: asksAdmin,
       activity: (i: any) => serverText("server.users.blocked", { user: i.user }),
       about: "Block a user (owner and admins): signed out everywhere at once and cannot sign in until unblocked. Their data stays.",
       input: obj({ user: userArg }, ["user"]),
@@ -906,12 +900,8 @@ export default plugin({
     ctx.tool("export", {
       roles: ["Owner", "Admin", "Member"],
       does: "View",
-      asks: (i: any, c) => {
-        team(c.person)
-        return { title: serverText("server.users.makeACopyOfSData", { user: i.user }), about: "Everything kept about them, from every plugin." }
-      },
       activity: (i: any) => serverText("server.users.madeACopyOfSData", { user: i.user }),
-      about: "A copy of everything kept about a user (the team, when the user asks by other means): their account, consents, groups and every row and file each plugin's tables mark as theirs. Asks first when an agent calls it.",
+      about: "A copy of everything kept about a user (the team, when the user asks by other means): their account, consents, groups and every row and file each plugin's tables mark as theirs.",
       input: obj({ user: userArg }, ["user"]),
       run: async (i: { user: string }, c) => {
         team(c.person)
@@ -955,7 +945,6 @@ export default plugin({
     ctx.tool("set", {
       roles: ["Owner", "Admin"],
       does: "Edit",
-      asks: asksAdmin,
       activity: () => serverText("server.users.changedTheUsersSettings"),
       about: 'Change Users\' settings (owner and admins): signUp ("anyone", "invited": only people the team added, "nobody"), passwords (true: users may also sign in with a password), word ({ one: "Player", many: "Players" }: what the team\'s screens call users), removeUnseenMonths (a number, or null for never), terms (a line or a link) and termsVersion.',
       input: obj({
@@ -1052,7 +1041,6 @@ export default plugin({
     ctx.tool("act_for", {
       roles: ["Owner", "Admin"],
       does: "Edit",
-      asks: asksAdmin,
       activity: (i: any) => serverText("server.users.letActFor", { user: i.user, for: i.for }),
       about: "Let one user act for another (owner and admins): a parent for a child, a carer for a patient. They then reach the other's own rows as if their own. on: false ends it.",
       input: obj({ user: userArg, for: userArg, on: { type: "boolean" } }, ["user", "for"]),

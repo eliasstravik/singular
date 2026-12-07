@@ -1,8 +1,8 @@
 // Add key: a plugin's screen links a missing key to its own page in Settings, Accounts (/settings/accounts/key), where
 // the key is typed, kept with every other account and usable by every plugin that names it. On that page the field
 // posts straight to the vault: Accounts gives an owner or admin a one-time form address, and the key never passes
-// through a tool, an agent or the chat, and is never shown back (only its last four, once). A member's press asks the
-// admins instead. In a chat app whose view may not reach the site, the vault's own page opens through the chat app.
+// through a tool, an agent or the chat, and is never shown back (only its last four, once). A member is told to ask an
+// owner or admin. In a chat app whose view may not reach the site, the vault's own page opens through the chat app.
 import * as React from "react"
 import { Check, ExternalLink, KeyRound } from "lucide-react"
 import { cn } from "cn"
@@ -26,9 +26,8 @@ export async function openLink(url: string) {
 }
 
 type Form = { id: string; title: string; form: string; host: string; hosts: string[]; from?: string; replaces?: boolean }
-type Answer = Form | { waitingForApproval: true; title: string; message: string } | { asked: true; title: string; message: string }
 
-export type KeyState = "idle" | "asking" | "open" | "saving" | "opened" | "saved" | "asked"
+export type KeyState = "idle" | "asking" | "open" | "saving" | "opened" | "saved"
 
 /** Where a key is added: its page in Settings, Accounts, with a way back to where the person was. */
 export const keyPage = (account: string, from?: string) => `/settings/accounts/key?name=${encodeURIComponent(account)}${from ? `&from=${encodeURIComponent(from)}` : ""}`
@@ -69,12 +68,7 @@ export function useKeyForm({ account, onSaved, onCancel, replace, size, variant 
     setError("")
     setState("asking")
     try {
-      const r = await call<Answer>("accounts.key", { name: account })
-      if ("waitingForApproval" in r || "asked" in r) {
-        setLine(f.t("kit.key.asked", { title: r.title }))
-        setState("asked")
-        return
-      }
+      const r = await call<Form>("accounts.key", { name: account })
       setForm(r)
       setTrust(false)
       setState("open")
@@ -149,11 +143,6 @@ export function useKeyForm({ account, onSaved, onCancel, replace, size, variant 
         {busy ? <Spinner /> : <KeyRound aria-hidden />}
         {replace ? f.t("kit.key.replace") : f.t("kit.key.add")}
       </Button>
-    ) : state === "asked" ? (
-      <Button size={size} variant="outline" disabled>
-        <Check aria-hidden />
-        {f.t("kit.key.askedDone")}
-      </Button>
     ) : null
 
   const others = form ? form.hosts.filter((h) => h !== form.host) : []
@@ -213,9 +202,9 @@ export function useKeyForm({ account, onSaved, onCancel, replace, size, variant 
           {f.t("kit.key.check")}
         </Button>
       </div>
-    ) : state === "saved" || state === "asked" ? (
-      <p role="status" className={cn("flex items-center gap-2 text-base sm:text-sm", state === "saved" ? "text-foreground" : "text-muted-foreground")}>
-        {state === "saved" && <Check aria-hidden className="size-4 text-emerald-600 dark:text-emerald-400" />}
+    ) : state === "saved" ? (
+      <p role="status" className="flex items-center gap-2 text-base text-foreground sm:text-sm">
+        <Check aria-hidden className="size-4 text-emerald-600 dark:text-emerald-400" />
         {line}
       </p>
     ) : error ? (

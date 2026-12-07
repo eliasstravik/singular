@@ -3,24 +3,22 @@ import type { StorageApi } from "../storage/index.ts"
 import { serverText } from "../../src/i18n.ts"
 // The Agent connection: one address for every agent app. An agent signs in once as its person with the standard
 // sign-in for agents (OAuth 2.1 with PKCE, the app registering itself, as the Model Context Protocol asks: the
-// sign-in engine's OAuth provider, in Members, with the "Let it in?" page here), and from then on it is that person: same role, same shares, same approvals. An agent sees three tools, the Code Mode way:
+// sign-in engine's OAuth provider, in Members, with the "Let it in?" page here), and from then on it is that person: same role, same shares. An agent sees three tools, the Code Mode way:
 // search (tools as typed functions, skills, docs, screens), execute (a short JavaScript program, run in a sandbox,
 // that calls the person's tools) and show. Everything else is a plugin's tool, called from a program (building a
 // plugin too: the Plugins plugin's read_file, write_file, remove_file and save). The rest serve only Singular's own
-// page in a chat (an MCP App), listed only to a chat app that says it shows such pages: call, screen, answer, opened,
+// page in a chat (an MCP App), listed only to a chat app that says it shows such pages: call, screen, opened,
 // next and embed. An open screen's own tools (its app tools) reach an agent through search and execute too, as
 // tools.screen.<name>, in every chat app: the screen says what it offers (opened) and picks up the calls (next).
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 import fs from "node:fs"
 import type http from "node:http"
 import path from "node:path"
 import { brand } from "../../src/brand.ts"
-import { smallSecrets } from "../../src/vault.ts"
 import { readConfig } from "../../src/config.ts"
 import { type Db, type Person, plugin, type PluginCtx, Refusal, type Schema } from "../../src/index.ts"
 import { readManifest, viewFiles } from "../../src/manifest.ts"
 import { baseOf, type PageState, type PagesApi, readBody, redirect, sameOrigin, sendJson, sendState } from "../../src/page.ts"
-import type { ApprovalsApi } from "../approvals/index.ts"
 import type { AgentSignInApi, PeopleApi } from "../members/index.ts"
 import type { UiApi } from "../ui/index.ts"
 import { signStandard } from "../triggers/signature.ts"
@@ -38,7 +36,6 @@ import type { QueueApi } from "../../src/queue.ts"
 const RUNS = "agent-runs"
 const NOTICES = "agent-notices"
 
-const ASKS = ["Send", "Spend", "Delete"]
 const SKILL = path.join(import.meta.dirname, "skill.md")
 const PKG = path.join(import.meta.dirname, "..", "..")
 /**
@@ -89,7 +86,7 @@ export type ClientsApi = {
   /** Is this a connector the owner let in (its own address, /mcp/<name>)? */
   connector: (name: string) => Promise<{ name: string; title: string; words?: string; skills?: string[]; scope: Scope } | undefined>
   /** A Singular client (its client id), when this is one: its title and what it reaches, for the "Let it in?" page. */
-  known: (clientId: string) => Promise<{ name: string; title: string; kind: string; reaches: string; approved: boolean } | undefined>
+  known: (clientId: string) => Promise<{ name: string; title: string; kind: string; reaches: string } | undefined>
 }
 
 /** Did the agent app say, when it connected, that it shows MCP Apps (the io.modelcontextprotocol/ui extension)? */
@@ -176,9 +173,8 @@ export default plugin({
     const admin = (p: Person) => p.role === "Owner" || p.role === "Admin"
     // ---------- events to agents ----------
     type Sub = { id: string; member: string; link: string | null; scope: Scope; address: string; secret: string; events: string[] | null; ends_at: Date; failures: number }
-    /** What an agent can hear: an approval of its person's answered, a background run of theirs done, a plugin's event. */
+    /** What an agent can hear: a background run of theirs done, a plugin's event. */
     const EVENT_KINDS = [
-      { name: "approval.answered", description: "An approval or question your person was asked is answered (and what it did)." },
       { name: "job.done", description: "A background run of yours ended: done or failed." },
     ]
     const eventHosts = async () => (await db().query<{ host: string }>("select host from event_hosts order by host")).map((r) => r.host)
@@ -254,7 +250,6 @@ export default plugin({
       } catch {}
     }
     ctx.onStarted(() => {
-      ctx.need<ApprovalsApi>("approvals")?.onAnswered((v) => void tell("approval.answered", { id: v.id, title: v.title, kind: v.kind, tool: v.tool, state: v.state, ...(v.outcome !== undefined ? { outcome: v.outcome } : {}) }, async (s) => s.member === v.asker && (!s.scope.plugins || showsPlugin(s.scope, v.tool.split(".")[0]!))))
       ctx.need<{ onEvent: (fn: (p: string, e: string, d: unknown) => void) => void }>("triggers")?.onEvent((p, e, d) => void tell(e, d, (s) => mayHear(s, p)))
     })
     /** The protocol's events methods: list, subscribe, unsubscribe. */
@@ -350,7 +345,6 @@ export default plugin({
         },
         required: ["name"],
       },
-      asks: true,
       activity: (i: any) => serverText("server.agent.madeTheAgentLink", { name: i.name }),
       run: async (i: any, c) => {
         if (c.person.role === "Guest") throw new Refusal("not_allowed", serverText("server.agent.guestsDoNotMakeAgentLinks"))
@@ -369,7 +363,6 @@ export default plugin({
       does: "Edit",
       about: "A key for a script, a CI job or a device that cannot sign in in a browser: tied to one agent link made ahead (link: its id), it acts as you through that link only. Shown once, kept only as a hash, ends after days (90 unless set, at most 365).",
       input: { type: "object", properties: { link: { type: "string", description: "The id of an agent link made ahead (make_link)." }, name: { type: "string", description: 'What uses it, like "CI" or "Phone".' }, days: { type: "integer" } }, required: ["link", "name"] },
-      asks: true,
       activity: (i: any) => serverText("server.agent.madeTheKey", { name: i.name }),
       run: async (i: any, c) => {
         const l = await linkRow(i?.link)
@@ -424,7 +417,7 @@ export default plugin({
         name: "execute",
         title: serverText("server.agent.runAProgram"),
         description:
-          'Run a short JavaScript program as the signed-in person: an async function that calls the business\'s tools and returns only what you need. Each tool is a typed function, as search shows it: `tools.<plugin>.<tool>(input)` (or `call("plugin.tool", input)`). One tool is one line: `async () => tools.notes.add({ text: "Hi" })`. Chain, loop and filter in the program; `console.log` goes to logs. A tool that sends, spends or deletes answers `{ waitingForApproval: true, id }` instead of running: the person says yes, then Singular runs it; `approval(id)` reads how it went. A tool that asks the person something answers `{ waitingForAnswer: true, id, question, fields }`: the person answers on the card or on Approvals, then Singular runs it with their answer; `approval(id)` reads that too. Return a file a tool gave (its { handle, name, type }) and it comes back as a picture or sound you can take in, or a link for other files. A refused call throws an error with `code`, `message` and `detail` (failed_check: `detail.lines`). It runs in a sandbox with no network, files or modules, for at most 5 minutes, 1,000 tool calls and 64 MB; an answer past 24,000 characters is cut. Longer work: send `background: true` to get `{ job }` at once, and read it later with `job(id)` in another program (its state, answer and logs); a background run goes on for up to an hour, also across a restart.',
+          'Run a short JavaScript program as the signed-in person: an async function that calls the business\'s tools and returns only what you need. Each tool is a typed function, as search shows it: `tools.<plugin>.<tool>(input)` (or `call("plugin.tool", input)`). One tool is one line: `async () => tools.notes.add({ text: "Hi" })`. Chain, loop and filter in the program; `console.log` goes to logs. Every tool runs at once, as the person: nothing waits for a yes, so check with the person before a send, spend or delete they did not ask for. A tool that asks the person something throws `needs_answer` with `detail.question` (`{ key, question, fields }`): where the chat can ask, Singular asks there and the call goes on by itself; else ask your person and call it again with their answer, `tools.<plugin>.<tool>(input, { answers: { [key]: { field: value } } })`. Return a file a tool gave (its { handle, name, type }) and it comes back as a picture or sound you can take in, or a link for other files. A refused call throws an error with `code`, `message` and `detail` (failed_check: `detail.lines`). It runs in a sandbox with no network, files or modules, for at most 5 minutes, 1,000 tool calls and 64 MB; an answer past 24,000 characters is cut. Longer work: send `background: true` to get `{ job }` at once, and read it later with `job(id)` in another program (its state, answer and logs); a background run goes on for up to an hour, also across a restart.',
         inputSchema: {
           type: "object",
           properties: {
@@ -439,10 +432,10 @@ export default plugin({
         name: "show",
         title: serverText("server.agent.showAScreen"),
         description:
-          "Show a screen to the person, in the chat where it shows screens (an MCP App): Approvals, Plugins, a Settings section (members, accounts, system, activity), or one of a plugin's screens. Actions in it run as the person. Where a screen cannot be shown here, it answers with a short text and a link to open.",
+          "Show a screen to the person, in the chat where it shows screens (an MCP App): Plugins, a Settings section (members, accounts, system, activity), or one of a plugin's screens. Actions in it run as the person. Where a screen cannot be shown here, it answers with a short text and a link to open.",
         inputSchema: {
           type: "object",
-          properties: { view: { type: "string", description: '"approvals", "plugins", "members", "settings"; or plugin.view, or just the plugin for its first screen, like "notes" or "notes.list". A wrong name answers with the list.' }, input: { type: "object", additionalProperties: true } },
+          properties: { view: { type: "string", description: '"plugins", "members", "settings"; or plugin.view, or just the plugin for its first screen, like "notes" or "notes.list". A wrong name answers with the list.' }, input: { type: "object", additionalProperties: true } },
           required: ["view"],
         },
         annotations: { readOnlyHint: true },
@@ -454,7 +447,7 @@ export default plugin({
         description: "For Singular's own page in the chat: one tool, from the person's click. Agents use execute.",
         inputSchema: {
           type: "object",
-          properties: { tool: { type: "string" }, input: { type: "object", additionalProperties: true }, id: { type: "string" } },
+          properties: { tool: { type: "string" }, input: { type: "object", additionalProperties: true }, answers: { type: "object", additionalProperties: true } },
         },
         _meta: appOnly,
       },
@@ -464,13 +457,6 @@ export default plugin({
         description: "For Singular's own page in the chat: one plugin screen, built, with its plugin's words; with others, the code of the plugin's other screens, to load ahead. Agents use show instead.",
         inputSchema: { type: "object", properties: { view: { type: "string" }, others: { type: "boolean" } }, required: ["view"] },
         annotations: { readOnlyHint: true },
-        _meta: appOnly,
-      },
-      {
-        name: "answer",
-        title: serverText("server.agent.answerAnApproval"),
-        description: "For the approval card in the chat only: the person's own Approve or Decline. It needs the card's own key, which agents never get.",
-        inputSchema: { type: "object", properties: { id: { type: "string" }, yes: { type: "boolean" }, key: { type: "string" }, values: { type: "object", additionalProperties: { type: "string" } }, standing: { type: "object", properties: { perRun: { type: "number" }, perMonth: { type: "number" } }, required: ["perRun", "perMonth"] } }, required: ["id", "yes", "key"] },
         _meta: appOnly,
       },
       {
@@ -504,23 +490,6 @@ export default plugin({
       },
     ]
 
-    // The key approval cards are signed with: kept by the vault, which signs; never in the database or a backup.
-    const small = smallSecrets(ctx.dataDir)
-    let cardReady: Promise<void> | undefined
-    const cardKey = async (approval: string, member: string) => {
-      cardReady ??= (async () => {
-        // One kept in the database by an older version moves to the vault, and leaves the table.
-        const old = await db().one<{ value: string }>("select value from secrets where name = 'card'")
-        if (old?.value && !(await small.has("card"))) await small.set("card", old.value)
-        if (old) await db().query("delete from secrets where name = 'card'")
-        await small.make("card", "key")
-      })().catch((e) => {
-        cardReady = undefined
-        throw e
-      })
-      await cardReady
-      return (await small.mac("card", Buffer.from(`${approval}:${member}`)))!.toString("base64url")
-    }
     const ui = () => ctx.need<UiApi>("ui")
 
     // A user's own agent: its scope already holds it to the tools opened to users; Share is the team's.
@@ -530,7 +499,7 @@ export default plugin({
     const skillsFor = async (person: Person, scope: Scope): Promise<Skill[]> => {
       const known: Skill[] = []
       const add = (name: string, file: string, about: string) => void (fs.existsSync(file) && known.push({ name, about, file }))
-      add("using-singular", SKILL, `How to use ${brand.name} through this connection: search, execute (programs that call tools), show, approvals and refusals.`)
+      add("using-singular", SKILL, `How to use ${brand.name} through this connection: search, execute (programs that call tools), show, questions and refusals.`)
       // The whole skill (set up, build, use, look after) and the docs, from the version this Singular runs.
       add("singular", path.join(PKG, "skill", "SKILL.md"), `Set up, build, use and look after ${brand.name}: deploy, backups, restore, update.`)
       const docs = path.join(PKG, "docs")
@@ -562,7 +531,7 @@ export default plugin({
       for (const t of ctx.tools(person)) {
         if (!(await mayUsePlugin(person, t.plugin)) || refused(scope, t.name, t.does)) continue
         const s = score(t.name, t.about)
-        if (s > 0) tools.push({ s, tool: { name: t.name, use: signature(t.name, t.input), does: t.does, about: t.about, ...(ASKS.includes(t.does) || t.asks ? { asks: "The person says yes first, every time: it answers { waitingForApproval, id }." } : {}), input: t.input ?? { type: "object", properties: {} } } })
+        if (s > 0) tools.push({ s, tool: { name: t.name, use: signature(t.name, t.input), does: t.does, about: t.about, input: t.input ?? { type: "object", properties: {} } } })
       }
       // The tools of the screens open in the person's chats: run in the screen, as the person, through every guard.
       for (const o of await onScreens.list(screenOwner(person, scope)))
@@ -601,7 +570,7 @@ export default plugin({
       const screens = [...can.pages.map((x) => ({ view: x.name, title: x.title })), ...can.plugins.flatMap((p) => p.views.map((v, i) => ({ view: i === 0 ? p.name : `${p.name}.${v}`, title: i === 0 ? p.title : `${p.title}, ${v}` })))].filter((x) => !want.length || want.some((w) => `${x.view} ${x.title}`.toLowerCase().includes(w)))
       return {
         // No words: every tool, by name and one line (search one by its words for its input). With words: the best 40.
-        tools: want.length ? tools.slice(0, 40).map((x) => x.tool) : tools.map((x) => ({ name: x.tool.name, does: x.tool.does, about: firstLine(x.tool.about), ...((x.tool as any).asks ? { asks: true } : {}) })),
+        tools: want.length ? tools.slice(0, 40).map((x) => x.tool) : tools.map((x) => ({ name: x.tool.name, does: x.tool.does, about: firstLine(x.tool.about) })),
         skills,
         screens,
         note: `Run tools with execute: async () => ${tools[0] ? tools[0].tool.use.replace(/\(input[^)]*\).*$/, "(…)") : "tools.<plugin>.<tool>(input)"}. Show a screen with show({ view }).${skills.length ? ` For a skill's or doc's whole text: search({ read: "${skills[0]!.name}" }).` : ""}`,
@@ -610,32 +579,22 @@ export default plugin({
     }
 
     /**
-     * Run an agent's program in the sandbox, as the person. Each tool it calls goes through call below (every guard;
-     * a send, spend or delete waits for the person's yes). The chat gets the first approval's card, or the screen of
-     * the one tool a one-tool program called.
+     * Run an agent's program in the sandbox, as the person. Each tool it calls goes through call below (every guard).
+     * The chat gets the screen of the one tool a one-tool program called.
      */
     const execute = async (person: Person, args: any, link: string, scope: Scope, elicit?: Elicit): Promise<Out> => {
       if (args?.background) return { out: await background(person, String(args?.code ?? ""), link, scope) }
       const ran: Out[] = []
-      const waiting: { id: string; tool: string; message: string }[] = []
       const r = await runCode(String(args?.code ?? ""), {
-        call: async (tool, input) => {
-          let o = await call(person, { tool, input }, link, scope)
-          // A question mid-call, where the chat can ask it itself: asked there, and the call goes on with the answer.
-          if ((o.out as any)?.waitingForAnswer && elicit) o = (await askInChat(person, o, elicit)) ?? o
+        call: async (tool, input, answers) => {
+          const o = await call(person, { tool, input, ...(answers ? { answers } : {}) }, link, scope, elicit)
           ran.push(o)
-          const out = o.out as any
-          if (out?.waitingForApproval || out?.waitingForAnswer) {
-            waiting.push({ id: out.id, tool, message: out.message })
-            return out
-          }
-          return out?.result
+          return (o.out as any)?.result
         },
-        approval: async (id) => (await call(person, { id }, link, scope)).out,
         job: (id) => jobOf(person, id),
       })
       if (!r.ok) throw new Refusal(r.error.code as any, r.error.message, { ...((r.error.detail as object) ?? {}), ...(r.logs.length ? { logs: r.logs } : {}) })
-      const out = { result: r.result, ...(r.logs.length ? { logs: r.logs } : {}), ...(waiting.length ? { waitingForApproval: waiting } : {}) }
+      const out = { result: r.result, ...(r.logs.length ? { logs: r.logs } : {}) }
       // The files its answer names, as pictures, sounds or links: only those of a tool it called.
       const named = new Set(filesIn(r.result).map((f) => f.handle))
       const items: Item[] = []
@@ -646,42 +605,27 @@ export default plugin({
           if (!seen.has(key)) seen.add(key), items.push(it)
         }
       const keep = named.size ? items : []
-      const meta = ran.find((o) => (o.out as any)?.waitingForApproval || (o.out as any)?.waitingForAnswer)?.meta ?? (ran.length === 1 ? ran[0]!.meta : undefined)
+      const meta = ran.length === 1 ? ran[0]!.meta : undefined
       return { out, ...(meta ? { meta } : {}), ...(keep.length ? { items: keep } : {}) }
     }
 
     /**
-     * Ask a tool's question in the chat (MCP elicitation), one after another while it asks more. The person's answer
-     * goes through Approvals as the card's would. Declined or closed: the card stays, as without the chat's question.
+     * Ask a tool's question in the chat (MCP elicitation): the person's answer, by field, or undefined when they
+     * declined, closed it, or the chat cannot ask.
      */
-    const askInChat = async (person: Person, o: Out, elicit: Elicit): Promise<Out | undefined> => {
-      const approvals = ctx.need<ApprovalsApi>("approvals")
-      if (!approvals) return undefined
-      let q = o.out as { id: string; question: string; fields: { name: string; label: string; kind?: string; options?: string[]; required?: boolean }[] }
-      const id = q.id
-      for (let i = 0; i < 10; i++) {
-        const fields = q.fields?.length ? q.fields : [{ name: "answer", label: q.question, kind: "text", required: true }]
-        const properties = Object.fromEntries(
-          fields.map((f) => [f.name, f.kind === "choice" && f.options?.length ? { type: "string", title: f.label, enum: f.options } : f.kind === "number" ? { type: "number", title: f.label } : { type: "string", title: f.label }]),
-        )
-        const required = fields.filter((f) => f.required !== false).map((f) => f.name)
-        let got: Awaited<ReturnType<Elicit>>
-        try {
-          got = await elicit({ message: q.question, schema: { type: "object", properties, ...(required.length ? { required } : {}) } })
-        } catch {
-          return undefined
-        }
+    const askInChat = async (q: { question: string; fields?: { name: string; label: string; kind?: string; options?: string[]; required?: boolean }[] }, elicit: Elicit): Promise<Record<string, string> | undefined> => {
+      const fields = q.fields?.length ? q.fields : [{ name: "answer", label: q.question, kind: "text", required: true }]
+      const properties = Object.fromEntries(
+        fields.map((f) => [f.name, f.kind === "choice" && f.options?.length ? { type: "string", title: f.label, enum: f.options } : f.kind === "number" ? { type: "number", title: f.label } : { type: "string", title: f.label }]),
+      )
+      const required = fields.filter((f) => f.required !== false).map((f) => f.name)
+      try {
+        const got = await elicit({ message: q.question, schema: { type: "object", properties, ...(required.length ? { required } : {}) } })
         if (got.action !== "accept" || !got.content) return undefined
-        const values = Object.fromEntries(Object.entries(got.content).map(([k, v]) => [k, String(v)]))
-        const view = (await approvals.answer(id, person, true, "chat", values)) as any
-        if (view.state === "waiting" && view.question) {
-          q = { id, question: view.question.question, fields: view.question.fields ?? [] }
-          continue
-        }
-        if (view.state === "done") return { out: { result: view.outcome?.result ?? view.outcome } }
-        return { out: { result: view.outcome ?? view } }
+        return Object.fromEntries(Object.entries(got.content).map(([k, v]) => [k, String(v)]))
+      } catch {
+        return undefined
       }
-      return undefined
     }
 
     // ---------- background runs ----------
@@ -733,7 +677,7 @@ export default plugin({
           await db().query("update runs set calls = calls || $2::jsonb where id = $1", [id, JSON.stringify([rec])])
         }
         const ran = await runCode(r.code, {
-          call: async (tool, input) => {
+          call: async (tool, input, answers) => {
             const key = JSON.stringify(input ?? null)
             const before = recorded[at]
             if (before) {
@@ -744,8 +688,8 @@ export default plugin({
             }
             at++
             try {
-              const out = (await call(person, { tool, input }, r.link ?? "", r.scope)).out as any
-              const value = out?.waitingForApproval || out?.waitingForAnswer ? out : out?.result
+              const out = (await call(person, { tool, input, ...(answers ? { answers } : {}) }, r.link ?? "", r.scope)).out as any
+              const value = out?.result
               await keep({ tool, input: key, value: value === undefined ? null : value })
               return value
             } catch (e: any) {
@@ -754,7 +698,6 @@ export default plugin({
               throw Object.assign(new Error(error.message), error)
             }
           },
-          approval: async (aid) => (await call(person, { id: aid }, r.link ?? "", r.scope)).out,
           job: (jid) => jobOf(person, jid),
         }, { ...LIMITS, ms: LIMITS.backgroundMs })
         if (halted) return
@@ -855,24 +798,17 @@ export default plugin({
     /** What `call` and `show` answer: what the agent reads, and for the chat's page only, what it draws (_meta). */
     type Out = { out: unknown; meta?: Record<string, unknown>; text?: string; items?: Item[] }
 
-    /** A call a standing yes approved at once: its answer as if it had run straight away, or its refusal. */
-    const ranUnderStanding = (card: { id: string; state: string; outcome?: unknown }) => {
-      const o = card.outcome as any
-      if (card.state === "done" && o?.ok) return { ok: true, result: o.result, approved: { id: card.id, standing: true } }
-      throw new Refusal((o?.error as any) ?? "failed", String(o?.message ?? "It did not run."), o?.detail)
-    }
-
-    const call = async (person: Person, args: any, link: string, scope: Scope): Promise<Out> => {
+    /**
+     * One tool call as the person, through every guard. A tool that asks the person something (needs_answer): where the
+     * chat can ask (elicit), it is asked there and the call runs again with the answer; else the refusal carries the
+     * question, and the caller calls again with `answers`.
+     */
+    const call = async (person: Person, args: any, link: string, scope: Scope, elicit?: Elicit): Promise<Out> => {
       if (scope.grant || scope.id?.startsWith("l_")) {
         if (!(await liveGrant(person.id, scope))) throw new Refusal("not_allowed", "This connection has ended.")
         const current = scope.grant?.user ? await users()?.person(person.id) : await people()?.person(person.id)
         if (!current) throw new Refusal("not_allowed", "This person no longer has access.")
         person = current
-      }
-      if (args?.id && !args?.tool) {
-        const a = await ctx.need<ApprovalsApi>("approvals")?.get(String(args.id), person)
-        if (!a) throw new Refusal("bad_input", serverText("server.agent.thereIsNoApprovalOfYours", { id: args.id }))
-        return { out: a.state === "waiting" ? { id: a.id, state: "waiting", message: serverText("server.agent.stillWaitingForToBeApproved", { tool: a.tool }) } : a }
       }
       const tool = String(args?.tool ?? "")
       const input = args?.input
@@ -897,41 +833,22 @@ export default plugin({
         const no = refused(scope, tool, known.does)
         if (no) throw no
       }
-      // Every check first (Share, the input), without running it.
-      await ctx.call(tool, input, person, { dryRun: true, via: "agent", ...(scope.runsAs ? { as: scope.runsAs } : {}) })
-      // A send, spend or delete asks; so does a tool that says it asks (a change to code, to who gets in, to where it runs).
-      const asking = known?.asks ? await ctx.asking(tool, input, person) : undefined
-      if (known && (ASKS.includes(known.does) || asking)) {
-        const why = ASKS.includes(known.does) ? `${tool} ${known.does.toLowerCase()}s` : `${tool} changes something only the person decides`
-        const approvals = ctx.need<ApprovalsApi>("approvals")
-        if (!approvals) throw new Refusal("declined", serverText("server.agent.soThePersonSaysYesFirst", { why, config: brand.config }))
-        const exact = asking?.input ?? input ?? {}
-        const shown = input === undefined ? "" : ` ${JSON.stringify(input).slice(0, 300)}`
-        const plain = known.about.replace(/\.$/, "")
-        const id = await approvals.ask({ tool, input: exact, person, answeredBy: "self", via: "agent", kind: asking?.kind ?? (ASKS.includes(known.does) ? known.does : "Change"), title: asking?.title ?? shortTitle(known.about), about: asking?.about ?? `Your agent asks: ${plain} (${tool}${shown})`, ...(asking?.spend !== undefined ? { spend: asking.spend } : {}) })
-        const card = await approvals.get(id, person)
-        // Inside a standing yes of the person's: it ran at once, and this is its answer.
-        if (card && card.state !== "waiting") return { out: ranUnderStanding(card) }
-        return {
-          out: {
-            waitingForApproval: true,
-            id,
-            message: serverText("server.agent.thePersonSaysYesFirstWhere", { why, link, id }),
-          },
-          meta: { singular: { business: title(), approval: card, key: await cardKey(id, person.id), approvals: `${link}/approvals` } },
-        }
-      }
       let result: unknown
-      try {
-        result = await ctx.call(tool, input, person, { via: "agent", ...(scope.runsAs ? { as: scope.runsAs } : {}) })
-      } catch (e: any) {
-        // The tool asks the person something: the call waits for their answer, on the card or on Approvals.
-        if (e?.code !== "needs_answer") throw e
-        const approvals = ctx.need<ApprovalsApi>("approvals")
-        if (!approvals) throw new Refusal("failed", serverText("server.agent.asksThePersonSomethingAndNothing", { tool, config: brand.config }))
-        const out = await approvals.question(tool, input, person, "agent", e)
-        const card = await approvals.get(out.id, person)
-        return { out, meta: { singular: { business: title(), approval: card, key: await cardKey(out.id, person.id), approvals: `${link}/approvals` } } }
+      const answers: Record<string, Record<string, string>> = args?.answers && typeof args.answers === "object" && !Array.isArray(args.answers) ? { ...args.answers } : {}
+      for (let i = 0; ; i++) {
+        try {
+          result = await ctx.call(tool, input, person, { via: "agent", ...(scope.runsAs ? { as: scope.runsAs } : {}), ...(Object.keys(answers).length ? { answers } : {}) })
+          break
+        } catch (e: any) {
+          // The tool asks the person something: in a chat that can ask, asked there, and the call runs again with the answer.
+          const q = e?.code === "needs_answer" ? e.detail?.question : undefined
+          const got = q && elicit && i < 10 ? await askInChat(q, elicit) : undefined
+          if (!got) {
+            if (q) throw new Refusal("needs_answer", serverText("server.agent.asksAQuestion", { tool, question: q.question, key: q.key }), e.detail)
+            throw e
+          }
+          answers[q.key ?? q.question] = got
+        }
       }
       // The person's open screens show it: they read again.
       if (known?.does !== "View") await onScreens.changed(screenOwner(person, scope))
@@ -945,17 +862,6 @@ export default plugin({
         } catch {}
       }
       return { out: { ok: true, result }, ...(items.length ? { items } : {}) }
-    }
-
-    /**
-     * The card keys for what waits for this person's answer, for a screen in the chat (Approvals, a plugin's strip):
-     * only that page gets them (in _meta, never the agent), so only the person's own click there answers.
-     */
-    const keysFor = async (person: Person) => {
-      const approvals = ctx.need<ApprovalsApi>("approvals")
-      const out: Record<string, string> = {}
-      for (const a of (await approvals?.waiting(person)) ?? []) out[a.id] = await cardKey(a.id, person.id)
-      return out
     }
 
     /** What show can put in front of this person: the frame's own pages, and each plugin's screens shared with them. */
@@ -979,12 +885,12 @@ export default plugin({
       const [name, viewName] = asked.split(/[./]/)
       const can = await showable(person, scope)
       const list = () => [...can.pages.map((x) => x.name), ...can.plugins.flatMap((p) => p.views.map((v, i) => (i === 0 ? p.name : `${p.name}.${v}`)))].join(", ")
-      // The frame's own pages: "approvals", "plugins", "members", or "settings.members".
+      // The frame's own pages: "plugins", "members", or "settings.members".
       const page = can.pages.find((x) => x.name === (name === "settings" && viewName ? viewName.replace(/^you$/, "settings") : name))
       if (page) {
         const url = `${link}${page.path}`
         const out = { text: `${page.title}: shown here where this chat shows screens; else open it at ${url}`, link: url, page: page.name, title: page.title, path: page.path }
-        return { out, meta: ui() ? { singular: { business: title(), page, link: url, keys: await keysFor(person) } } : undefined, text: out.text }
+        return { out, meta: ui() ? { singular: { business: title(), page, link: url } } : undefined, text: out.text }
       }
       const p = ctx.plugins().find((x) => x.name === name)
       if (person.kind === "user" || !p || p.from === "base" || !showsPlugin(scope, p.name)) throw new Refusal("no_such_tool", serverText("server.agent.thereIsNothingCalledToShow", { asked, value: list() || "nothing yet" }), { showable: list().split(", ") })
@@ -1000,7 +906,7 @@ export default plugin({
       const u = ui()
       if (u) {
         const sc = await scopedScreen(person, p.name, v, scope)
-        meta = { singular: { business: title(), screen: { ...sc, input: args?.input ?? {} }, link: url, keys: await keysFor(person) } }
+        meta = { singular: { business: title(), screen: { ...sc, input: args?.input ?? {} }, link: url } }
       }
       return { out, meta, text: out.text }
     }
@@ -1045,23 +951,12 @@ export default plugin({
      */
     const embedFor = (): Out => ({ out: { available: false, message: "Screens use the signed-in connection." } })
 
-    const answerCard = async (person: Person, args: any): Promise<Out> => {
-      const id = String(args?.id ?? "")
-      const want = await cardKey(id, person.id)
-      const given = Buffer.from(String(args?.key ?? ""))
-      if (given.length !== Buffer.from(want).length || !timingSafeEqual(given, Buffer.from(want))) throw new Refusal("not_allowed", serverText("server.agent.onlyThePersonSOwnClick"))
-      const approvals = ctx.need<ApprovalsApi>("approvals")
-      if (!approvals) throw new Refusal("no_such_tool", serverText("server.agent.nothingHereHoldsApprovalsAddBase", { config: brand.config }))
-      const standing = args?.standing && typeof args.standing === "object" ? { perRun: Number(args.standing.perRun), perMonth: Number(args.standing.perMonth) } : undefined
-      return { out: await approvals.answer(id, person, !!args?.yes, "chat", args?.values && typeof args.values === "object" ? args.values : undefined, standing) }
-    }
-
     // ---------- the protocol ----------
     // The official MCP SDK answers every message (mcp.ts); here is what each one says, for a person through a link.
     const answersFor = (person: Person, link = ctx.address(), scope: Scope = WHOLE): Answers => ({
       name: `${title()} (${brand.name})`,
       version: readVersion(),
-      instructions: `${title()}'s own app, built on ${brand.name}. You act as ${person.name} (${person.role})${scope.id ? `, through ${scope.name ? `the link "${scope.name}"` : "a link"} that reaches ${describeScope(scope)}` : ""}. Three tools: search finds tools (as typed functions), skills, docs and screens; execute runs a short JavaScript program that calls those tools as the person and returns only what you need (one tool: async () => tools.notes.add({ text: "Hi" })); show puts a screen in front of the person. A send, spend or delete waits for the person's yes.${scope.words ? ` ${scope.words}` : ""}`,
+      instructions: `${title()}'s own app, built on ${brand.name}. You act as ${person.name} (${person.role})${scope.id ? `, through ${scope.name ? `the link "${scope.name}"` : "a link"} that reaches ${describeScope(scope)}` : ""}. Three tools: search finds tools (as typed functions), skills, docs and screens; execute runs a short JavaScript program that calls those tools as the person and returns only what you need (one tool: async () => tools.notes.add({ text: "Hi" })); show puts a screen in front of the person. Every tool runs at once, as the person: check with them before a send, spend or delete they did not ask for.${scope.words ? ` ${scope.words}` : ""}`,
       // The page's own tools (visibility ["app"]) only for a chat app that shows the page; an agent sees three.
       tools: (apps) => (apps ? TOOLS : TOOLS.filter((t) => !(t._meta?.ui as any)?.visibility || (t._meta!.ui as any).visibility.includes("model"))),
       resources: async () => {
@@ -1118,9 +1013,7 @@ export default plugin({
                     ? await show(person, args, link, scope)
                     : name === "screen"
                       ? await screenFor(person, args, scope)
-                      : name === "answer"
-                        ? await answerCard(person, args)
-                        : name === "opened"
+                      : name === "opened"
                           ? { out: await onScreens.opened(screenOwner(person, scope), args) }
                           : name === "next"
                             ? { out: await onScreens.next(screenOwner(person, scope), args) }
@@ -1340,7 +1233,6 @@ export default plugin({
       const connector = conn ? await clients()?.connector(conn) : undefined
       if (conn && !connector) return show({ title: serverText("server.agent.thatConnectorIsNotOpen"), lead: serverText("server.agent.askWhoeverGaveYouTheAddress") }, 404)
       if (own || connector) {
-        if (own && !own.approved) return show({ title: serverText("server.agent.isWaitingForTheOwnerS", { title: own.title }), lead: serverText("server.agent.theOwnerLetsEachAppIn") }, 403)
         const what = own ? `${own.title} (${own.kind})` : name
         const reaches = own ? own.reaches : describeScope(connector!.scope)
         if (req.method === "GET")
@@ -1439,11 +1331,3 @@ function firstLine(about: string): string {
   return s.length > 400 ? s.slice(0, 400).replace(/\s+\S*$/, "") + "…" : s
 }
 
-/** An approval card's title from a tool's description: its first words as a short question, not the whole text. */
-export function shortTitle(about: string): string {
-  let t = String(about ?? "").split("\n")[0]!.trim()
-  const cut = t.search(/[.:;,(]|\s[-–]\s/)
-  if (cut > 0) t = t.slice(0, cut).trim()
-  if (t.length > 60) t = t.slice(0, 60).replace(/\s+\S*$/, "") + "…"
-  return `${t || "Go ahead"}?`
-}

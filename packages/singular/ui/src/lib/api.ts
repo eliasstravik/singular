@@ -68,74 +68,79 @@ async function publicCall(tool: string, input?: unknown) {
   return r.result
 }
 
-async function webCall(tool: string, input?: unknown) {
+/** A person's answers to a tool's questions, by question key, then field. */
+export type Answers = Record<string, Record<string, string>>
+
+async function webCall(tool: string, input?: unknown, answers?: Answers) {
   if (onPublic) return publicCall(tool, input)
-  const res = await fetch("/_ui/call", { method: "POST", headers: { "content-type": "application/json", "x-singular": "1", ...(standalone() ? { "x-singular-app": "installed" } : {}) }, body: JSON.stringify({ tool, input }) })
+  const res = await fetch("/_ui/call", { method: "POST", headers: { "content-type": "application/json", "x-singular": "1", ...(standalone() ? { "x-singular-app": "installed" } : {}) }, body: JSON.stringify({ tool, input, ...(answers ? { answers } : {}) }) })
   if (res.status === 401) {
     window.location.href = `/sign-in?next=${encodeURIComponent(window.location.pathname)}`
     throw new CallError("needs_sign_in", "Sign in again.")
   }
   const r = await res.json()
   if (!r.ok) throw new CallError(r.error, r.message, r.detail)
-  // The tool asks you something: its question waits on Approvals, and the call goes on once you answer it there.
-  if (r.result?.waitingForAnswer) {
-    window.location.href = "/approvals"
-    throw new CallError("needs_answer", r.result.question ?? "It asks you something.")
-  }
   return r.result
 }
 
-async function chatCall(tool: string, input?: unknown) {
-  const r = await bridge.callTool("call", { tool, input: input ?? {} })
+async function chatCall(tool: string, input?: unknown, answers?: Answers) {
+  const r = await bridge.callTool("call", { tool, input: input ?? {}, ...(answers ? { answers } : {}) })
   const out = r.structuredContent ?? {}
   if (r.isError || out.ok === false) throw new CallError(out.error ?? "failed", out.message ?? r.content?.[0]?.text ?? "It did not work.", out.detail)
-  if (out.waitingForApproval || out.waitingForAnswer) {
-    // The approval card for it, with its key, so the person's own click in this page answers it.
-    const own = r._meta?.singular
-    if (own?.approval && own?.key) {
-      setChatKeys({ [own.approval.id]: own.key }, own.approvals)
-      for (const fn of askers) fn({ approval: own.approval, key: own.key, business: own.business })
-    }
-    return out
-  }
   return out.result
 }
 
-/** In a chat: what waits for the person's yes since the screen opened, as cards to show beside it. */
-export type Ask = { approval: any; key: string; business?: string }
-const askers = new Set<(a: Ask) => void>()
-export function onAsk(fn: (a: Ask) => void) {
-  askers.add(fn)
-  return () => void askers.delete(fn)
+// ---------- a tool's question: asked on the page, then the call goes on ----------
+
+/** One field of a tool's question. */
+export type QuestionField = { name: string; label: string; kind?: "text" | "choice" | "number"; options?: string[]; required?: boolean }
+/** A question a tool asks mid-call (ctx.ask): it shows as a small form on the page, never a pop-up. */
+export type Question = { id: number; tool: string; key: string; question: string; fields: QuestionField[]; answer: (values: Record<string, string> | null) => void }
+
+let questions: Question[] = []
+let nextQuestion = 1
+const hearers = new Set<(q: Question[]) => void>()
+const tell = () => {
+  for (const fn of hearers) fn(questions)
+}
+/** Hear the questions that wait for the person's answer, as they come and go. */
+export function onQuestions(fn: (q: Question[]) => void) {
+  hearers.add(fn)
+  fn(questions)
+  return () => void hearers.delete(fn)
+}
+/** Put a tool's question in front of the person: their answer by field, or null when they skip it. */
+function askPerson(tool: string, q: { key?: string; question: string; fields?: QuestionField[] }): Promise<Record<string, string> | null> {
+  return new Promise((resolve) => {
+    const id = nextQuestion++
+    const fields = q.fields?.length ? q.fields : [{ name: "answer", label: q.question, kind: "text" as const, required: true }]
+    questions = [...questions, { id, tool, key: q.key ?? q.question, question: q.question, fields, answer: (v) => {
+      questions = questions.filter((x) => x.id !== id)
+      tell()
+      resolve(v)
+    } }]
+    tell()
+  })
 }
 
-/** Run a tool as the person. In a chat a send, spend or delete waits for the person's yes, and says so. */
-export function call<T = any>(tool: string, input?: unknown): Promise<T> {
-  return inChat ? chatCall(tool, input) : webCall(tool, input)
-}
-
-/** In a chat: the keys Singular gave this page for what waits for the person, and where their Approvals page is. */
-const chatKeys = new Map<string, string>()
-let chatApprovals = ""
-export function setChatKeys(keys: Record<string, string> | undefined, link?: string) {
-  for (const [id, k] of Object.entries(keys ?? {})) chatKeys.set(id, k)
-  if (link) chatApprovals = link.replace(/^(https?:\/\/[^/]+).*$/, "$1/approvals")
-}
-
-/** Answer an approval: the person's own click. In a chat it needs the card's own key. */
-export async function answer(id: string, yes: boolean, where: "approvals" | "page" | "chat", key?: string, values?: Record<string, string>, standing?: { perRun: number; perMonth: number }) {
-  if (inChat) {
-    const k = key ?? chatKeys.get(id)
-    if (!k) throw new CallError("not_allowed", `This came after the screen opened: show it again, or answer it on the Approvals page${chatApprovals ? ` at ${chatApprovals}` : ""}.`)
-    const r = await bridge.callTool("answer", { id, yes, key: k, ...(values ? { values } : {}), ...(standing ? { standing } : {}) })
-    const out = r.structuredContent ?? {}
-    if (r.isError || out.ok === false) throw new CallError(out.error ?? "failed", out.message ?? "It did not work.")
-    return out
+/**
+ * Run a tool as the person. A tool that asks something first (needs_answer) puts its question on the page; once they
+ * answer, the call runs again with it, and this answers as if it had run straight away. Skipped: it fails, declined.
+ */
+export async function call<T = any>(tool: string, input?: unknown): Promise<T> {
+  const answers: Answers = {}
+  for (let i = 0; ; i++) {
+    try {
+      const given = Object.keys(answers).length ? answers : undefined
+      return await (inChat ? chatCall(tool, input, given) : webCall(tool, input, given))
+    } catch (e) {
+      const q = e instanceof CallError && e.code === "needs_answer" ? (e.detail as any)?.question : undefined
+      if (!q || i >= 10 || onPublic) throw e
+      const got = await askPerson(tool, q)
+      if (!got) throw new CallError("declined", "Not answered.")
+      answers[q.key ?? q.question] = got
+    }
   }
-  const res = await fetch("/_approvals/answer", { method: "POST", headers: { "content-type": "application/json", "x-singular": "1" }, body: JSON.stringify({ id, yes, where, ...(values ? { values } : {}), ...(standing ? { standing } : {}) }) })
-  const r = await res.json()
-  if (!r.ok) throw new CallError(r.error, r.message)
-  return r.result
 }
 
 // ---------- something changed: the frame and the lists read again ----------

@@ -15,7 +15,7 @@ const PKG_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..")
 const TEMPLATE = path.join(PKG_DIR, "template")
 /** The base plugins a new repo starts with, in order: each one's own Settings and powers go with it if left out. */
 /** The base pack in its order. Users (the people the business serves) and Live (pages that update by themselves) are off until asked for. */
-export const BASE_ALL = ["storage", "members", "approvals", "accounts", "mail", "users", "live", "triggers", "activity", "ui", "agent", "clients", "plugins", "hosting"]
+export const BASE_ALL = ["storage", "members", "accounts", "mail", "users", "live", "triggers", "activity", "ui", "agent", "clients", "plugins", "hosting"]
 /** What can be added with --with (new) or enable, and what each brings along. */
 export const OPTIONAL: Record<string, string[]> = { users: ["users", "live"], live: ["live"], clients: ["clients", "live"] }
 export const BASE_ON = BASE_ALL.filter((b) => !Object.keys(OPTIONAL).includes(b))

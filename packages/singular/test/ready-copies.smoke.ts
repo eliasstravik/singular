@@ -82,10 +82,6 @@ export default tool({ does: "View", about: "Read a receipt.", run: async (_, ctx
     const requestId = invalid.headers.get("x-request-id")
     assert.ok(requestId)
     assert.ok((await owner.call("clients.list")).ok)
-    const approvals = (await owner.call("approvals.list")).result.waiting
-    const approval = approvals.find((item: { title: string; tool: string }) => item.tool === "clients.permit")
-    assert.ok(approval, "the owner must let the client in")
-    assert.ok((await owner.answer(approval.id, true)).ok)
     const client = await owner.call("clients.make_key", { client: "reports", name: "Reports" })
     assert.ok(client.ok, client.message)
     const retry = (address: string) => fetch(address + "/api/v1/tools/notes/add", {

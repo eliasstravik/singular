@@ -124,7 +124,7 @@ test("a plugin startup exception leaves the healthy plugin working", async () =>
   }
 })
 
-test("the Linux plugin worker reports only its approved permissions", { skip: !sandbox().ok }, async () => {
+test("the Linux plugin worker reports only the permissions its manifest grants", { skip: !sandbox().ok }, async () => {
   const root = repo({
     policy: {
       "plugin.json": manifest("policy"),

@@ -149,7 +149,6 @@ function createClient(o) {
   };
   const answer = async (r) => {
     const b = await r.json().catch(() => null);
-    if (r.status === 202) return b;
     if (!r.ok) throw new SingularError(b?.code ?? "failed", r.status, b?.detail ?? `It answered ${r.status}.`, b?.detail_data);
     return b?.result;
   };
@@ -344,8 +343,6 @@ function createClient(o) {
     /** How many calls wait for a connection. */
     waiting: async () => (await queued()).length,
     onDropped: (fn) => void (dropped = fn),
-    /** How a call that waited for a yes went: { state: "waiting" | "done" | "declined", … }. */
-    approval: (id) => plain(`/api/v1/approvals/${encodeURIComponent(id)}`),
     /** What this sign-in reaches, as OpenAPI 3.1. */
     description: () => plain("/api/v1/openapi.json"),
     close

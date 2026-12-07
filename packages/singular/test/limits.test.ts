@@ -69,9 +69,7 @@ export default trigger({ title: "Batch", on: { event: "batch" }, does: "Edit", a
     // A trigger's job and a person's calls share the same turns.
     await new Promise((r) => setTimeout(r, 1100))
     const triggers = loader.need<any>("triggers")
-    const approvals = loader.need<any>("approvals")
     await triggers.settle()
-    for (const a of await approvals.waiting()) if (a.kind === "Trigger") await approvals.answerOnMachine(a.id, true)
     const before = ((await loader.call("leads.calls", {}, DEV_OWNER)) as any[]).length
     await loader.call("leads.batch", {}, DEV_OWNER)
     const mixed = Promise.all(Array.from({ length: 3 }, () => loader.call("leads.look", { by: "person" }, DEV_OWNER)))

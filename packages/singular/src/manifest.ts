@@ -89,13 +89,13 @@ export function ruleColumns(r: TableRule): { owners: string[]; group?: string; m
 }
 
 /** Addresses the frame keeps for itself: no plugin may take one as its name. */
-export const RESERVED = ["approvals", "plugins", "settings", "sign-in", "join", "agent", "mcp", "p", "screen", "account", "api", "live"]
+export const RESERVED = ["plugins", "settings", "sign-in", "join", "agent", "mcp", "p", "screen", "account", "api", "live"]
 
 export const NAME = /^[a-z][a-z0-9-]{0,39}$/
 
 export class ManifestError extends Error {}
 
-/** The base pack's own plugins may take the frame's addresses (Approvals answers at /approvals); no other plugin may. */
+/** The base pack's own plugins may take the frame's addresses (Plugins answers at /plugins); no other plugin may. */
 export function readManifest(dir: string, opts: { base?: boolean } = {}): Manifest {
   const file = path.join(dir, "plugin.json")
   let text: string

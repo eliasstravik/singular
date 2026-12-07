@@ -26,19 +26,18 @@ export const WHOLE: Scope = { asPerson: true }
 /** Never through an agent: the person's own browser. */
 const ADMIN_PLUGINS = ["members", "accounts", "hosting"]
 const PERSONAL = ["members.me", "members.rename", "members.sign_out_everywhere"]
-/** Groups and sharing through an agent: each change still waits for the person's yes (the tools ask). */
+/** Groups and sharing through an agent: each change runs at once, as the person, within their role. */
 const SHARING = ["members.groups", "members.group_make", "members.group_add", "members.group_remove", "members.group_rename", "members.group_delete", "members.share", "members.share_add", "members.share_remove", "members.share_group"]
 /**
- * Accounts through an agent: it may see which exist and start adding one (or a new sign-in for one), each waiting for
- * the person's yes; the person then types the key or signs in on the vault's own page, which lists every address it
- * may go to. The agent never sees a key, and never removes an account. accounts.key is a screen's Add key (a chat
+ * Accounts through an agent: it may see which exist and start adding one (or a new sign-in for one); the person then types the key or signs in on the vault's own page, which lists every address it
+ * may go to. The agent never sees a key. accounts.key is a screen's Add key (a chat
  * app's view calls through the agent link too): it adds only a missing key, to where the plugin's plugin.json says.
  */
 const ACCOUNTS = ["accounts.list", "accounts.check", "accounts.add", "accounts.again", "accounts.key"]
 const ADMIN_TOOLS = ["activity.delete", "triggers.set_secret", "triggers.secret_page", "ui.business", "agent.event_hosts"]
 /** Building: changing a plugin's code, or which plugins run. */
 const BUILD = ["hosting.update", "plugins.browse", "plugins.look", "plugins.read_file", "plugins.versions", "plugins.write_file", "plugins.remove_file", "plugins.discard", "plugins.save", "plugins.add", "plugins.switch", "plugins.remove", "plugins.roll_back"]
-/** An approved client cannot delegate access or mint credentials, even when it acts as the owner. */
+/** A client cannot delegate access or mint credentials, even when it acts as the owner. */
 const DELEGATION = ["agent.make_link", "agent.make_key", "clients.make_key", "clients.permit"]
 
 export const isAdmin = (tool: string) => !PERSONAL.includes(tool) && !SHARING.includes(tool) && !ACCOUNTS.includes(tool) && (ADMIN_PLUGINS.includes(tool.split(".")[0]!) || ADMIN_TOOLS.includes(tool))
@@ -59,12 +58,12 @@ export function refused(s: Scope, tool: string, does: string): Refusal | undefin
 /** Whether this link may show this plugin's screens. */
 export const showsPlugin = (s: Scope, plugin: string) => !s.plugins || s.plugins.includes(plugin)
 
-/** The frame's own pages a narrow link may show: only Approvals. */
-export const showsPage = (s: Scope, page: string) => (!s.plugins && !s.tools) || page === "approvals"
+/** The frame's own pages a narrow link may show: none. */
+export const showsPage = (s: Scope, _page: string) => !s.plugins && !s.tools
 
 /** In a sentence: what it reaches. */
 export function describe(s: Scope): string {
-  const parts = [s.plugins ? `only ${list(s.plugins)}` : "every plugin you use", ...(s.tools ? [`only the tools ${list(s.tools)}`] : []), s.readOnly ? "view only" : "asks before it sends, spends or deletes", "no building", ...Object.entries(s.runsAs ?? {}).map(([k, v]) => `runs as ${k} "${v}"`)]
+  const parts = [s.plugins ? `only ${list(s.plugins)}` : "every plugin you use", ...(s.tools ? [`only the tools ${list(s.tools)}`] : []), s.readOnly ? "view only" : "views and changes", "no building", ...Object.entries(s.runsAs ?? {}).map(([k, v]) => `runs as ${k} "${v}"`)]
   return parts.join(" · ")
 }
 

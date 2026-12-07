@@ -1,4 +1,4 @@
-// The nudge: an installed app that allowed it gets "Something is waiting for you" when an approval waits for them. The vault
+// The nudge: a user's installed app (the Site's) that allowed it gets "Something new for you". The vault
 // sends it, with a key of its own (vapid.key in its key folder), to the browser makers' push services and nowhere else.
 // The push carries nothing: the app's own worker shows the fixed words, so nothing about the item leaves the business.
 import { createPrivateKey, createPublicKey, generateKeyPairSync } from "node:crypto"

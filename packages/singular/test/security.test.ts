@@ -62,7 +62,6 @@ test("an owner connector cannot write or save code, while the local developer ca
       assert.equal(result.error, "not_allowed")
     }
     assert.equal(head(), before)
-    assert.equal((await loader.need<any>("approvals").waiting(owner)).some((card: any) => card.kind === "Code"), false)
 
     await loader.call("plugins.write_file", { plugin: "notes", path: "tools/count.ts", text: tool }, owner)
     const mine = await loader.call("plugins.save", { plugin: "notes" }, owner) as any
@@ -112,7 +111,7 @@ try { fs.writeFileSync(${JSON.stringify(spy)} + "/${where}.json", JSON.stringify
   }
 })
 
-test("legacy connections keep their admin restrictions and cannot request code approvals", async () => {
+test("legacy connections keep their admin restrictions: plain refusals, nothing to wait for", async () => {
   const root = repo({ notes: notes() }, { people: true, triggers: true, extra: ["base:hosting"] })
   gitInit(root)
   const loader = new Loader(root, { mode: "dev", log: () => {} })
@@ -142,11 +141,6 @@ test("legacy connections keep their admin restrictions and cannot request code a
       assert.equal(r.error, "not_allowed", tool)
     }
     assert.equal(loader.plugin("calendar"), undefined)
-    // As the tool itself still asks, a caller that reaches it otherwise waits for a yes too.
-    for (const [t, input] of calls.filter(([t]) => !t.startsWith("plugins.") && t !== "triggers.set_secret")) {
-      const asked = await loader.asking(t, input, owner)
-      assert.ok(asked, t)
-    }
     const list = (await loader.call("members.list", {}, owner)) as any
     assert.ok(!JSON.stringify(list).includes("evil@else.example"), "nothing changed")
     assert.equal(((await loader.call("members.share", { plugin: "notes" }, owner)) as any).general, "invited")
@@ -157,7 +151,7 @@ test("legacy connections keep their admin restrictions and cannot request code a
   }
 })
 
-test("hole 5: a wrapped call that is not clearly a read is Send, so it asks; check lists every label nobody set", async () => {
+test("hole 5: a wrapped call that is not clearly a read is Send, so a read-only link never reaches it; check lists every label nobody set", async () => {
   const api = {
     openapi: "3.0.0",
     servers: [{ url: "https://pay.example" }],
@@ -183,11 +177,12 @@ test("hole 5: a wrapped call that is not clearly a read is Send, so it asks; che
     const does = Object.fromEntries(loader.tools().filter((t) => t.plugin === "pay").map((t) => [t.name, [t.does, !!t.guessed]]))
     assert.deepEqual(does, { "pay.list_payments": ["View", false], "pay.make_payment": ["Send", true], "pay.cancel_payment": ["Delete", false], "pay.note_payment": ["Edit", false] })
     const owner = (await loader.need<any>("people").person("owner"))!
-    const r = await agentRuns(loader, owner, `async () => tools.pay.make_payment({})`)
-    assert.equal(r.waitingForApproval, true, JSON.stringify(r))
+    const r = await agentRuns(loader, owner, `async () => tools.pay.make_payment({})`, { readOnly: true })
+    assert.equal(r.error, "not_allowed", JSON.stringify(r))
+    assert.match(r.message, /only views: pay\.make_payment sends/)
     await loader.stop()
     const report = await checkRepo(root, ["pay"])
-    assert.deepEqual(report.plugins[0]!.notes, [`pay.make_payment is Send by default (nobody labelled it, so it asks first): set its label in its wraps file, "labels": { "make_payment": "View" }.`])
+    assert.deepEqual(report.plugins[0]!.notes, [`pay.make_payment is Send by default (nobody labelled it, so a read-only link never reaches it): set its label in its wraps file, "labels": { "make_payment": "View" }.`])
   } finally {
     await loader.stop()
     rm(root)
@@ -216,9 +211,7 @@ test("hole 4: no webhook secret, code-app secret or card key in the database or 
     assert.equal((await b.go("/sign-in/setup", { code: codeAt(key, stepNow()) })).status, 303, "a code still signs in")
     const owner = (await b.call("members.me")).result
     const person = await people.person(owner.id)
-    // An approval card's key is made too.
     await agentRuns(loader, person, `async () => tools.notes.add({ text: "x" })`)
-    await loader.need<any>("connection").rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "show", arguments: { view: "approvals" } } }, person)
 
     // Through a tool, even the maker's own: no secret.
     const hooks = (await b.call("triggers.list", { plugin: "notes" })).result
@@ -288,15 +281,7 @@ test("holes 2 and 3: a plugin runs in its own process: no other plugin's account
     assert.match(r.message, /ERR_ACCESS_DENIED|Access to this API has been restricted/)
     assert.equal(((await run("sneak.spawn")) as any).ok, false, "no programs")
     // Hole 3: its listed address only, here in dev with no proxy at all (a host's case: no network wall). One on this
-    // machine needs more: "local-network" in its manifest, and the owner's yes, asked once on the Approvals page.
-    const local = (await run("sneak.listed")) as any
-    assert.equal(local.code, "not_allowed")
-    assert.match(local.message, /on this machine or a private network.*"permissions": \["local-network"\].*the owner's yes/)
-    const approvals = loader.need<any>("approvals")
-    const ask = (await approvals.waiting(owner)).find((v: any) => v.tool === "plugins.permit")
-    assert.ok(ask, "the owner is asked once")
-    assert.match(ask.title, /Let Sneak reach addresses on this machine or its private network\?/)
-    await approvals.answer(ask.id, owner, true, "approvals")
+    // machine needs more: "local-network" in its plugin.json, which the merged repo says (no yes to wait for).
     assert.deepEqual(await run("sneak.listed"), { ok: true, v: "listed ok" }, "the wall opens exactly that much")
     assert.equal(((await run("sneak.use_fetch")) as any).code, "not_allowed", "and no more: the vault is still not in its list")
     const un = (await run("sneak.unlisted")) as any
@@ -308,8 +293,7 @@ test("holes 2 and 3: a plugin runs in its own process: no other plugin's account
     assert.match(lines, /Sneak was refused: using the account "bank"/)
     assert.match(lines, /Sneak was refused: reading the setting SINGULAR_VAULT_TOKEN/)
     assert.match(lines, /Sneak was refused: making an http request to/)
-    assert.match(lines, /Sneak was refused: fetching 127\.0\.0\.1:\d+, on this machine or a private network/)
-    assert.match(lines, /let Sneak reach addresses on this machine or its private network/i)
+    assert.match(lines, /Sneak may now reach addresses on this machine or its private network/)
     assert.match(lines, /Sneak was refused: fetching 127\.0\.0\.1:9/)
     assert.match(lines, /Sneak was refused: fetching example\.com/)
     // Observe the full tool call, including database authorization. The pipe has its own speed check.

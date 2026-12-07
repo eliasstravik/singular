@@ -15,7 +15,7 @@ export const BIN = path.join(FRAMEWORK, "bin", "singular.js")
 export function repo(plugins: Record<string, Record<string, string>>, opts: { name?: string; extra?: string[]; people?: boolean; accounts?: boolean; triggers?: boolean; users?: boolean; live?: boolean } = {}): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "singular-test-"))
   const base = opts.people
-    ? ["base:storage", "base:members", "base:approvals", ...(opts.accounts || opts.users ? ["base:accounts"] : []), ...(opts.users ? ["base:mail", "base:users"] : []), ...(opts.triggers ? ["base:triggers", "base:activity"] : []), ...(opts.live || opts.users ? ["base:live"] : []), "base:ui", "base:agent", "base:plugins"]
+    ? ["base:storage", "base:members", ...(opts.accounts || opts.users ? ["base:accounts"] : []), ...(opts.users ? ["base:mail", "base:users"] : []), ...(opts.triggers ? ["base:triggers", "base:activity"] : []), ...(opts.live || opts.users ? ["base:live"] : []), "base:ui", "base:agent", "base:plugins"]
     : ["base:storage"]
   fs.writeFileSync(path.join(root, "singular.json"), JSON.stringify({ name: opts.name ?? "Acme", plugins: [...base, ...Object.keys(plugins).map((p) => `./plugins/${p}`), ...(opts.extra ?? [])] }))
   for (const [name, files] of Object.entries(plugins)) write(root, `plugins/${name}`, files)
@@ -115,15 +115,6 @@ export class Browser {
       body: JSON.stringify({ tool, input }),
     })
     return res.status === 401 ? { ok: false, error: "needs_sign_in" } : res.json()
-  }
-  /** Answer an approval, the way the Approvals page does. */
-  async answer(id: string, yes: boolean, where = "approvals") {
-    const res = await fetch(this.base + "/_approvals/answer", {
-      method: "POST",
-      headers: { cookie: [...this.jar].map(([k, v]) => `${k}=${v}`).join("; "), "content-type": "application/json", origin: this.base, "x-singular": "1" },
-      body: JSON.stringify({ id, yes, where }),
-    })
-    return res.json()
   }
 }
 

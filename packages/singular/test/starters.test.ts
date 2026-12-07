@@ -106,14 +106,11 @@ test("client new, list, types, offer; the station starter pairs, runs an order, 
     assert.ok(fs.existsSync(path.join(root, "clients/front-desk/orders/print.ts")))
     assert.match((await cli(root, "client", "offer", "webshop", "open-door")).out.message, /only a station names/)
 
-    // Dev, and the owner's yes.
+    // Dev: the client files in the repo are let in.
     const r = await loader.start()
     assert.ok(r.ok, r.fatal)
     server = await serve(loader, 4871)
     const browser = new Browser(server.address)
-    const ap = loader.need<any>("approvals")
-    for (let i = 0; i < 50 && !(await ap.waiting()).some((a: any) => a.tool === "clients.permit"); i++) await new Promise((r) => setTimeout(r, 100))
-    for (const a of await ap.waiting()) await ap.answerOnMachine(a.id, true)
 
     // The station program itself.
     child = spawn(process.execPath, ["main.ts"], { cwd: path.join(root, "clients/front-desk"), env: { ...process.env, SINGULAR_ADDRESS: server.address } })
@@ -179,10 +176,10 @@ test("client new, list, types, offer; the station starter pairs, runs an order, 
       let out = ""
       assert.equal(await main(["call", "--at", server.address, "notes.add", '{"text":"From afar"}', "--json"], { cwd: os.tmpdir(), write: (s) => void (out += s) }), 0, out)
       assert.deepEqual(JSON.parse(out), { ok: true, result: { text: "From afar" } })
-      // As an agent: a delete waits for the person's yes there.
+      // As an agent: a delete runs at once, as the person.
       out = ""
-      await main(["call", "--at", server.address, "notes.clear", "--json"], { cwd: os.tmpdir(), write: (s) => void (out += s) })
-      assert.equal(JSON.parse(out).result.waitingForApproval, true)
+      assert.equal(await main(["call", "--at", server.address, "notes.clear", "--json"], { cwd: os.tmpdir(), write: (s) => void (out += s) }), 0, out)
+      assert.equal(typeof JSON.parse(out).result.deleted, "number")
       out = ""
       assert.equal(await main(["logout", server.address, "--json"], { cwd: os.tmpdir(), write: (s) => void (out += s) }), 0)
       out = ""

@@ -25,11 +25,8 @@ const HELP = `${brand.command} <command>
   plugin new <name>          scaffold a portable form and tools
   plugin pin <folder>        print a reviewed application folder digest
   check [plugin…]            every plugin's manifest against its code, then its own checks
-  call <plugin.tool> [json]  run one tool as you; with no tool, list them and what waits for a yes
-    --at <address>           on a ${brand.name} this computer signed in to (login), as an agent: a send,
-                             spend or delete waits for your yes there
-  call approve <id>          say yes to an approval on the machine, as the person it is for
-  call decline <id>          say no to one
+  call <plugin.tool> [json]  run one tool as you; with no tool, list them
+    --at <address>           on a ${brand.name} this computer signed in to (login), as an agent
   add <owner/repo[/folder][@ref]>  add a plugin made outside, pinned in ${brand.lock}; its checks run first
   remove <plugin> [--data]   take a plugin out of the repo (--data also deletes its data and files)
   mcp                        the agent connection on standard input and output, as you: through the
@@ -87,7 +84,7 @@ export const COMMAND_FLAGS: Record<string, readonly string[]> = {
   new: ["no-install", "title", "with", "dry-run"],
   "plugin new": [], "plugin pin": [],
   enable: ["dry-run"], dev: ["port", "address"], check: [],
-  call: ["at", "dry-run"], "call approve": [], "call decline": [],
+  call: ["at", "dry-run"],
   client: [], "client new": ["for", "plugins", "title", "dry-run"], "client list": [], "client types": [],
   "client offer": ["dry-run"], "client build": [], "client dev": ["port"],
   "app new": ["for", "plugins", "title", "dry-run"],
@@ -365,15 +362,14 @@ async function call(cwd: string, rest: string[], out: Out, dryRun: boolean, fail
   if (!root) return fail(`There is no ${brand.config} here or above. Start a repo with: ${brand.command} new <name>`)
   const [tool, raw] = rest
   let input: unknown = undefined
-  const answering = (tool === "approve" || tool === "decline") && raw !== undefined
-  if (raw !== undefined && !answering) {
+  if (raw !== undefined) {
     try {
       input = JSON.parse(raw)
     } catch {
       return fail(`The input must be JSON, like '{"text":"Hi"}'.`, { error: "bad_input" })
     }
   }
-  const body = answering ? { answer: { id: raw!, yes: tool === "approve" } } : { tool: tool ?? "", input, dryRun, list: !tool }
+  const body = { tool: tool ?? "", input, dryRun, list: !tool }
   const answer = await ask(root, body)
   if ("fatal" in answer) return fail(answer.fatal as string)
   if (out.json) out.data(answer)
@@ -381,11 +377,6 @@ async function call(cwd: string, rest: string[], out: Out, dryRun: boolean, fail
     const tools = answer.tools as { name: string; does: string; about: string }[]
     if (!tools.length) out.print("No tools here yet.")
     for (const t of tools) out.print(`${t.name.padEnd(28)} ${t.does.padEnd(7)} ${t.about}`)
-    const waiting = (answer.waiting ?? []) as { id: string; about: string; askedBy: string }[]
-    if (waiting.length) {
-      out.print(`\nWaiting for a yes (${brand.command} call approve <id>, or decline <id>):`)
-      for (const w of waiting) out.print(`${w.id.padEnd(16)} ${w.about} · asked by ${w.askedBy}`)
-    }
   } else if (answer.ok) out.data(answer.result)
   else out.print(`✗ ${answer.error}: ${answer.message}`)
   return answer.ok ? 0 : 1
@@ -583,7 +574,6 @@ async function change(cmd: "add" | "remove", cwd: string, rest: string[], out: O
     out.print(`Would add from ${r.from}, pinned to ${String(r.commit).slice(0, 7)}${r.pack ? ` (the pack ${r.pack.title || r.repo})` : ""}:`)
     for (const p of r.plugins) out.print(`  ${p.name.padEnd(20)} ${p.title}: ${p.about} · ${p.parts} · reaches ${p.reaches}${p.here === "taken" ? " · a plugin here has this name already" : p.here === "update" ? " · here already: would update it" : ""}`)
   } else if (r?.wouldRun) out.print(`Would remove ${what}${data ? ", with its data and files" : "; its data would stay"}. Nothing changed.`)
-  else if (r?.waitingForApproval) out.print(`… ${r.message} (${r.id})`)
   else {
     out.print(`✓ ${r.message}`)
     for (const p of r.added ?? []) out.print(`  ${p.state === "running" ? "✓" : "✗"} ${p.name}${p.problem ? ` · ${p.problem}` : ""}`)

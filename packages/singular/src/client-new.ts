@@ -144,7 +144,7 @@ export function clientNew(root: string, kind: string | undefined, name: string |
   }
   return {
     ok: true,
-    message: `Made clients/${name}/ (${starter ? `the ${k} starter` : "its file; it has no code"}). ${on.added?.length ? `${on.message} ` : ""}The owner says yes to it on Approvals once dev runs. Next: ${brand.command} client types${starter ? `, then ${brand.command} client dev ${name}` : ""}.`,
+    message: `Made clients/${name}/ (${starter ? `the ${k} starter` : "its file; it has no code"}). ${on.added?.length ? `${on.message} ` : ""}People sign in through it once dev runs. Next: ${brand.command} client types${starter ? `, then ${brand.command} client dev ${name}` : ""}.`,
     made,
     signsInBy: signsInBy(file),
   }
@@ -210,7 +210,7 @@ export function clientOffer(root: string, name: string | undefined, power: strin
     fs.writeFileSync(powersFile, JSON.stringify({ offers: c.offers, words: Object.fromEntries(c.offers.map((p) => [p, `${c.title} needs to ${POWERS[p] ?? p}.`])) }, null, 2) + "\n")
     changed.push(`clients/${name}/powers.json`)
   }
-  return { ok: true, message: `${c.title} offers ${power} now. It changed what the owner said yes to, so it asks again. A plugin that uses it lists "device:${power}" in its permissions.`, changed }
+  return { ok: true, message: `${c.title} offers ${power} now. A plugin that uses it lists "device:${power}" in its permissions.`, changed }
 }
 
 /** Build one client (or each) here, unsigned. */

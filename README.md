@@ -16,7 +16,7 @@
 
 ## Run your business from one app your team and your AI agent share
 
-One app, instead of a stack of separate tools to pay for and keep in sync. Your CRM, orders, invoices, bookings, approvals and customer portal live in one place, and your agent adds the next one when you ask.
+One app, instead of a stack of separate tools to pay for and keep in sync. Your CRM, orders, invoices, bookings and customer portal live in one place, and your agent adds the next one when you ask.
 
 ## Choose between ready-made apps, no-code builders, hiring developers — or one app your AI agent builds
 
@@ -28,7 +28,7 @@ One app, instead of a stack of separate tools to pay for and keep in sync. Your 
 | **Sign-in and backups built in** | ✅ | ✅ | ✅ | ❌ |
 | **Built by the AI agent you already use** | ✅ | ❌ | ❌ | ❌ |
 
-Singular handles sign-in, approvals and backups. Your agent builds the tools on top.
+Singular handles sign-in, roles and backups. Your agent builds the tools on top.
 
 ## Tell your agent what you need. Watch it show up in your app.
 
@@ -57,7 +57,7 @@ Set up Singular using https://singularframework.com/llms.txt
 
 <table>
 <tr>
-<td align="center" valign="top" width="50%"><h3>Self-serve</h3><sub>For teams who set it up themselves</sub><br /><h2>Free</h2><div align="left">&nbsp;&nbsp;&nbsp;✓&nbsp; One app for your team, with pages for customers<br />&nbsp;&nbsp;&nbsp;✓&nbsp; Sign-in, roles and sharing<br />&nbsp;&nbsp;&nbsp;✓&nbsp; Your approval before an agent sends, spends or deletes<br />&nbsp;&nbsp;&nbsp;✓&nbsp; Backups and safe updates</div></td>
+<td align="center" valign="top" width="50%"><h3>Self-serve</h3><sub>For teams who set it up themselves</sub><br /><h2>Free</h2><div align="left">&nbsp;&nbsp;&nbsp;✓&nbsp; One app for your team, with pages for customers<br />&nbsp;&nbsp;&nbsp;✓&nbsp; Sign-in, roles and sharing<br />&nbsp;&nbsp;&nbsp;✓&nbsp; Every change logged with who made it<br />&nbsp;&nbsp;&nbsp;✓&nbsp; Backups and safe updates</div></td>
 <td align="center" valign="top" width="50%"><h3>Done-with-you</h3><sub>We set it up with you and stay on hand</sub><br /><h2>Let’s talk</h2><div align="left">&nbsp;&nbsp;&nbsp;✓&nbsp; Everything in self-serve<br />&nbsp;&nbsp;&nbsp;✓&nbsp; Setup on your own server<br />&nbsp;&nbsp;&nbsp;✓&nbsp; Your first tools built with your team<br />&nbsp;&nbsp;&nbsp;✓&nbsp; Ongoing upkeep and support in Slack</div></td>
 </tr>
 <tr>
@@ -77,8 +77,8 @@ An AI assistant that can do work for you, like Claude or ChatGPT. You tell it wh
 ### What does it cost?
 The software is free and open source. You pay for the server it runs on and for your AI agent.
 
-### Can an agent do something I didn’t approve?
-It can look things up and edit, like you can. Sending, spending and deleting always wait for your yes, and every change is logged with who made it.
+### What can my agent do?
+What you can do, as you: it signs in as you, so your role and sharing hold for it too. What it does is between you and your agent, and every change is logged with who made it, you or your agent.
 
 ### Where does my data live?
 In your own database, on the server you choose. Passwords and keys for other services are stored separately, never in the chat.

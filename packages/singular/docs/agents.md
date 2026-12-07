@@ -41,33 +41,17 @@ server at `<address>/sign-in/api` (its metadata also at `<address>/.well-known/o
 `/mcp` is the protected resource. Tokens are opaque and kept only as hashes; each sign-in's consent names its agent
 link, so every token carries what it may reach. A script's key (`tools.agent.make_key`) is the engine's API key, tied
 to one link.
-From then on the agent is that person: same role, shares and approvals. An agent sees three tools, the Code Mode
+From then on the agent is that person: same role and shares. An agent sees three tools, the Code Mode
 way: `search`, `execute` and `show`. Every other tool is a plugin's, found with `search` (as a typed function:
-`tools.notes.add(input: { text: string })`) and called from a program in `execute`. A send, spend or delete waits for the person's
-yes, every time; no tool answers an approval. The one exception is a standing yes the person gave themselves.
-
-## Standing yeses
-
-A paid tool can say the most one call may spend, in US dollars, from its `asks` (`asks: (i) => ({ spend: i.cap })`).
-Its approval card then shows "Most it spends" and, for the person's own agent's call, "Don't ask again for this tool"
-with two amounts: the most a run may spend (at least this call's) and the most a month may (at least a run's). The
-same click approves this call and keeps the standing yes. From then on a call of that tool by any of the person's
-agents whose spend fits under both runs at once, as if they had clicked Approve: the agent gets its answer straight
-away, the approval reads "Approved by you in advance", and its spend counts toward the month. Above either amount it
-asks as before. The check and the count are one step in the database, so two calls at once never both take the
-month's last dollars.
-
-Only the person's own click makes one, in the web app or the chat's card: no tool does, and never for someone
-else's approval, a question or a call that says nothing about money. One live standing yes per person and tool; a
-new one replaces it. `tools.approvals.standing()` lists them with what they spent this month (calls not declined, in
-the calendar month); `tools.approvals.revoke({ id })` takes one back, and Approvals shows them under Allowed without
-asking, each with Revoke. A call counts what it said it may spend; base code that learns the real cost lowers it with
-Approvals' `settle(id, spent)` (only ever down).
+`tools.notes.add(input: { text: string })`) and called from a program in `execute`. Every call runs at once, as the
+person: nothing waits for a yes. Each tool still says what it does (View, Edit, Send, Spend or Delete): Activity names
+it, and a read-only or narrowed link reaches only some tools. An agent checks with its person before a send, spend or
+delete they did not ask for.
 
 ## Agent links
 
 The person signs in to the running app and allows the connection to use it as them. Their current role,
-shared plugins and record permissions apply to searches, calls and screens. Human approvals remain part of the action.
+shared plugins and record permissions apply to searches, calls and screens.
 Old grants keep their existing limits. Code changes go through the team’s GitHub repository.
 
 A named link for a machine can be made with `tools.agent.make_link({ name, days })`. Its address is
@@ -80,8 +64,7 @@ and every agent through it. Settings, You shows the same, with Revoke.
 ## Keys for scripts and devices
 
 A script, a CI job, a phone app or a headset that cannot sign in in a browser uses a key. A key is always tied to one
-link made ahead and acts as its person through that link only: `tools.agent.make_key({ link, name, days })` (it asks
-first when an agent does it), or on the machine `singular key new <link id> --name CI [--days 30]`. On a real server
+link made ahead and acts as its person through that link only: `tools.agent.make_key({ link, name, days })`, or on the machine `singular key new <link id> --name CI [--days 30]`. On a real server
 the machine command uses the server's signed-up owner. It is shown once,
 kept only as a hash, and ends (90 days unless set, at most a year). Send it as `Authorization: Bearer <key>` to the
 link's address. Keys show among the agents signed in (`singular key list`, Settings, You); `singular key revoke <id>`
@@ -92,18 +75,16 @@ or `tools.agent.revoke({ connection: <id> })` ends one at once. A key without a 
 `execute({ code })` takes a JavaScript async function, like `async () => tools.notes.add({ text: "Hi" })` (a bare
 expression or a body with `return` works too), and runs it in QuickJS, a JavaScript engine compiled to WebAssembly:
 its own engine and memory, a fresh one for every run, with nothing of Singular's process inside it. The program
-sees only `tools.<plugin>.<tool>(input)` (and `call("plugin.tool", input)`), `approval(id)` and `console.log`: no
+sees only `tools.<plugin>.<tool>(input)` (and `call("plugin.tool", input)`) and `console.log`: no
 network, no files, no modules, no timers, no `process`. Each tool call leaves the sandbox and runs on Singular's side
-as the person, through every guard (Share, role, the input's schema), and a send, spend or delete answers
-`{ waitingForApproval, id }` instead of running, as anywhere else. Limits per run: 5 minutes, 64 MB of memory, 1,000
+as the person, through every guard (Share, role, the input's schema). Limits per run: 5 minutes, 64 MB of memory, 1,000
 tool calls, a program of 50,000 characters, and an answer of 24,000 characters (past it, the answer is cut and says
 so). A refusal is an error the program can catch (`e.code`, `e.detail`); uncaught, it is `execute`'s answer.
 
-A tool can ask the person something small mid-call (`ctx.ask`): the agent hears `{ waitingForAnswer, id, question,
-fields }`, the person answers on the card in the chat or on Approvals (a skip answers no), and Singular runs the call
-again with the answer. A send asks for its yes first, then its question; the answer runs it with that yes. An agent
-app that can ask in the chat itself (MCP elicitation) gets the question there instead, and the call goes on with the
-answer in the same `execute`; declined there, the card waits as before.
+A tool can ask the person something small mid-call (`ctx.ask`). An agent app that can ask in the chat itself (MCP
+elicitation) gets the question there, and the call goes on with the answer in the same `execute`. Else the call fails
+with `needs_answer`, its `detail.question` being `{ key, question, fields }`: the agent asks its person and calls again
+with the answer, `tools.<plugin>.<tool>(input, { answers: { [key]: { field: value } } })`.
 
 Feedback on Singular itself: the person writes it in Settings, You, and presses Hand to my agent; or an agent calls
 `tools.agent.feedback({ text, kind })` itself. It answers a prompt for the agent, which files an issue in the repo
@@ -115,7 +96,7 @@ or a sound up to 1 MB comes to the agent as itself, beside the text, and any oth
 minutes.
 
 An agent can hear what happens instead of asking again and again (the protocol's draft events extension, in
-`capabilities.experimental.events`): `events/list` names what it may hear (`approval.answered`, `job.done`, and each
+`capabilities.experimental.events`): `events/list` names what it may hear (`job.done` and each
 plugin's own events as `<plugin>.*`, within its link), `events/subscribe` with `{ address, secret, events?, ttlSeconds? }`
 starts a subscription that ends by itself (a day by default, a week at most), and `events/unsubscribe` ends one.
 Each notice is a POST of `{ id, subscription, event, at, data }` signed the standard webhook way with the agent's
@@ -151,7 +132,7 @@ else ran.error // { code, message }: too_long, too_many, too_big, failed, or a f
 ```
 
 - **Only what it is given.** The program sees its functions, as globals by their names (a plain name, not one of the
-  engine's own), and `console.log`; not `tools`, `call`, `approval` or `job`, no network, files, modules, timers or
+  engine's own), and `console.log`; not `tools`, `call` or `job`, no network, files, modules, timers or
   `process`. Each call leaves the sandbox and runs in the plugin's own code with the program's arguments (JSON); its
   answer goes back as JSON. A function's error reaches the program with its `code`; uncaught, it is the run's error.
 - **Limits per run**, each at most the sandbox's own: `ms` (default 5 minutes, at most an hour), `calls` (at most
@@ -164,7 +145,7 @@ else ran.error // { code, message }: too_long, too_many, too_big, failed, or a f
   gets a new id, or `forget(id)` first. `made` and `replayed` on the answer count the calls of this run.
 - **Stopping mid-way.** A function that throws an error with `code: "stopped"` ends the run where it is (that call is
   not written down) and `run` throws it: run it again with the same id to go on. So does anything thrown that is not an
-  Error (a trigger's `wait` or `waitForYes` inside a function) and Singular stopping (`not_running`); in a trigger, put
+  Error (a trigger's `wait` inside a function) and Singular stopping (`not_running`); in a trigger, put
   the run in a `job.step` and it is taken up when the job runs again.
 - **What is made again.** Only a call that failed, or one still going when the run stopped: make a function safe to
   call twice (a paid lookup checks what it already has), or let it end the run before it spends. A program that, taken
@@ -175,13 +156,12 @@ else ran.error // { code, message }: too_long, too_many, too_big, failed, or a f
 ## Screens in the chat
 
 Where the chat app shows screens (an MCP App), `show` and `execute` name one page, `ui://singular/app`
-(`text/html;profile=mcp-app`). `show` puts a screen there: `"approvals"`, `"plugins"`, a Settings section (`"members"`,
+(`text/html;profile=mcp-app`). `show` puts a screen there: `"plugins"`, a Settings section (`"members"`,
 `"accounts"`, `"system"`, `"activity"`, `"settings"`), or a plugin's (`"notes"`, `"notes.list"`, opening on the same
-first screen as its page in the web app). The page's own tools, `call` (the person's clicks), `screen`, `answer`,
+first screen as its page in the web app). The page's own tools, `call` (the person's clicks), `screen`,
 `opened`, `next` and `embed`, are marked for the page only (`visibility: ["app"]`) and listed only to an agent app that
 says it shows MCP Apps when it connects (the `io.modelcontextprotocol/ui` extension), so an agent never sees them. The
-person's clicks in it run as them through the connection; an approval there (the card, or the Approvals page shown in
-the chat) answers only with a key that page alone gets, never the agent. Where it cannot show screens, the answer is a
+person's clicks in it run as them through the connection. Where it cannot show screens, the answer is a
 short text with the whole address to open.
 
 ### A screen's own tools (app tools)
@@ -195,8 +175,8 @@ An open screen offers tools for what is on it, the MCP Apps way (the page answer
 - **The screen's own**, added with the kit's `useAppTool` for what only the screen knows (filter the list, pick a row,
   go to a tab). The Example plugin's list offers `filter`.
 
-Each runs in the screen, as the person, through `call`: every guard, and a send, spend or delete still waits for the
-person's yes (the approval card shows under the screen). The screen reads again after it.
+Each runs in the screen, as the person, through `call`, through every guard (roles, Share, read-only links); nothing
+waits for a yes. The screen reads again after it.
 
 The same tools reach an agent that sees only `search`, `execute` and `show`, in every chat app: the page tells Singular
 what it shows and its own tools (`opened`), `search` lists them as `tools.screen.<name>(input)` (with the screen's
@@ -247,7 +227,7 @@ answers and the page draws the screens itself, as before.
 
 To try it in Claude: on a deployed Singular with a real https address, add `<address>/mcp` (exactly so: the sandbox
 host is worked out from it) as a custom connector (claude.ai, Customize, Connectors, Add custom connector; a Team or
-Enterprise owner adds it under Organization settings), sign in once, and ask "show me my approvals". A screen's tools
+Enterprise owner adds it under Organization settings), sign in once, and ask "show me my plugins". A screen's tools
 need Claude on the web with chat and Cowork in one, and a remote connector. On a computer where a business's repo is,
 Claude's desktop app can start the connection itself: add `npx --no-install singular mcp`, run in the repo's folder, as
 a local tool server (screens show; app tools and the site do not, there).

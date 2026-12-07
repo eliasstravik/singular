@@ -14,7 +14,7 @@ test("the command refuses a bad port and unsafe previews before opening a projec
     assert.equal(reply.code, 1)
     assert.match(JSON.parse(reply.output).message, /whole number/)
   }
-  for (const args of [["safe"], ["restore"], ["call", "approve", "id"], ["call", "--at", "https://example.test"], ["client", "types"]]) {
+  for (const args of [["safe"], ["restore"], ["call", "--at", "https://example.test"], ["client", "types"]]) {
     const reply = await run(...args, "--dry-run", "--json")
     assert.equal(reply.code, 1)
     assert.match(JSON.parse(reply.output).message, /does not take --dry-run/)

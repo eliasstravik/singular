@@ -1,5 +1,5 @@
-// Plugins: adding one made outside from its repo (pinned in the lock file, checked first, a Member's Add asking an
-// admin), packs, Browse from the topic tag, switching off and removing, and building through the connection.
+// Plugins: adding one made outside from its repo (pinned in the lock file, checked first, a Member's Add refused with
+// a pointer to an admin), packs, Browse from the topic tag, switching off and removing, and building through the connection.
 import { sandbox } from "../src/isolate.ts"
 import assert from "node:assert/strict"
 import fs from "node:fs"
@@ -15,7 +15,7 @@ import { Browser, codeHost, gitInit, manifest, notes, repo, rm, VIEW } from "./h
 const PW = "correct horse battery"
 
 const expenses = (more: Record<string, string> = {}) => ({
-  "plugin.json": manifest("expenses", { about: "Receipts in, approvals, a monthly export." }),
+  "plugin.json": manifest("expenses", { about: "Receipts in, sorted, a monthly export." }),
   "views/list.tsx": VIEW,
   "migrations/001.sql": "create table receipts (id bigint generated always as identity primary key, amount int not null);\n",
   "tools/add.ts": `import { tool } from "@eliasstravik/singular"
@@ -70,7 +70,7 @@ test("add a plugin from its repo: pinned in the lock file, committed, private to
     const look = await s.owner.call("plugins.look", { repo: "github.com/example/expenses@v1" })
     assert.ok(look.ok, look.message)
     assert.equal(look.result.commit, sha)
-    assert.deepEqual(look.result.plugins, [{ name: "expenses", title: "Expenses", about: "Receipts in, approvals, a monthly export.", parts: "A screen, 2 tools, a table", reaches: "Nothing outside" }])
+    assert.deepEqual(look.result.plugins, [{ name: "expenses", title: "Expenses", about: "Receipts in, sorted, a monthly export.", parts: "A screen, 2 tools, a table", reaches: "Nothing outside" }])
     assert.equal(fs.existsSync(path.join(s.root, "plugins/expenses")), false, "look adds nothing")
 
     const r = await s.owner.call("plugins.add", { repo: "example/expenses@v1" })
@@ -94,7 +94,7 @@ test("add a plugin from its repo: pinned in the lock file, committed, private to
     const kaj = await s.invite("kaj@acme.example", "Member", "Kaj Berg")
     assert.equal((await kaj.call("expenses.total")).error, "not_shared")
     const rows = (await s.owner.call("plugins.list")).result
-    assert.equal(rows.rows[0].line, "Receipts in, approvals, a monthly export. Added by you from github.com/example/expenses. Only you.")
+    assert.equal(rows.rows[0].line, "Receipts in, sorted, a monthly export. Added by you from github.com/example/expenses. Only you.")
     assert.equal(rows.rows[0].from, "github.com/example/expenses")
     // Details say where it came from.
     const d = (await s.owner.call("ui.details", { plugin: "expenses" })).result
@@ -193,32 +193,24 @@ test("a connector cannot install a portable plugin", async () => {
   } finally { await s.close(); rm(host.dir) }
 })
 
-test("a Member's Add asks an admin first; then the member is its maker", async () => {
+test("a Member's Add is refused plainly: owners and admins add code written outside, nothing waits", async () => {
   const host = codeHost()
   process.env.SINGULAR_CODE_HOST = host.url
-  const sha = host.repo("example/expenses", expenses())
+  host.repo("example/expenses", expenses())
   const s = await development(4814)
   try {
     const kaj = await s.invite("kaj@acme.example", "Member", "Kaj Berg")
-    const asked = (await kaj.call("plugins.add", { repo: "example/expenses" })).result
-    assert.equal(asked.waitingForApproval, true)
+    const asked = await kaj.call("plugins.add", { repo: "example/expenses" })
+    assert.equal(asked.error, "not_allowed", JSON.stringify(asked))
+    assert.match(asked.message ?? "", /ask an admin/)
     assert.ok(!fs.existsSync(path.join(s.root, "plugins/expenses")))
-    const waiting = (await s.owner.call("approvals.list")).result
-    assert.equal(waiting.waiting[0].title, "Add Expenses from outside?")
-    assert.equal(waiting.waiting[0].input.repo, `example/expenses@${sha}`, "pinned to the commit Kaj saw")
-    assert.equal((await kaj.answer(asked.id, true)).error, "not_allowed", "the asker does not answer it")
-    const a = await s.owner.answer(asked.id, true)
-    assert.equal(a.result.state, "done", JSON.stringify(a))
-    assert.equal((await kaj.call("expenses.total")).result, 0)
-    assert.equal(s.git("log", "-1", "--format=%an").trim(), "Kaj Berg")
-    const row = (await kaj.call("plugins.list")).result.rows[0]
-    assert.equal(row.line, "Receipts in, approvals, a monthly export. Added by you from github.com/example/expenses. Only you.")
-    assert.equal(row.maySwitch, true)
-    // The owner sees it as a row not shared with them, with a switch and Remove.
-    const o = (await s.owner.call("plugins.list")).result.rows[0]
-    assert.equal(o.shared, false)
-    assert.equal(o.line, "Not shared with you. Made by Kaj Berg. Reaches nothing outside. Ask Kaj Berg to open it.")
-    assert.equal(o.mayRemove, true)
+    assert.equal((await s.owner.call("approvals.list")).error, "no_such_tool")
+    // The owner adds it at once, and is its maker.
+    const a = await s.owner.call("plugins.add", { repo: "example/expenses" })
+    assert.equal(a.ok, true, JSON.stringify(a))
+    assert.equal((await s.owner.call("expenses.total")).result, 0)
+    const row = (await s.owner.call("plugins.list")).result.rows[0]
+    assert.equal(row.line, "Receipts in, sorted, a monthly export. Added by you from github.com/example/expenses. Only you.")
   } finally {
     await s.close()
     rm(host.dir)
@@ -370,7 +362,7 @@ test("roll a plugin back in one call: its saves listed, an agent's roll back wai
   }
 })
 
-test("roll back across a save that added a skill: the empty folder goes and it saves; a failed check through an agent shows its lines in approval(id)", async () => {
+test("roll back across a save that added a skill: the empty folder goes and it saves; a failed check through an agent shows its lines", async () => {
   const root = repo({}, { people: true })
   gitInit(root)
   const loader = new Loader(root, { mode: "dev", log: () => {} })
@@ -390,24 +382,20 @@ test("roll back across a save that added a skill: the empty folder goes and it s
     assert.equal(back.state, "running")
     assert.ok(!fs.existsSync(path.join(root, "plugins/hello/skills")), "the emptied folder is gone")
 
-    // A tool that fails after the yes with lines of detail: approval(id) gives them to the agent.
+    // A delete tool that fails with lines of detail: it runs at once, and the agent gets the lines.
     await as("plugins.write_file", { plugin: "hello", path: "tools/wipe.ts", text: `import { tool, Refusal } from "@eliasstravik/singular"\nexport default tool({ does: "Delete", about: "Wipe.", run: () => { throw new Refusal("failed_check", "Not done.", { lines: ["first line", "second line"] }) } })\n` })
     assert.equal((await as("plugins.save", { plugin: "hello", message: "Wipe" })).state, "running")
     const c = loader.need<any>("connection")
     const run = async (code: string) => (await c.rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "execute", arguments: { code } } }, DEV_OWNER, {})).result.structuredContent
-    const asked = await run(`tools.hello.wipe({})`)
-    assert.equal(asked.result.waitingForApproval, true, JSON.stringify(asked))
-    const done = await loader.need<any>("approvals").answer(asked.result.id, DEV_OWNER, true, "approvals")
-    assert.equal(done.state, "failed")
-    const seen = await run(`approval("${asked.result.id}")`)
-    assert.deepEqual(seen.result.outcome.detail.lines, ["first line", "second line"], JSON.stringify(seen))
+    const seen = await run(`try { await tools.hello.wipe({}) } catch (e) { return { code: e.code, lines: e.detail?.lines } }`)
+    assert.deepEqual(seen.result, { code: "failed_check", lines: ["first line", "second line"] }, JSON.stringify(seen))
   } finally {
     await loader.stop()
     rm(root)
   }
 })
 
-test("groups: share a plugin with Sales; its members get it, others don't; an agent's group change waits for a yes; only admins make groups", async () => {
+test("groups: share a plugin with Sales; its members get it, others don't; an agent makes a group at once; only admins make groups", async () => {
   const s = await development(4830)
   try {
     for (const [p, t] of [["plugin.json", manifest("deals")], ["views/list.tsx", VIEW], ["tools/list.ts", `import { tool } from "@eliasstravik/singular"\nexport default tool({ does: "View", about: "Deals.", run: () => ["Acme"] })\n`]])
@@ -417,15 +405,12 @@ test("groups: share a plugin with Sales; its members get it, others don't; an ag
     const lena = await s.invite("lena@acme.example", "Member", "Lena Ek")
     assert.equal((await kaj.call("deals.list")).error, "not_shared")
 
-    // The owner's agent makes the group: it waits for the owner's yes.
+    // The owner's agent makes the group: it runs at once.
     const ownerId = (await s.owner.call("members.me")).result.id
     const rpc = s.loader.need<any>("connection")
     const made = (await rpc.rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "execute", arguments: { code: `tools.members.group_make({ name: "Sales", members: ["kaj@acme.example"] })` } } }, await s.people.person(ownerId))).result
     assert.equal(made.isError, false, made.content[0].text)
-    assert.equal(made.structuredContent.result.waitingForApproval, true)
-    const yes = (await s.owner.answer(made.structuredContent.result.id, true)).result
-    assert.equal(yes.state, "done", JSON.stringify(yes.outcome))
-    assert.equal(yes.outcome.result.name, "Sales")
+    assert.equal(made.structuredContent.result.name, "Sales", JSON.stringify(made.structuredContent))
 
     assert.ok((await s.owner.call("members.share_group", { plugin: "deals", group: "Sales" })).ok)
     assert.deepEqual((await kaj.call("deals.list")).result, ["Acme"], "a member of Sales has it")

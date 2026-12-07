@@ -141,8 +141,8 @@ export function readClients(root: string): { clients: ClientFile[]; problems: { 
 }
 
 /**
- * What the owner says yes to: who signs in, what it reaches, its powers, where its sign-in comes back to, and a
- * system's unattended tools and origins. A change to any of it asks again; a new title or about does not.
+ * What decides who signs in through a client and what it reaches: who signs in, its reach, its powers, where its
+ * sign-in comes back to, and its origins. A new title or about leaves it as it was.
  */
 export function guarded(c: ClientFile) {
   const sorted = (xs?: string[]) => (xs ? [...xs].sort() : undefined)

@@ -57,7 +57,6 @@ export type { Format, Lang } from "./lib/format"
 export async function call<T = any>(tool: string, input?: unknown): Promise<T> {
   const r = await callTool<T>(tool, input)
   changed()
-  if ((r as any)?.waitingForApproval) toast("Waiting for a yes. It is on the Approvals page, in your menu.")
   return r
 }
 

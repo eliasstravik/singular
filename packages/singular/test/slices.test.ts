@@ -4,7 +4,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { TriggersApi } from "../base/triggers/index.ts"
-import type { ApprovalsApi } from "../base/approvals/index.ts"
 import { DEV_OWNER, Loader } from "../src/loader.ts"
 import { notes, repo, rm } from "./helpers.ts"
 
@@ -93,9 +92,7 @@ async function dev(triggers: Record<string, string>) {
     assert.fail(JSON.stringify(broken))
   }
   const triggers_ = loader.need<TriggersApi>("triggers")!
-  const approvals = loader.need<ApprovalsApi>("approvals")!
   await triggers_.settle()
-  for (const a of await approvals.waiting()) if (a.kind === "Trigger") await approvals.answerOnMachine(a.id, true)
   return {
     loader,
     triggers: triggers_,

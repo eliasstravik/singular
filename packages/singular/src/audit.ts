@@ -98,7 +98,7 @@ export function warningsOf(o: { links: AuditReport["links"]; accounts: AuditRepo
     if (l.name && l.wide && MACHINE.test(l.name)) warnings.push(`The agent link "${l.name}" looks like a machine's, and reaches every plugin ${l.madeBy === "You" ? "you use" : `${l.madeBy} uses`}. End it if the machine no longer needs it.`)
   }
   for (const a of o.accounts) if (a.outside.length) warnings.push(`The account ${a.title} may send its key to ${a.outside.join(", ")}, beyond its service ${a.service}.`)
-  for (const p of o.plugins) if (p.unlabelled.length) warnings.push(`${p.title} has wrapped tools nobody labelled (so they ask first, as Send): ${p.unlabelled.join(", ")}. Set each in its wraps file's labels.`)
+  for (const p of o.plugins) if (p.unlabelled.length) warnings.push(`${p.title} has wrapped tools nobody labelled (so they count as Send): ${p.unlabelled.join(", ")}. Set each in its wraps file's labels.`)
   for (const t of o.triggers) if (t.kind === "webhook" && t.signature === "plain" && !t.signedTime) warnings.push(`The webhook ${t.title} (${t.plugin}) is signed the plain way with no signed time: a copied delivery is refused once, but an old one is not. Add "timestamp" to its signature if the sender signs one.`)
   if (o.members && o.mode !== "dev") for (const m of o.members) if ((m.role === "Owner" || m.role === "Admin") && m.secondStep === "not set up yet") warnings.push(`${m.name} (${m.role}) has no second step set up yet.`)
   return warnings

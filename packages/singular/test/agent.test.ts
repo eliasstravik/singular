@@ -78,13 +78,9 @@ const rpc = async (address: string, access: string, method: string, params: unkn
   return { status: r.status, body: r.status === 200 ? await r.json() : undefined, headers: r.headers }
 }
 const tool = async (address: string, access: string, name: string, args: unknown) => (await rpc(address, access, "tools/call", { name, arguments: args })).body.result
-/** One tool, as an agent runs it: a one-line program in execute (an approval's outcome: approval(id)). */
-const run1 = async (address: string, access: string, a: { tool?: string; input?: unknown; id?: string }) => {
-  const code = a.id ? `approval(${JSON.stringify(a.id)})` : `call(${JSON.stringify(a.tool)}, ${JSON.stringify(a.input ?? null)})`
-  const r = await tool(address, access, "execute", { code })
-  const v = r.structuredContent?.result
-  return a.id || v?.waitingForApproval ? { ...r, structuredContent: v } : r
-}
+/** One tool, as an agent runs it: a one-line program in execute. */
+const run1 = async (address: string, access: string, a: { tool: string; input?: unknown }) =>
+  tool(address, access, "execute", { code: `call(${JSON.stringify(a.tool)}, ${JSON.stringify(a.input ?? null)})` })
 
 test("an agent app signs in once as its person and uses search, execute and show", async () => {
   const s = await dev(4750)
@@ -127,24 +123,24 @@ test("an agent app signs in once as its person and uses search, execute and show
       const r = await fetch(`${s.address}/mcp`, { method: "POST", headers: { authorization: `Bearer ${t.access_token}`, "content-type": "application/json", "mcp-session-id": session }, body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }) })
       return r.status === 200 ? (await r.json()).result.tools.map((x: any) => x.name) : r.status
     }
-    assert.deepEqual(await listIn(await connectAs({ extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } })), ["search", "execute", "show", "call", "screen", "answer", "opened", "next", "embed"])
+    assert.deepEqual(await listIn(await connectAs({ extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } })), ["search", "execute", "show", "call", "screen", "opened", "next", "embed"])
     assert.deepEqual(await listIn(await connectAs({})), ["search", "execute", "show"])
     assert.equal(await listIn("not-a-session"), 404, "an ended session says so, and the app connects again")
 
     const found = (await tool(s.address, t.access_token, "search", { words: "note" })).structuredContent
     assert.ok(found.tools.some((x: any) => x.name === "notes.add" && x.does === "Edit" && x.input.required[0] === "text"))
-    assert.ok(found.tools.some((x: any) => x.name === "notes.clear" && x.asks))
+    assert.ok(found.tools.some((x: any) => x.name === "notes.clear" && x.does === "Delete" && x.asks === undefined))
     // Skills and docs that match, as a name and one line; the whole text only when asked for by name.
     assert.deepEqual(found.skills[0], { name: "notes/notes", about: "Notes: know-how from its maker." })
     assert.ok(found.skills.every((x: any) => x.text === undefined))
     const whole = (await tool(s.address, t.access_token, "search", { read: "notes/notes" })).structuredContent
     assert.match(whole.skill.text, /one line each/)
     assert.match((await tool(s.address, t.access_token, "search", { read: "nope" })).content[0].text, /There is no skill or doc "nope"\. There are: using-singular, singular, docs\//)
-    const skill = (await tool(s.address, t.access_token, "search", { words: "approval refusal" })).structuredContent
+    const skill = (await tool(s.address, t.access_token, "search", { words: "refusal" })).structuredContent
     assert.equal(skill.skills[0].name, "using-singular")
     // Words no skill or doc holds bring none of them.
-    const ap = (await tool(s.address, t.access_token, "search", { words: "approvals" })).structuredContent
-    assert.ok(ap.tools.some((x: any) => x.name.startsWith("approvals.")))
+    const ap = (await tool(s.address, t.access_token, "search", { words: "invite" })).structuredContent
+    assert.ok(ap.tools.some((x: any) => x.name.startsWith("members.")))
     assert.ok(JSON.stringify(ap).length < 20_000, "no whole texts")
     assert.deepEqual((await tool(s.address, t.access_token, "search", { words: "zebra" })).structuredContent.skills, [])
 
@@ -156,17 +152,12 @@ test("an agent app signs in once as its person and uses search, execute and show
     assert.equal(typo.structuredContent.error, "no_such_tool")
     assert.deepEqual(typo.structuredContent.detail.closest[0], "notes.add")
 
-    // A delete waits for the person's yes, and Singular runs it once they say it.
-    const asked = (await run1(s.address, t.access_token, { tool: "notes.clear" })).structuredContent
-    assert.equal(asked.waitingForApproval, true)
-    assert.match(asked.message, new RegExp(`on their Approvals page at ${s.address}/approvals`))
-    assert.equal(((await run1(s.address, t.access_token, { tool: "notes.list" })).structuredContent.result as any[]).length, 2, "nothing deleted yet")
-    assert.equal((await run1(s.address, t.access_token, { id: asked.id })).structuredContent.state, "waiting")
-    const answered = await s.loader.need<any>("approvals").answerOnMachine(asked.id, true)
-    assert.equal(answered.state, "done")
-    const outcome = (await run1(s.address, t.access_token, { id: asked.id })).structuredContent
-    assert.deepEqual(outcome.outcome, { ok: true, result: { deleted: 2 } })
-    assert.equal(outcome.where, "command")
+    // A delete runs at once, as the person: nothing waits for a yes.
+    assert.equal(((await run1(s.address, t.access_token, { tool: "notes.list" })).structuredContent.result as any[]).length, 2)
+    const cleared = await run1(s.address, t.access_token, { tool: "notes.clear" })
+    assert.equal(cleared.isError, false, cleared.content[0].text)
+    assert.deepEqual(cleared.structuredContent.result, { deleted: 2 })
+    assert.equal(((await run1(s.address, t.access_token, { tool: "notes.list" })).structuredContent.result as any[]).length, 0)
 
     // show: a screen, as short text with a link where it cannot be shown in the chat.
     const shown = await tool(s.address, t.access_token, "show", { view: "notes" })
@@ -392,7 +383,7 @@ test("skills in the shared format: each with its own name and description from i
       sales: {
         "plugin.json": manifest("sales"),
         "views/list.tsx": VIEW,
-        "skills/pricing/SKILL.md": "---\nname: pricing-rules\ndescription: \"When quoting a price: tiers, discounts and who approves them.\"\n---\n\n# Pricing\n\nRead reference/tiers.md for the tiers.\n",
+        "skills/pricing/SKILL.md": "---\nname: pricing-rules\ndescription: \"When quoting a price: tiers, discounts and who signs them off.\"\n---\n\n# Pricing\n\nRead reference/tiers.md for the tiers.\n",
         "skills/pricing/reference/tiers.md": "Small: 10. Large: 100.\n",
         "skills/old.md": "# Old notes\n\nCall before noon.\n",
         "skills/broken/notes.md": "no SKILL.md here\n",
@@ -409,7 +400,7 @@ test("skills in the shared format: each with its own name and description from i
     const rpc = async (method: string, params: unknown) => (await c.rpc({ jsonrpc: "2.0", id: ++n, method, params }, DEV_OWNER, {})) as any
     const search = async (args: unknown) => (await rpc("tools/call", { name: "search", arguments: args })).result
     const found = (await search({ words: "price" })).structuredContent.skills
-    assert.deepEqual(found[0], { name: "sales/pricing-rules", about: "When quoting a price: tiers, discounts and who approves them.", files: ["reference/tiers.md"] })
+    assert.deepEqual(found[0], { name: "sales/pricing-rules", about: "When quoting a price: tiers, discounts and who signs them off.", files: ["reference/tiers.md"] })
     const all = (await search({})).structuredContent.skills
     assert.equal(all.find((s: any) => s.name === "sales/old").about, "Sales: know-how from its maker.")
     assert.match((await search({ read: "sales/pricing-rules" })).structuredContent.skill.text, /# Pricing/)
@@ -457,7 +448,7 @@ test("feedback on Singular: the person's words become a prompt for their agent, 
       const c = loader.need("connection")
       const run = async (code: string) => (await c.rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "execute", arguments: { code } } }, DEV_OWNER, {})).result
       // With no repo named, it goes to Singular's maker.
-      const plain = (await run(`tools.agent.feedback({ text: "The approvals page hides old ones." })`)).structuredContent.result
+      const plain = (await run(`tools.agent.feedback({ text: "The activity page hides old ones." })`)).structuredContent.result
       assert.equal(plain.target, "eliasstravik/singular")
       fs.writeFileSync(cfg, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfg, "utf8")), feedback: "acme/singular-feedback" }, null, 2))
       const r = await run(`tools.agent.feedback({ text: "Let me sort notes by date.\\nThanks!", kind: "idea" })`)
@@ -525,7 +516,7 @@ test("events to agents: list, subscribe (only to a host an admin allowed), a sig
     const run = async (code: string, more: Record<string, unknown> = {}) => (await rpc("tools/call", { name: "execute", arguments: { code, ...more } })).result
     assert.ok((await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } })).result.capabilities.experimental.events)
     const listed = (await rpc("events/list", {})).result.events.map((e: any) => e.name)
-    assert.deepEqual(listed, ["approval.answered", "job.done", "notes.*", "shop.*"])
+    assert.deepEqual(listed, ["job.done", "notes.*", "shop.*"])
     const address = `http://127.0.0.1:${port}/hook`
     // Only a host the owner or an admin allowed, in the browser; never through an agent.
     assert.match((await rpc("events/subscribe", { address, secret: SECRET })).error.message, /not on the list of hosts/)
@@ -540,10 +531,6 @@ test("events to agents: list, subscribe (only to a host an admin allowed), a sig
 
     await run(`tools.shop.sell()`)
     await until(() => got.some((g) => g.event === "shop.sold"), "a plugin's event")
-    const clear = (await run(`tools.notes.clear()`)).structuredContent.result
-    await loader.need("approvals").answer(clear.id, DEV_OWNER, true, "approvals")
-    await until(() => got.some((g) => g.event === "approval.answered"), "an approval answered")
-    assert.equal(got.find((g) => g.event === "approval.answered")!.data.state, "done")
     await run(`async () => 6 * 7`, { background: true })
     await until(() => got.some((g) => g.event === "job.done"), "a background run done")
     assert.equal(got.find((g) => g.event === "job.done")!.data.result, 42)
@@ -562,7 +549,7 @@ test("events to agents: list, subscribe (only to a host an admin allowed), a sig
   }
 })
 
-test("what agents are told is true: an empty search names every tool; an agent may start an account with a yes; card titles are short; the docs name no tool an agent link refuses", async () => {
+test("what agents are told is true: an empty search names every tool; an agent may start an account; the docs name no tool an agent link refuses", async () => {
   const fs = await import("node:fs")
   const os = await import("node:os")
   const path = await import("node:path")
@@ -594,25 +581,12 @@ test("what agents are told is true: an empty search names every tool; an agent m
     // With words, the best ones with their input.
     assert.ok((await rpc("search", { words: "number" })).tools.length <= 40)
 
-    // accounts.add through an agent: it asks, with every address on the card; the yes gives the person's link.
-    const asked = (await rpc("execute", { code: `tools.accounts.add({ title: "Bookkeeping", kind: "key", address: "https://api.bookkeeping.example", addresses: ["api.bookkeeping.example", "files.bookkeeping.example"] })` })).result
-    assert.equal(asked.waitingForApproval, true, JSON.stringify(asked))
-    const card = await loader.need<any>("approvals").get(asked.id, DEV_OWNER)
-    assert.equal(card.title, "Add the account Bookkeeping?")
-    assert.match(card.about, /Its key may go to: api\.bookkeeping\.example, files\.bookkeeping\.example/)
-    assert.match(card.about, /never sees it/)
-    const done = await loader.need<any>("approvals").answer(asked.id, DEV_OWNER, true, "approvals")
-    assert.equal(done.state, "done", JSON.stringify(done.outcome))
-    assert.match(done.outcome.result.link, /\/_vault\//)
-    // Removing one never goes through an agent.
-    const gone = await rpc("execute", { code: `tools.accounts.remove({ id: "${done.outcome.result.id}" })` })
-    assert.equal(gone.result.waitingForApproval, true, JSON.stringify(gone))
-
-    // A tool that asks with its own words gets a short card title, not its whole description.
-    const g = (await rpc("execute", { code: `tools.members.group_make({ name: "Sales" })` })).result
-    assert.equal(g.waitingForApproval, true, JSON.stringify(g))
-    const gc = await loader.need<any>("approvals").get(g.id, DEV_OWNER)
-    assert.ok(gc.title.length <= 64 && gc.title.endsWith("?"), gc.title)
+    // accounts.add through an agent: it runs at once and gives the person's sign-in link; the key is typed on the vault's page.
+    const done = (await rpc("execute", { code: `tools.accounts.add({ title: "Bookkeeping", kind: "key", address: "https://api.bookkeeping.example", addresses: ["api.bookkeeping.example", "files.bookkeeping.example"] })` })).result
+    assert.match(done.link, /\/_vault\//)
+    // Removing one runs at once too, as the person.
+    const gone = (await rpc("execute", { code: `tools.accounts.remove({ id: "${done.id}" })` })).result
+    assert.equal(gone.removed, "Bookkeeping", JSON.stringify(gone))
 
     // Every tool the agent-facing docs name: one an agent link refuses is named only as the person's own.
     const docs = [path.join(PKG, "base/agent/skill.md"), path.join(PKG, "template/AGENTS.md"), path.join(PKG, "skill/SKILL.md")]

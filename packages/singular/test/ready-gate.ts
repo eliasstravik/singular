@@ -19,7 +19,7 @@ const checks = {
     "the plugin pipe accepts split frames and rejects invalid JSON and lengths",
     "a combined tool result is refused before it fills the pipe",
     "a plugin startup exception leaves the healthy plugin working",
-    "the Linux plugin worker reports only its approved permissions",
+    "the Linux plugin worker reports only the permissions its manifest grants",
   ],
   "embedded-timeout.test.ts": [
     "the built-in database stops a late query, rolls that transaction back, and opens again",

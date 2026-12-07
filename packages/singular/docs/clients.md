@@ -14,8 +14,7 @@ Enable Clients and Live with `singular enable clients`. The app starter enables 
 }
 ```
 
-The owner approves the client on the Approvals page before it can connect. Changing its reach, powers, return
-addresses, origins or unattended tools asks again. Settings → Clients shows sign-ins and devices and can end them.
+A client may connect once its file is in the repo: the merged file is the yes. Settings → Clients shows sign-ins and devices and can end them.
 A client sign-in cannot create agent links or keys.
 
 The `client.schema.json` in the Singular package lists fields. `for` is `members` for team apps and systems or
@@ -25,7 +24,7 @@ The `client.schema.json` in the Singular package lists fields. `for` is `members
 
 - Desktop and phone apps open the system browser and use PKCE. The return address must match `returns` in the
   client file. The desktop starter listens on a temporary loopback port. The phone starter uses its custom scheme.
-- Stations show a code. An owner or admin approves it on `/pair`, names the device and can assign its place. The
+- Stations show a code. An owner or admin enters it on `/pair`, names the device and can assign its place. The
   station acts as itself and its token requires proof from its own key. It calls only plugin tools listed under
   `places.devices.tools`.
 - Systems use a short-lived key created by an owner or admin with `clients.make_key`. Give the system the smallest
@@ -35,10 +34,9 @@ The `client.schema.json` in the Singular package lists fields. `for` is `members
 
 - `POST /api/v1/tools/<plugin>/<tool>` takes JSON input and returns `{ "result": … }`.
 - `GET /api/v1/openapi.json` describes what the caller can reach.
-- `GET /api/v1/approvals/<id>` gives the outcome when a system's call waits for a person's yes.
 
-Send the access token or system key in `Authorization: Bearer …`. A station uses `DPoP` and a proof. A system's
-send, spend or delete asks first unless the owner approved the tool in `unattended`. An app's own tap behaves like
+Send the access token or system key in `Authorization: Bearer …`. A station uses `DPoP` and a proof. Every call runs at once,
+within the client's reach; nothing waits for a yes. An app's own tap behaves like
 the team web app. Browser requests from other origins must match the client's `origins`.
 
 An `Idempotency-Key` reserves one call. Repeat the same key with the same tool and JSON body within 24 hours to
@@ -56,7 +54,7 @@ Run `singular app new <kind> <name>` in your Singular repo. It takes the matchin
 `@eliasstravik/create-singular-app` from the project's npm registry or a local workspace. The source goes in
 `clients/<name>/`. `singular client new` also creates client files for systems and connectors.
 
-- **Station** runs on Node 24. A plugin with an approved `device:open-door` permission can call
+- **Station** runs on Node 24. A plugin with the `device:open-door` permission in its manifest can call
   `ctx.devices.send(device, "open-door", input, { within: "10 seconds" })`. The station runs the order in its
   `orders/` folder and answers before the deadline. The starter keeps credentials in its owner-only `.station/`.
 - **Desktop** uses Tauri and the operating system's credential store. The starter builds a Linux `.deb` with Rust
@@ -69,5 +67,5 @@ the same repo. Set the workflow variable `SINGULAR_ADDRESS` to the app’s real 
 An owner or admin uploads a build with `clients.release` and `clients.release_done`. For an update, team members
 get the new package at `/get/<name>` and install it again.
 
-`singular login <address>` shows a pairing code for the command line. After approval, `singular call --at <address>`
+`singular login <address>` shows a pairing code for the command line. Once a person signs it in, `singular call --at <address>`
 can use the allowed tools there. `singular logout <address>` ends the sign-in.

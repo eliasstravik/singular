@@ -1,5 +1,5 @@
 // The screens. One web app, drawn with the kit (Vercel's UI SDK, in shadcn's look), serves the frame (a sidebar that
-// lists the plugins, Approvals, Plugins, Settings), every plugin's screens, and the pages a
+// lists the plugins, Plugins, Settings), every plugin's screens, and the pages a
 // person meets outside it (sign in, links, letting an agent in). The same app runs inside a chat app, one screen at a
 // time with Expand. Everything it shows comes through tools, as the person, so Share holds on every screen.
 import { type Format, formatFor, frameMessages, type Lang, langName, languages, loadPacks, messagesIn, serverLang, serverText } from "../../src/i18n.ts"
@@ -40,7 +40,7 @@ export type UiApi = {
   chatView: (tool: string) => string | undefined
   /** A plugin's first screen, the one its page opens on (/<plugin>), by its name; undefined when it has none. */
   firstView: (plugin: string) => string | undefined
-  /** The frame's own pages this person may open, which a chat shows too: Approvals, Plugins, Settings' sections. */
+  /** The frame's own pages this person may open, which a chat shows too: Plugins, Settings' sections. */
   pages: (person: Person) => Promise<BasePage[]>
   /**
    * A one-time sign-in for the whole site inside a chat's page (an embedded site), good for a minute: undefined where
@@ -48,7 +48,7 @@ export type UiApi = {
    */
 }
 
-/** One of the frame's own pages: its name for show ("approvals", "members"), its title and its path in the web app. */
+/** One of the frame's own pages: its name for show ("plugins", "members"), its title and its path in the web app. */
 export type BasePage = { name: string; title: string; path: string }
 
 /** One screen, built: its code and styles, and its plugin's tools (a screen in a chat offers them as its app tools). */
@@ -292,7 +292,6 @@ export default plugin({
     const pages = async (person: Person): Promise<BasePage[]> => {
       const has = (n: string) => ctx.plugins().some((p) => p.name === n && p.state === "running")
       const out: BasePage[] = []
-      if (has("approvals")) out.push({ name: "approvals", title: serverText("server.ui.approvals"), path: "/approvals" })
       if (has("plugins")) out.push({ name: "plugins", title: serverText("server.ui.plugins"), path: "/plugins" })
       for (const s of SECTIONS) {
         const open = s.id === "you" || (s.id === "members" ? has("members") && person.role !== "Guest" : s.id === "system" ? isAdmin(person) : s.id === "clients" ? has("clients") && isAdmin(person) : has(s.id) && (s.id !== "activity" || isAdmin(person)))
@@ -378,12 +377,6 @@ export default plugin({
         if (s.id === "clients") return has("clients") && isAdmin(person)
         return has(s.id) && (s.id !== "activity" || isAdmin(person))
       })
-      let approvals: number | undefined
-      if (has("approvals")) {
-        try {
-          approvals = ((await ctx.call("approvals.count", {}, person)) as any).count
-        } catch {}
-      }
       await readBrand()
       const email = await people()?.emailOf?.(person.id).catch(() => undefined)
       const admins = (await people()?.admins()) ?? []
@@ -399,7 +392,6 @@ export default plugin({
         plugins: has("plugins"),
         fresh: !ctx.plugins().some(own),
         brand: brandOf(),
-        ...(approvals !== undefined ? { approvals } : {}),
         prefs: await prefs(person),
         pluginCatalog: !!process.env.SINGULAR_BROWSE_URL,
         language: businessLang(),
@@ -508,7 +500,7 @@ export default plugin({
     }
 
     const obj = (properties: Record<string, Schema>, required: string[] = Object.keys(properties)): Schema => ({ type: "object", properties, required })
-    ctx.tool("frame", { does: "View", about: "What the frame shows you: the business, you, the plugins in your sidebar with their counts, how many approvals wait for you, your Settings sections, the business's name, second line, colour and logo.", run: (_i, c) => frame(c.person) })
+    ctx.tool("frame", { does: "View", about: "What the frame shows you: the business, you, the plugins in your sidebar with their counts, your Settings sections, the business's name, second line, colour and logo.", run: (_i, c) => frame(c.person) })
     ctx.tool("plugin", { does: "View", about: "A plugin's page as the frame shows it: its screens, its maker, and what you may do around it.", input: obj({ plugin: { type: "string" } }), run: (i, c) => pluginInfo(c.person, i.plugin) })
     ctx.tool("details", { does: "View", about: "A plugin's Details: who made it, who has it, where it is from, its parts, what it reaches, when it last changed.", input: obj({ plugin: { type: "string" } }), run: (i, c) => details(c.person, i.plugin) })
     ctx.tool("system", {
@@ -716,16 +708,11 @@ export default plugin({
           if (e instanceof BodyTooLarge) throw e
           return sendJson(res, 400, { ok: false, error: "bad_input", message: serverText("server.ui.sendJson") })
         }
+        // answers: the person's answer to a question the tool asked before (needs_answer), from the page's own form.
+        const answers = body.answers && typeof body.answers === "object" && !Array.isArray(body.answers) ? body.answers : undefined
         try {
-          return sendJson(res, 200, { ok: true, result: (await ctx.call(String(body.tool ?? ""), body.input ?? {}, person, { via: "person" })) ?? null })
+          return sendJson(res, 200, { ok: true, result: (await ctx.call(String(body.tool ?? ""), body.input ?? {}, person, { via: "person", ...(answers ? { answers } : {}) })) ?? null })
         } catch (e: any) {
-          // The tool asks the person something: it waits on Approvals, where they answer it.
-          const approvals = e?.code === "needs_answer" ? ctx.need<{ question: (...a: any[]) => Promise<any> }>("approvals") : undefined
-          if (approvals) {
-            try {
-              return sendJson(res, 200, { ok: true, result: await approvals.question(String(body.tool ?? ""), body.input ?? {}, person, "person", e) })
-            } catch {}
-          }
           return sendJson(res, 200, { ok: false, error: e?.code ?? serverText("server.ui.failed"), message: String(e?.message ?? e), ...(e?.detail ? { detail: e.detail } : {}) })
         }
       }
@@ -754,7 +741,7 @@ export default plugin({
       return false
     })
 
-    // Every other page a person opens is the app: the frame, a plugin's page, Approvals, Plugins, Settings.
+    // Every other page a person opens is the app: the frame, a plugin's page, Plugins, Settings.
     ctx.route("/", async (req, res, url) => {
       if (req.method !== "GET" || !String(req.headers.accept ?? "").includes("text/html")) return false
       if (url.pathname.startsWith("/_") || url.pathname.startsWith("/.well-known")) return false

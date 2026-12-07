@@ -3,7 +3,6 @@
 //
 //   POST /api/v1/tools/<plugin>/<tool>   Authorization: Bearer <token or key>   → { result }
 //   GET  /api/v1/openapi.json            what this caller may reach, as OpenAPI 3.1
-//   GET  /api/v1/approvals/<id>          how a call that waited for a yes went
 //
 // Plain conventions, nothing of our own: errors are problem details (RFC 9457), an Idempotency-Key answers its first
 // result again and runs nothing, RateLimit headers say what is left. Other websites call it only from the origins a
@@ -11,18 +10,15 @@
 import { createHash } from "node:crypto"
 import fs from "node:fs"
 import type http from "node:http"
-import { brand } from "../../src/brand.ts"
 import type { ClientFile } from "../../src/clients.ts"
 import { type Person, type PluginCtx, Refusal, type ToolInfo } from "../../src/index.ts"
 import { logActor } from "../../src/logline.ts"
 import { readManifest } from "../../src/manifest.ts"
 import { baseOf } from "../../src/page.ts"
-import { type ConnectionApi, shortTitle, type Who } from "../agent/index.ts"
+import type { ConnectionApi, Who } from "../agent/index.ts"
 import { refused } from "../agent/scope.ts"
-import type { ApprovalsApi } from "../approvals/index.ts"
 import { describe } from "./describe.ts"
 
-const ASKS = ["Send", "Spend", "Delete"]
 /** The base's tools a client itself uses, whatever it reaches. */
 const PLUMBING = ["clients.answer", "clients.orders"]
 /** Calls one caller may make a minute across all copies. */
@@ -63,7 +59,7 @@ async function body(req: http.IncomingMessage, limit: number): Promise<{ input: 
 
 export function httpDoor(
   ctx: PluginCtx,
-  o: { byName: (n: string) => ClientFile | undefined; all: () => ClientFile[]; conn: () => ConnectionApi | undefined; approvals: () => ApprovalsApi | undefined; title: () => string },
+  o: { byName: (n: string) => ClientFile | undefined; all: () => ClientFile[]; conn: () => ConnectionApi | undefined; title: () => string },
 ) {
   const db = () => ctx.from<any>("db")
   /** The calls left this minute for a caller, and when it starts again. */
@@ -130,16 +126,10 @@ export function httpDoor(
     if (req.method === "GET" && url.pathname === "/api/v1/openapi.json") {
       const tools: ToolInfo[] = []
       for (const t of ctx.tools(w.person)) if (await reachable(w, t)) tools.push(t)
-      return json(res, 200, describe({ title: o.title(), version: version(), address: baseOf(req, ctx.address(), ctx.mode), tools, approvals: !!o.approvals() }), head)
-    }
-    const ap = /^\/api\/v1\/approvals\/([A-Za-z0-9_-]{4,80})$/.exec(url.pathname)
-    if (req.method === "GET" && ap) {
-      const a = await o.approvals()?.get(ap[1]!, w.person)
-      if (!a) return problem(res, 404, "No such approval", `There is no approval "${ap[1]}" of yours.`, "bad_input", head)
-      return json(res, 200, a, head)
+      return json(res, 200, describe({ title: o.title(), version: version(), address: baseOf(req, ctx.address(), ctx.mode), tools }), head)
     }
     const m = /^\/api\/v1\/tools\/([a-z][a-z0-9-]*)\/([a-z][a-z0-9_-]*)$/.exec(url.pathname)
-    if (!m) return problem(res, 404, "Not here", "The HTTP door has POST /api/v1/tools/<plugin>/<tool>, GET /api/v1/openapi.json and GET /api/v1/approvals/<id>.", "no_such_tool", head)
+    if (!m) return problem(res, 404, "Not here", "The HTTP door has POST /api/v1/tools/<plugin>/<tool>, GET /api/v1/openapi.json.", "no_such_tool", head)
     if (req.method !== "POST") return problem(res, 405, "Use POST", "A tool is called with POST and its input as the JSON body.", "bad_input", { ...head, allow: "POST" })
     const name = `${m[1]}.${m[2]}`
     const key = req.headers["idempotency-key"]
@@ -168,29 +158,9 @@ export function httpDoor(
           const was = await db().one("select tool, input_hash, status, body from remembered where caller = $1 and key = $2", [caller, key])
           if (was?.tool !== name || was.input_hash !== hash) return problem(res, 409, "Key already used", "This key belongs to a different tool or input.", "idempotency_conflict", head)
           if (was.status === 0) return problem(res, 409, "Call already started", "This key already started a call. Retry with this same key to check for its answer.", "idempotency_pending", head)
-          if (was.status === 202) res.setHeader("location", `/api/v1/approvals/${was.body.id}`)
           return json(res, was.status, was.body, { ...head, "idempotent-replayed": "true" })
         }
         claimed = true
-      }
-      const c = w.client ? o.byName(w.client) : undefined
-      // A send, spend or delete from a program (a system, a connector, a script's key) waits for a person's yes,
-      // unless the client lists it as unattended and the owner said yes to that. A person's own tap in an app runs.
-      const asking = t.asks ? await ctx.asking(name, input, w.person) : undefined
-      if (w.via === "agent" && (ASKS.includes(t.does) || asking) && (c?.kind === "connector" || !c?.unattended?.includes(name))) {
-        await ctx.call(name, input, w.person, { dryRun: true, via: "agent" })
-        const approvals = o.approvals()
-        if (!approvals) throw new Refusal("declined", `${name} ${t.does.toLowerCase()}s, so a person says yes first, and nothing here can ask them: base:approvals is not in ${brand.config}.`)
-        const id = await approvals.ask({ tool: name, input: asking?.input ?? input ?? {}, person: w.person, answeredBy: "self", via: "agent", kind: asking?.kind ?? (ASKS.includes(t.does) ? t.does : "Change"), title: asking?.title ?? shortTitle(t.about), about: asking?.about ?? `${c?.title ?? "A program"} asks: ${t.about.replace(/\.$/, "")} (${name})`, ...(asking?.spend !== undefined ? { spend: asking.spend } : {}) })
-        // Inside the person's standing yes for this tool: it ran at once.
-        const ran = await approvals.get(id, w.person)
-        if (ran && ran.state !== "waiting") {
-          const o = ran.outcome as any
-          if (ran.state === "done" && o?.ok) return answer(200, { result: o.result ?? null, approval: id })
-          throw new Refusal(o?.error ?? "failed", String(o?.message ?? "It did not run."), o?.detail)
-        }
-        res.setHeader("location", `/api/v1/approvals/${id}`)
-        return answer(202, { waitingForApproval: true, id, message: `A person says yes first: ${name} ${t.does.toLowerCase()}s. It runs once they do; GET /api/v1/approvals/${id} says how it went.` })
       }
       const result = await ctx.call(name, input, w.person, { via: w.via === "agent" ? "agent" : "person" })
       return answer(200, { result: result ?? null })

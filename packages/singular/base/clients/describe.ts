@@ -16,11 +16,10 @@ const PROBLEM = {
   content: { "application/problem+json": { schema: { $ref: "#/components/schemas/Problem" } } },
 }
 
-export function describe(o: { title: string; version: string; address: string; tools: ToolInfo[]; approvals?: boolean }) {
+export function describe(o: { title: string; version: string; address: string; tools: ToolInfo[] }) {
   const paths: Record<string, unknown> = {}
   for (const t of [...o.tools].sort((a, b) => a.name.localeCompare(b.name))) {
     const input: Schema = t.input ?? { type: "object", properties: {} }
-    const asks = ["Send", "Spend", "Delete"].includes(t.does) || t.asks
     paths[toolPath(t.name)] = {
       post: {
         operationId: opId(t.name),
@@ -32,7 +31,6 @@ export function describe(o: { title: string; version: string; address: string; t
         requestBody: { required: !!input.required?.length, content: { "application/json": { schema: input } } },
         responses: {
           "200": { description: "It ran.", content: { "application/json": { schema: { type: "object", properties: { result: t.output ?? {} }, required: ["result"] } } } },
-          ...(asks && o.approvals ? { "202": { description: "It waits for a person's yes. GET /api/v1/approvals/{id} says how it went.", content: { "application/json": { schema: { $ref: "#/components/schemas/Waiting" } } } } } : {}),
           "400": PROBLEM,
           "401": PROBLEM,
           "403": PROBLEM,
@@ -57,7 +55,6 @@ export function describe(o: { title: string; version: string; address: string; t
           properties: { type: { type: "string" }, title: { type: "string" }, status: { type: "integer" }, detail: { type: "string" }, code: { type: "string" } },
           required: ["title", "status"],
         },
-        Waiting: { type: "object", properties: { waitingForApproval: { const: true }, id: { type: "string" }, message: { type: "string" } }, required: ["waitingForApproval", "id"] },
       },
     },
   }

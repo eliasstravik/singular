@@ -33,23 +33,23 @@ committed pin covered the installed dependencies too, so every dependency bump c
 clashed on it while it added nothing the review had not. Code added from outside keeps its exact reviewed pin, and
 `"application-v1"` on it is refused.
 
-For application code added from outside, review all source files, bundled code and deployment dependencies. Set the manifest runtime to `application-v1`. From the deployment repo run `npx singular plugin pin ./app/website`. Copy the printed value into the map in a separately reviewed repo change. The command only reads files. Installing, updating, copying or approving a plugin never creates this pin. Changed source, lockfile or installed production dependency bytes require another review. Generate the pin on the deployment OS and architecture after installing its locked production dependencies. The loader imports a private snapshot so later edits cannot change lazy imports or page bundles in an active revision.
+For application code added from outside, review all source files, bundled code and deployment dependencies. Set the manifest runtime to `application-v1`. From the deployment repo run `npx singular plugin pin ./app/website`. Copy the printed value into the map in a separately reviewed repo change. The command only reads files. Installing, updating or copying a plugin never creates this pin. Changed source, lockfile or installed production dependency bytes require another review. Generate the pin on the deployment OS and architecture after installing its locked production dependencies. The loader imports a private snapshot so later edits cannot change lazy imports or page bundles in an active revision.
 
-Trusted code can use host files, settings, networking and the framework's privileged APIs. Its dependencies and everything it chooses to import are part of the trusted app. Keep local imports inside the pinned folder and install external packages through the reviewed lockfile. Symlinks and nested node_modules are rejected in the snapshot. Pack local or workspace dependencies into integrity-checked npm tarballs before pinning an app. Unlisted packages and links are refused. Each active app receives a private copy of its installed production dependencies (up to 512 MiB) and the currently running Singular framework API. Changes to the installation cannot change later imports in that activation. Install from the reviewed lockfile in an immutable deployment image. Put a site's existing pages, layouts, components, message files and tools together in that folder. Tool calls through Singular retain their authenticated person, sharing rules, agent approval policy and Activity hooks. Custom routes are full application code and must authenticate callers before offering protected operations.
+Trusted code can use host files, settings, networking and the framework's privileged APIs. Its dependencies and everything it chooses to import are part of the trusted app. Keep local imports inside the pinned folder and install external packages through the reviewed lockfile. Symlinks and nested node_modules are rejected in the snapshot. Pack local or workspace dependencies into integrity-checked npm tarballs before pinning an app. Unlisted packages and links are refused. Each active app receives a private copy of its installed production dependencies (up to 512 MiB) and the currently running Singular framework API. Changes to the installation cannot change later imports in that activation. Install from the reviewed lockfile in an immutable deployment image. Put a site's existing pages, layouts, components, message files and tools together in that folder. Tool calls through Singular retain their authenticated person, sharing rules, roles and Activity hooks. Custom routes are full application code and must authenticate callers before offering protected operations.
 
 ## Portable v1 contract
 
 A plugin contains `plugin.json`, `portable/<name>.json`, `portable/<name>.js`, and optionally `page.json`. Each JavaScript file is one function expression receiving JSON input and an async `call(operation, value)`. Return a JSON value. A self-contained, prebuilt JavaScript expression can include pure dependencies. The host never imports it or runs its build. A fresh worker validates the expression before activation.
 
 ```json
-{"does":"Edit","about":"Save one note.","fields":{"text":"string"},"grants":["records.append"],"asks":true}
+{"does":"Edit","about":"Save one note.","fields":{"text":"string"},"grants":["records.append"]}
 ```
 
 ```js
 (input, call) => call("records.append", input.text.trim())
 ```
 
-`fields` describes up to 32 optional string, number or boolean fields. The host rejects unknown fields. `does` uses the ordinary Singular labels. `asks: true` also makes an agent's call wait for the person's approval. The host retains the tool, plugin, caller, delivery channel, and per-tool grants. Guest input supplies none of them.
+`fields` describes up to 32 optional string, number or boolean fields. The host rejects unknown fields. `does` uses the ordinary Singular labels. The label shows in Activity and keeps read-only links to View; no call waits for a yes. The host retains the tool, plugin, caller, delivery channel, and per-tool grants. Guest input supplies none of them.
 
 | Operation | Input | Result and scope |
 | --- | --- | --- |

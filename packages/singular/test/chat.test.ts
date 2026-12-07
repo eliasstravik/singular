@@ -1,6 +1,6 @@
 // Singular's screens in a chat, as an MCP App: show answers with the one ui:// page and, for that page only, what to
-// draw: a plugin's screen or one of the frame's own pages (Approvals, Plugins, a Settings section). The page's own
-// clicks come back through the connection as the person; an approval answers only with a key the page alone got.
+// draw: a plugin's screen or one of the frame's own pages (Plugins, a Settings section). The page's own
+// clicks come back through the connection as the person; nothing waits for a yes.
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { DEV_OWNER, Loader } from "../src/loader.ts"
@@ -24,7 +24,8 @@ test("the chat's page is one MCP App resource, and show and call name it", async
     const tools = (await s.rpc("tools/list")).result.tools
     for (const n of ["show", "call"]) assert.match(tools.find((t: any) => t.name === n)._meta.ui.resourceUri, /^ui:\/\/singular\/app\/[0-9a-f]{12}$/)
     // The page's own tools are for the page, not the agent.
-    for (const n of ["screen", "answer"]) assert.deepEqual(tools.find((t: any) => t.name === n)._meta.ui.visibility, ["app"])
+    assert.equal(tools.find((t: any) => t.name === "answer"), undefined, "no approvals to answer")
+    for (const n of ["screen"]) assert.deepEqual(tools.find((t: any) => t.name === n)._meta.ui.visibility, ["app"])
     // An agent app that does not show MCP Apps (a coding agent) sees only the three.
     assert.deepEqual((await s.rpc("tools/list", {}, false)).result.tools.map((t: any) => t.name), ["search", "execute", "show"])
     const listed = (await s.rpc("resources/list")).result.resources
@@ -39,11 +40,10 @@ test("the chat's page is one MCP App resource, and show and call name it", async
   }
 })
 
-test("show puts Approvals, Plugins and Members in the chat, and a wrong name lists what can be shown", async () => {
+test("show puts Plugins and Members in the chat, and a wrong name lists what can be shown", async () => {
   const s = await start()
   try {
     for (const [name, path, title] of [
-      ["approvals", "/approvals", "Approvals"],
       ["plugins", "/plugins", "Plugins"],
       ["members", "/settings/members", "Members"],
       ["settings.members", "/settings/members", "Members"],
@@ -61,27 +61,21 @@ test("show puts Approvals, Plugins and Members in the chat, and a wrong name lis
     assert.equal(screen.structuredContent.link, "http://127.0.0.1:4999/notes")
     const wrong = await s.tool("show", { view: "jokes" })
     assert.equal(wrong.isError, true)
-    assert.match(wrong.content[0].text, /There is nothing called "jokes" to show\. You can show: approvals, plugins, settings, members, .*notes/)
+    assert.match(wrong.content[0].text, /There is nothing called "jokes" to show\. You can show: plugins, settings, members, .*notes/)
   } finally {
     await s.stop()
   }
 })
 
-test("an approval shown in the chat's Approvals page answers with the person's own click, never the agent's", async () => {
+test("a delete through the chat runs at once, and there is no Approvals page to show", async () => {
   const s = await start()
   try {
-    const asked = await s.tool("execute", { code: "tools.notes.clear()" })
-    const id = asked.structuredContent.result.id
-    assert.equal(asked.structuredContent.result.waitingForApproval, true)
-    const page = await s.tool("show", { view: "approvals" })
-    const key = page._meta.singular.keys[id]
-    assert.ok(key, "the Approvals page gets the key for what waits")
-    assert.doesNotMatch(JSON.stringify(page.content) + JSON.stringify(page.structuredContent), new RegExp(key), "the agent never sees it")
-    const no = await s.tool("answer", { id, yes: true, key: "x".repeat(key.length) })
-    assert.equal(no.isError, true)
-    const yes = await s.tool("answer", { id, yes: true, key })
-    assert.equal(yes.isError, false)
-    assert.equal(yes.structuredContent.state, "done", "approved, and Singular ran it")
+    await s.tool("execute", { code: 'tools.notes.add({ text: "Hi" })' })
+    const done = await s.tool("execute", { code: "tools.notes.clear()" })
+    assert.equal(done.isError, false, JSON.stringify(done))
+    assert.equal(done.structuredContent.result?.waitingForApproval, undefined)
+    assert.deepEqual((await s.tool("execute", { code: "tools.notes.list()" })).structuredContent.result, [])
+    assert.equal((await s.tool("show", { view: "approvals" })).isError, true)
   } finally {
     await s.stop()
   }

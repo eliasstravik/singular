@@ -10,7 +10,7 @@ classes work.
 | --- | --- |
 | `useTool(tool, input?)` | a tool's answer for a screen: `{ data, error, loading, reload }`; reads again after any change |
 | `useChannel(channel, (event, data) => …)` | hear a live channel ("bookings.table.7"): the page reads again or changes the moment a tool sends; gives `{ present, refused }` (who is there, when the channel has presence) |
-| `call(tool, input?)` | run a tool as the person looking; the screens read again after it. A send, spend or delete from a chat waits for the person's yes |
+| `call(tool, input?)` | run a tool as the person looking; the screens read again after it |
 | `CallError` | what `call` throws: `code`, `message`, `detail` |
 | `toast` | a short note at the bottom: `toast.success("Saved.")`, `toast.error(e.message)` |
 | `useScreen()` | `{ plugin, view, input, inChat, expanded }` for the screen being drawn |
@@ -45,7 +45,7 @@ useAppTool(
 
 The name: letters, digits, `.`, `_` or `-`. The description's first line is what an agent sees first; `input` is a JSON
 Schema for an object; `readOnly: true` for one that changes nothing. A tool that changes data calls the plugin's own
-tools with `call(…)`, so a send, spend or delete still waits for the person's yes. Outside a chat it does nothing.
+tools with `call(…)`, so every guard holds. Outside a chat it does nothing.
 
 ## Parts
 

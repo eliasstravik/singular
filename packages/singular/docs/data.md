@@ -4,7 +4,7 @@ Where a business's data lives with Singular, what leaves the machine, and how a 
 
 ## Where it lives
 
-- **The database**: everything plugins keep, people, roles, approvals and Activity. In dev an embedded database
+- **The database**: everything plugins keep, people, roles and Activity. In dev an embedded database
   inside `.singular/` in the repo; on the real one Postgres in its own box (or the host's), on that machine's disk.
 - **Files**: in the data folder on the machine (`/data` in the box), or in S3-style storage when `SINGULAR_FILES_S3`
   is set.

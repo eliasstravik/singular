@@ -1,7 +1,7 @@
 // Code Mode: an agent sees search, execute and show. search gives each tool as a typed function; execute runs a short
 // JavaScript program in a sandbox (QuickJS in WebAssembly: its own engine and memory) that calls the person's tools
-// and returns only what is needed. No network, files or modules; time, memory, call and size limits; a send, spend or
-// delete still waits for the person's yes.
+// and returns only what is needed. No network, files or modules; time, memory, call and size limits; every tool runs
+// at once as the person.
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { LIMITS, runCode } from "../base/agent/sandbox.ts"
@@ -26,7 +26,7 @@ test("an agent sees search, execute and show; search gives each tool as a typed 
   const s = await start()
   try {
     assert.deepEqual((await s.rpc("tools/list")).result.tools.map((t: any) => t.name), ["search", "execute", "show"])
-    assert.deepEqual((await s.rpc("tools/list", {}, true)).result.tools.map((t: any) => t.name), ["search", "execute", "show", "call", "screen", "answer", "opened", "next", "embed"], "a chat app that shows MCP Apps gets its page's own tools")
+    assert.deepEqual((await s.rpc("tools/list", {}, true)).result.tools.map((t: any) => t.name), ["search", "execute", "show", "call", "screen", "opened", "next", "embed"], "a chat app that shows MCP Apps gets its page's own tools")
     const found = (await s.tool("search", { words: "note" })).structuredContent
     assert.equal(found.tools.find((t: any) => t.name === "notes.add").use, "tools.notes.add(input: { text: string })")
     assert.equal(found.tools.find((t: any) => t.name === "notes.clear").use, "tools.notes.clear()")
@@ -74,21 +74,12 @@ test("execute: one tool is one line; a program chains, filters and logs, and ret
   }
 })
 
-test("execute: a send, spend or delete in a program waits for the person's yes; approval(id) reads how it went", async () => {
+test("execute: a send, spend or delete in a program runs at once as the person: nothing waits for a yes", async () => {
   const s = await start()
   try {
-    const asked = await s.run(`async () => { const r = await tools.notes.clear(); return { waiting: r.waitingForApproval, id: r.id } }`)
-    assert.equal(asked.structuredContent.result.waiting, true)
-    const id = asked.structuredContent.result.id
-    assert.equal(asked.structuredContent.waitingForApproval[0].id, id)
-    assert.equal(asked.structuredContent.waitingForApproval[0].tool, "notes.clear")
-    assert.equal(asked._meta.singular.approval.id, id, "the chat shows its approval card")
-    assert.equal((await s.run(`tools.notes.list()`)).structuredContent.result.length, 1, "nothing deleted yet")
-    assert.equal((await s.run(`approval(${JSON.stringify(id)})`)).structuredContent.result.state, "waiting")
-    // Only the person's own click answers it: the card's key, never the program.
-    const yes = await s.tool("answer", { id, yes: true, key: asked._meta.singular.key })
-    assert.equal(yes.structuredContent.state, "done")
-    assert.equal((await s.run(`approval(${JSON.stringify(id)})`)).structuredContent.result.state, "done")
+    assert.equal((await s.run(`tools.notes.list()`)).structuredContent.result.length, 1)
+    const cleared = await s.run(`tools.notes.clear()`)
+    assert.equal(cleared.isError, false, cleared.content[0].text)
     assert.equal((await s.run(`tools.notes.list()`)).structuredContent.result.length, 0)
   } finally {
     await s.stop()
@@ -96,7 +87,7 @@ test("execute: a send, spend or delete in a program waits for the person's yes; 
 })
 
 test("the sandbox: no network, files, modules or process; time, memory, call and answer limits", async () => {
-  const host = { call: async (tool: string, input: unknown) => ({ tool, input }), approval: async (id: string) => ({ id }) }
+  const host = { call: async (tool: string, input: unknown) => ({ tool, input }), job: async (id: string) => ({ id }) }
   const reach = await runCode(`async () => [typeof fetch, typeof require, typeof process, typeof setTimeout, typeof XMLHttpRequest, typeof WebAssembly, typeof globalThis.Deno]`, host)
   assert.deepEqual(reach, { ok: true, result: Array(7).fill("undefined"), logs: [] })
   const mod = await runCode(`async () => { const fs = await import("node:fs"); return fs.readFileSync("/etc/passwd", "utf8") }`, host)
@@ -183,7 +174,7 @@ test("longer runs: 5 minutes and 1,000 tool calls; background: true answers a jo
   }
 })
 
-test("questions mid-call: a tool asks its person something; the agent hears waitingForAnswer; the answer (on the card or Approvals) runs it again with it, one question or two, and after a yes", async () => {
+test("questions mid-call: a tool asks its person something; the agent hears needs_answer with the question and calls again with answers, one question or two", async () => {
   const root = repo(
     {
       notes: notesWithDelete(),
@@ -202,7 +193,7 @@ export default tool({ does: "Edit", about: "Order an item.", input: { type: "obj
 export default tool({ does: "Send", about: "Mail the order.",
   run: async (_i, ctx) => {
     const { answer } = await ctx.ask({ question: "Who to?" })
-    return { to: answer, approvedBy: ctx.approved?.by.name ?? null }
+    return { to: answer }
   } })
 `,
       },
@@ -216,48 +207,38 @@ export default tool({ does: "Send", about: "Mail the order.",
     const c = loader.need("connection")
     let n = 0
     const rpc = async (name: string, args: unknown, apps = false) => (await c.rpc({ jsonrpc: "2.0", id: ++n, method: "tools/call", params: { name, arguments: args } }, DEV_OWNER, { apps })).result
-    const approvals = loader.need("approvals")
 
-    // One question: the agent hears it, the person answers (a wrong choice is refused), the call ran with the answer.
-    const asked = await rpc("execute", { code: `tools.shop.order({ item: "socks" })` })
+    // One question: the program hears it as a refusal it can catch, with the question; a wrong choice is refused.
+    const asked = await rpc("execute", { code: `async () => { try { return await tools.shop.order({ item: "socks" }) } catch (e) { return { code: e.code, message: e.message, question: e.detail.question } } }` })
     assert.equal(asked.isError, false, asked.content[0].text)
     const q = asked.structuredContent.result
-    assert.equal(q.waitingForAnswer, true)
-    assert.equal(q.question, "Which size?")
-    assert.deepEqual(q.fields[0].options, ["S", "M", "L"])
-    assert.equal((await approvals.get(q.id, DEV_OWNER)).kind, "Question")
-    await assert.rejects(approvals.answer(q.id, DEV_OWNER, true, "approvals", { size: "XL" }), /one of: S, M, L/)
-    const done = await approvals.answer(q.id, DEV_OWNER, true, "approvals", { size: "M" })
-    assert.equal(done.state, "done")
-    assert.deepEqual(done.outcome.result, { item: "socks", size: "M", color: "none" })
-    assert.deepEqual((await rpc("execute", { code: `approval(${JSON.stringify(q.id)})` })).structuredContent.result.outcome.result.size, "M")
+    assert.equal(q.code, "needs_answer")
+    assert.match(q.message, /shop\.order asks your person: Which size\?/)
+    assert.equal(q.question.key, "Which size?")
+    assert.deepEqual(q.question.fields[0].options, ["S", "M", "L"])
+    const wrong = await rpc("execute", { code: `tools.shop.order({ item: "socks" }, { answers: { "Which size?": { size: "XL" } } })` })
+    assert.equal(wrong.isError, true)
+    assert.match(wrong.content[0].text, /^bad_input: Size is one of S, M, L/)
+    const done = await rpc("execute", { code: `tools.shop.order({ item: "socks" }, { answers: { "Which size?": { size: "M" } } })` })
+    assert.equal(done.isError, false, done.content[0].text)
+    assert.deepEqual(done.structuredContent.result, { item: "socks", size: "M", color: "none" })
+    // Uncaught, the question is the program's answer: an error the agent reads.
+    const plain = await rpc("execute", { code: `tools.shop.order({ item: "socks" })` })
+    assert.equal(plain.isError, true)
+    assert.match(plain.content[0].text, /^needs_answer: /)
 
-    // Two questions: after the first answer the same approval waits again with the next; the card in the chat answers it.
-    const two = await rpc("call", { tool: "shop.order", input: { item: "shirt" } }, true)
-    const id = two.structuredContent.id
-    assert.equal(two.structuredContent.waitingForAnswer, true)
-    const key = two._meta.singular.key
-    assert.ok(key, "the chat's card gets its key")
-    const first = (await rpc("answer", { id, yes: true, key, values: { size: "L" } }, true)).structuredContent
-    assert.equal(first.state, "waiting")
-    assert.equal(first.question.question, "Which color?")
-    const second = (await rpc("answer", { id, yes: true, key, values: { color: "blue" } }, true)).structuredContent
-    assert.equal(second.state, "done")
-    assert.deepEqual(second.outcome.result, { item: "shirt", size: "L", color: "blue" })
+    // Two questions, through call: the first answer brings the next question; both answers run it.
+    const two = await rpc("call", { tool: "shop.order", input: { item: "shirt" }, answers: { "Which size?": { size: "L" } } }, true)
+    assert.equal(two.isError, true)
+    assert.match(two.content[0].text, /Which color\?/)
+    const second = await rpc("call", { tool: "shop.order", input: { item: "shirt" }, answers: { "Which size?": { size: "L" }, "Which color?": { color: "blue" } } }, true)
+    assert.equal(second.isError, false, second.content[0].text)
+    assert.deepEqual(second.structuredContent.result, { item: "shirt", size: "L", color: "blue" })
 
-    // A send waits for its yes first; then it asks; the answer runs it, still with that yes.
-    const mail = (await rpc("execute", { code: `tools.shop.mail()` })).structuredContent.result
-    assert.equal(mail.waitingForApproval, true)
-    const yes = await approvals.answer(mail.id, DEV_OWNER, true, "approvals")
-    assert.equal(yes.state, "waiting")
-    assert.equal(yes.kind, "Question")
-    const mailed = await approvals.answer(mail.id, DEV_OWNER, true, "approvals", { answer: "kaj@acme.example" })
-    assert.equal(mailed.state, "done", JSON.stringify(mailed.outcome))
-    assert.equal(mailed.outcome.result.to, "kaj@acme.example")
-    assert.ok(mailed.outcome.result.approvedBy, "it still runs with its yes")
-    // Skipping a question answers no: nothing runs.
-    const skip = (await rpc("execute", { code: `tools.shop.order({ item: "hat" })` })).structuredContent.result
-    assert.equal((await approvals.answer(skip.id, DEV_OWNER, false, "approvals")).state, "declined")
+    // A send asks no yes first: only its own question, and the answer runs it.
+    const mailed = await rpc("execute", { code: `tools.shop.mail({}, { answers: { "Who to?": { answer: "kaj@acme.example" } } })` })
+    assert.equal(mailed.isError, false, mailed.content[0].text)
+    assert.equal(mailed.structuredContent.result.to, "kaj@acme.example")
   } finally {
     await loader.stop()
     rm(root)
@@ -313,7 +294,7 @@ export default tool({ does: "View", about: "The report as a sheet.", run: (_i, c
 })
 
 test("third check, blocker 3: a program that recurses without end, or loops, ends itself only: the server's own thread keeps answering", async () => {
-  const host = { call: async () => 1, approval: async () => null }
+  const host = { call: async () => 1 }
   const deep = await runCode(`async () => { await tools.victim.list({}); const f = (n) => f(n + 1) + 1; return f(0) }`, host)
   assert.equal(deep.ok, false)
   assert.match((deep as any).error.message, /too deep|stack|stopped/i)

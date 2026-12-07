@@ -1,7 +1,7 @@
-// Small secrets: a webhook's signing secret, a member's code-app secret, the key approval cards are signed with. The
+// Small secrets: a webhook's signing secret, a member's code-app secret. The
 // vault keeps them and does the checking itself, so Singular never holds the values: not in the database, not in a
 // backup, not in an answer to a tool. Singular asks "does this signature match webhook X", "does this code match
-// member Y", "sign this card"; it gets yes or no, or the signature.
+// member Y"; it gets yes or no.
 //
 // Without a vault (a test, or a plugin's own checks), the same store lives in a file in the data folder: never the
 // database, never a backup.

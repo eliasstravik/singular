@@ -1,8 +1,8 @@
 import { inChat } from "@/lib/api"
-// Search (Ctrl K): go to any plugin, Approvals, Plugins or a Settings section, or switch the theme. UI SDK's Command in
+// Search (Ctrl K): go to any plugin, Plugins or a Settings section, or switch the theme. UI SDK's Command in
 // a Popover under the Search button that opened it, as shadcn's combobox: no backdrop, nothing blocks the page.
 import * as React from "react"
-import { Monitor, Moon, Puzzle, Search, Settings2, ShieldCheck, Sun } from "lucide-react"
+import { Monitor, Moon, Puzzle, Search, Settings2, Sun } from "lucide-react"
 import { Command, CommandEmpty, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandList, CommandSeparator } from "@ui-sdk/react/command"
 import { Popover, PopoverContent, PopoverTitle } from "@ui-sdk/react/popover"
 import { useShortcut } from "@ui-sdk/react/shortcuts"
@@ -64,7 +64,6 @@ export function CommandMenu({ open, anchor, onOpenChange }: { open: boolean; anc
             <CommandSeparator className="-mx-1 h-px bg-border" />
             <CommandGroup>
               <CommandGroupLabel className={LABEL}>{f.t("command.pages")}</CommandGroupLabel>
-              {frame.approvals !== undefined && item("go:/approvals", <ShieldCheck />, f.t("frame.approvals"), frame.approvals ? String(frame.approvals) : undefined)}
               {frame.plugins && item("go:/plugins", <Puzzle />, f.t("frame.plugins"))}
               {!inChat && frame.mode === "dev" && frame.pluginCatalog && frame.plugins && frame.me.role !== "Guest" && item("go:/plugins?tab=browse", <Puzzle />, f.t("command.browsePlugins"))}
               {frame.settings.map((s) => item(`go:/settings/${s.id}`, <Settings2 />, f.t("command.settingsSection", { title: s.title })))}

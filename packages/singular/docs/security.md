@@ -18,17 +18,14 @@
   the engine keeps its session: it moves on the first page it opens). `Secure` on a public address; on an https
   address browsers are also told to keep to https for a year), 30 days from
   last use; a form from another site is refused. Removing a member ends every session and agent connection of theirs.
-- **Share.** Checked on every tool call and every page, for people and their agents alike. A send, spend or delete by
-  an agent waits for its person's yes; no tool answers an approval. A paid call inside a standing yes runs at once:
-  only the person's own click makes one, for one tool, capped a run and a month, and revoking it asks again. So does an agent's change to code (`plugins.save`,
-  `add`, `switch`: the card lists every file, each tool's label, the accounts and addresses, and runs only that exact
-  draft), to who gets in (invitations, roles, reset links, the second step, handing over, Share's general access,
-  Sharing outside, work accounts), to where it runs (`hosting.update`) and to a webhook's secret. A person's own click
-  is not asked.
+- **Share.** Checked on every tool call and every page, for people and their agents alike. Nothing waits for a
+  person's yes: Singular makes sure who is calling (signing in) and what they may do (roles, Share, read-only links),
+  and leaves the rest to the person and their agent. Every call leaves a line in Activity, with whether the person or
+  their agent made it.
 - **Agent links.** No agent link reaches admin, the widest included (`singular mcp` too): members and roles, removing accounts,
   hosting, deleting Activity, webhook secrets, the business's settings and where event notices may go are for
-  the person's own browser. Groups and Share are reachable, and each change waits for the person's yes. So is
-  starting an account (`accounts.add`, `accounts.again`): after the yes the person types the key or signs in on the
+  the person's own browser. Groups and Share are reachable. So is
+  starting an account (`accounts.add`, `accounts.again`): the person types the key or signs in on the
   vault's own page, which lists every address it may go to; the agent never sees a key. Connecting an agent is one yes: Allow lets it use
   every plugin the person uses, as them (Cancel says no). A link made ahead in Settings can be narrower: chosen
   plugins, view only, chosen tools. A key for a script or a device
@@ -54,8 +51,7 @@
   file locked with libsodium's secretbox (the unlocking key hashed to its key with libsodium's BLAKE2b); backups are
   age files; a code app's codes are made by @oslojs/otp (RFC 6238). It holds no cryptography of its own. It also keeps the
   backup passphrase. Code changes go through the team’s repository.
-  It keeps the small secrets too, and does the checking itself: each webhook's signing secret, each code app's secret
-  and the key approval cards are signed with. Singular asks "does this match" and never holds the value: none is in
+  It keeps the small secrets too, and does the checking itself: each webhook's signing secret, and each code app's secret. Singular asks "does this match" and never holds the value: none is in
   the database, a backup or any tool's answer. A webhook's secret is shown once, on the vault's own page, by a link
   only the person gets (`triggers.secret_page`); the sender's own is pasted there.
 - **The key page.** It names every address the key may be sent toward; one that is not the service's own needs the
@@ -97,8 +93,7 @@ Singular's login, and its SQL may not make functions, triggers or temporary tabl
 Dev's embedded database shares one connection and changes roles within a transaction. Dev's weaker wall is for local building.
 
 No plugin is trusted more than another: there is no privileged kind. A plugin that needs more asks for it in its
-manifest (`"permissions"`); the owner says yes once, on the Approvals page; the wall opens exactly that much, and
-Activity says so. A permission it stops asking for goes. Today there is one:
+manifest (`"permissions"`); the merged manifest is the yes: the wall opens exactly that much, and Activity says so. A permission it stops asking for goes. Today there is one:
 
 - `local-network`: reach addresses on this machine or a private network (localhost, a single name like `vault`,
   `.local`, `.internal`, private, loopback and link-local ranges, or a name that resolves to one), still only those in
@@ -111,20 +106,20 @@ It stops a plugin from:
   or Singular's own;
 - reaching another plugin's files, or any file outside its own folder; starting a program; opening a raw connection;
 - using another plugin's account, or any key at all (keys stay in the vault, which adds them on the way out);
-- reaching an address its `reaches` does not list, or one on this machine or a private network without the owner's
-  yes to `local-network`, or reading Singular's settings (it has none: no vault token, no database address);
+- reaching an address its `reaches` does not list, or one on this machine or a private network without
+  `local-network` in its manifest, or reading Singular's settings (it has none: no vault token, no database address);
 - stopping Singular: a message it sends that is not the pipe's shape ends its own process, a call has a time limit,
   and an agent's program runs on a thread of its own that is ended from outside when it overruns;
-- running a tool as someone it is not: every call goes through the same guards (Share, roles, approvals) as a person's.
+- running a tool as someone it is not: every call goes through the same guards (Share, roles, read-only links) as a person's.
 
 It does not stop a plugin from doing what its own manifest allows: it can misuse its own tables, its own accounts and
-its listed addresses, and a tool that sends, spends or deletes still asks the person first. On a server the system's
+its listed addresses. On a server the system's
 sandbox walls each plugin's process from the rest of the box; a flaw in the Linux kernel itself could still reach
 past it. A host that runs boxes without user namespaces gets the second layer only (`singular audit` says so).
 
 So the real gate is earlier: a plugin's code reaches the real one only as a pull request on the repo, and only once a
 person says yes to it (merges it). An agent's save, a plugin added from a package, an update: each is a change in the
-repo that someone reads and approves. The wall limits what a plugin that got through can do; the pull request and the
+repo that someone reads and merges. The wall limits what a plugin that got through can do; the pull request and the
 person's yes decide what gets through.
 
 ## Limits to know
@@ -132,11 +127,10 @@ person's yes decide what gets through.
 - A Node plugin's process is walled by the system's sandbox on a server (bubblewrap), and everywhere by Node's
   permission model (no files outside its folder, no programs, no threads) and Singular's pipe (no settings, no raw
   connections, fetch only toward its list). On a machine you own, the box around Singular is the outer wall. Someone who can build plugins still decides what a
-  plugin does with its own tables and accounts; an agent's save waits for its person's yes.
+  plugin does with its own tables and accounts.
 - An agent's program (`execute`) runs in QuickJS compiled to WebAssembly: its own engine and memory, fresh for each
   run, with no network, files, modules, timers or `process`. Its only way out is a tool call, run as the person through
-  every guard, so it can do no more than the person could with those tools one by one; a send, spend or delete still
-  waits for their yes. Limits per run: 5 minutes (an hour in the background), 64 MB, 1,000 tool calls; a longer
+  every guard, so it can do no more than the person could with those tools one by one. Limits per run: 5 minutes (an hour in the background), 64 MB, 1,000 tool calls; a longer
   answer is cut.
 - On a host that runs boxes, the host can read the settings it runs, and Singular's own box's way out is not walled off;
   each plugin's is (its fetch list holds there too). After a restore on another machine, webhooks need new secrets

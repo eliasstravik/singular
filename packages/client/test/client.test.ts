@@ -21,7 +21,6 @@ type Tools = {
 test("a station: code, its own key, a typed call, Live, a queue for no signal, orders; then a desktop app and a key", async () => {
   const s = await start(4861)
   try {
-    await s.approveAll()
     let offline = false
     const net: typeof fetch = (u, i) => (offline ? Promise.reject(new TypeError("fetch failed")) : fetch(u, i))
     const storage = memoryStorage()
@@ -102,13 +101,12 @@ test("a station: code, its own key, a typed call, Live, a queue for no signal, o
     assert.deepEqual(deskHeard, ["added"])
     desk.close()
 
-    // A system with a key: a delete waits for a person's yes.
+    // A system with a key: a delete runs at once, as the person.
     const made = (await s.browser.call("clients.make_key", { client: "webshop", name: "Shop" })).result
     const shop = createClient<Tools>({ address: s.address, client: "webshop", key: made.key })
     await shop.signIn()
     const w: any = await shop.call("notes.clear")
-    assert.equal(w.waitingForApproval, true)
-    assert.equal((await shop.approval(w.id)).state, "waiting")
+    assert.equal(typeof w.deleted, "number")
     const doc: any = await shop.description()
     assert.equal(doc.openapi, "3.1.0")
   } finally {

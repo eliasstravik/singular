@@ -2,14 +2,13 @@
 type SidebarItem = { name: string; problem?: string }
 
 /**
- * Which part of Singular an address is: Approvals, Settings (a section, and a page of its own under it), Plugins, a
+ * Which part of Singular an address is: Settings (a section, and a page of its own under it), Plugins, a
  * plugin's Details (and a page of its own under it: share, remove, group), a plugin's page (and which screen), or home.
  * Every form or question has its own address like these: Singular opens no pop-ups.
  */
 export function where(path: string, sidebar: SidebarItem[]) {
   const [a, b, c, d] = path.split("/").filter(Boolean).map((s) => decodeURIComponent(s))
   if (!a) return { kind: "home" as const, plugin: sidebar.find((s) => !s.problem)?.name }
-  if (a === "approvals") return { kind: "approvals" as const }
   if (a === "settings") return { kind: "settings" as const, section: b, page: c, id: d }
   if (a === "plugins") return { kind: "plugins" as const }
   if (b === "details") return { kind: "details" as const, plugin: a, page: c }
