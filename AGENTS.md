@@ -40,6 +40,22 @@ itself.
   `"private": true`. `test/release.test.ts` tries the release script. Never write a client's name, a machine's name or
   a private address into the repo: it is public.
 
+## Merged means live
+
+- A task merges its change and stops there: it never releases, publishes, tags or adopts a new Singular in an app by
+  hand. Each push to main that changes the framework publishes a `next` build at once (`publish.yml`, job `next`,
+  `@eliasstravik/singular@<next patch>-next.<run>.<commit>`), rebuilds the base image (`base-image.yml`,
+  `docker/base/Dockerfile` → `ghcr.io/eliasstravik/singular-base:0.1`) and tells the app repo (`singular-next`); the
+  app's "Update Singular" workflow (`updateWorkflow()` in `src/new.ts`) takes it as a pull request that merges by
+  itself. Stable releases stay batched by `release.yml`.
+- Wait on events, not tight polling: `gh run watch` or `gh pr checks --watch` with an interval of 30 s or more, a
+  repository_dispatch, or a background watch. A loop on GitHub's API every few seconds spends the account's rate
+  limit and stalls every workflow and agent on it.
+- An app's own `application-v1` plugins are `"application-v1"` in its singular.json (the pin is taken at start); only
+  code added from outside (listed in singular.lock) carries a committed `sha256-` pin. `singular check` fails on a
+  migration changed since the base (`src/migration-guard.ts`); the updater rolls back a version that crashes in its
+  first minutes (`updaterScript()` in `src/deploy.ts`). `test/merge-to-live.test.ts` covers these.
+
 ## The agent plugin, the skill and the docs
 
 - The agent plugin is written once in the shared format at the root (`plugin.json`, `mcp.json`, `skills/`); after
