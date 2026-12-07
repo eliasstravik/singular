@@ -276,7 +276,8 @@ account's addresses. Not signed in: the call is refused with `needs_sign_in` and
 Several accounts of one kind (five Google accounts) each get a label when added (`"label": "work"`). A call picks one
 by it: `ctx.accounts.fetch("google:work", url)` or `fetch("google", url, { as: "work" })`; a wrapped tool takes
 `as: "work"`; an agent link can say which one its calls run as. With several there and none picked, the call is
-refused with the labels there are.
+refused with the labels there are. Several of kind `app` share one app entry: its client ID and secret are typed on
+the first one's page, and every other one's link goes straight to the service's sign-in.
 
 A Node plugin's code runs in its own process: `fetch` there reaches only the addresses in its `reaches` (and an account's
 own addresses through `ctx.accounts`), with no settings and no files outside its folder. An address on this machine

@@ -280,6 +280,17 @@ export default plugin({
       },
     })
 
+    /**
+     * The other app accounts of one name (five Google accounts, each labelled) whose app entry this one may use: the
+     * business's own, and the person's own when it is theirs. The vault takes one that signs in at the same place, so
+     * the app entry is typed once and every other account's link is only the service's sign-in.
+     */
+    const sharesAppWith = async (kind: string, name: string, forMember: string, id: string): Promise<string[] | undefined> => {
+      if (kind !== "app") return undefined
+      const rs = await db().query<{ id: string }>("select id from accounts where name = $1 and kind = 'app' and id <> $2 and (for_member = '' or for_member = $3) order by for_member desc, label", [name, id, forMember])
+      return rs.map((r) => r.id)
+    }
+
     /** A request with one record's key (a handle), through the vault, written down as one use. */
     const sendAs = async (p: PluginInfo, handle: string, url: string, init: { method?: string; headers?: Record<string, string>; body?: string }, person?: Person, via?: Via, trigger?: string) => {
       const r = await row(handle)
@@ -424,7 +435,7 @@ export default plugin({
         const allow = Array.isArray(i.addresses) && i.addresses.length ? i.addresses.map((a: unknown) => String(a).toLowerCase().trim()).filter(Boolean) : [hostOf(service.href)]
         for (const a of allow) if (!/^[a-z0-9.-]+(:\d{1,5})?$/.test(a)) throw new Refusal("bad_input", `"${a}" is not an address a key may go to: a host, or host:port.`)
         const id = "acct_" + randomBytes(12).toString("base64url")
-        const link = await vault().link({ handle: id, kind: i.kind, title, service: service.href, allow, header: i.header, scope: i.scope, authorize: i.authorize, token: i.token, mark: business(), address: ctx.address() })
+        const link = await vault().link({ handle: id, kind: i.kind, title, service: service.href, allow, header: i.header, scope: i.scope, authorize: i.authorize, token: i.token, clients: await sharesAppWith(i.kind, name, forMember, id), mark: business(), address: ctx.address() })
         await db().query("insert into accounts (id, name, title, kind, for_member, service, allow, made_by, label) values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)", [id, name, title, i.kind, forMember, service.href, JSON.stringify(allow), tc.person.id, label])
         await remember()
         return { id, name, title, ...(label ? { label } : {}), link: link.link, endsAt: link.endsAt, message: `Open this link in your browser to sign in to ${title}. It works once, for ${LINK_MINUTES} minutes. Plugins name it as "${name}"${label ? `; a call picks this one as "${label}"` : ""}.` }
@@ -485,7 +496,7 @@ export default plugin({
         const r = await row(i.id)
         if (!r || (r.for_member && r.for_member !== tc.person.id && !isAdmin(tc.person))) throw new Refusal("bad_input", "There is no such account.")
         if (r.for_member ? r.for_member !== tc.person.id : !isAdmin(tc.person)) throw new Refusal("not_allowed", r.for_member ? `Only ${await nameOf(r.for_member)} signs in to their own account.` : "Only owners and admins sign in to an account for everyone.")
-        const link = await vault().link({ handle: r.id, kind: r.kind, title: r.title, service: r.service, allow: r.allow, mark: business(), address: ctx.address() })
+        const link = await vault().link({ handle: r.id, kind: r.kind, title: r.title, service: r.service, allow: r.allow, clients: await sharesAppWith(r.kind, r.name, r.for_member, r.id), mark: business(), address: ctx.address() })
         return { id: r.id, link: link.link, endsAt: link.endsAt, message: `Open this link in your browser to sign in to ${r.title} again. It works once, for ${LINK_MINUTES} minutes.` }
       },
     })

@@ -254,6 +254,44 @@ test("an app entry: the client ID and secret are typed on the vault's page, then
   }
 })
 
+test("several app accounts of one kind share one app entry: typed once, every other link goes straight to the sign-in", async () => {
+  const svc = await service()
+  const v = await vault()
+  try {
+    const at = `http://127.0.0.1:${v.port}`
+    const auth = (hint: string) => `${svc.url}/authorize?access_type=offline&login_hint=${hint}`
+    const first = await v.client.link({ handle: "acct_cal_work", kind: "app", title: "Calendar (work)", service: svc.url, scope: "events", authorize: auth("work"), token: `${svc.url}/token`, mark: "Acme", address: at })
+    const b = new Browser(at)
+    // Typed once, on the first account's page; kept although its sign-in is never finished.
+    const toService = await b.go(first.link, { client_id: "acme-app", client_secret: "shh-secret-1" })
+    assert.match(toService.location, /client_id=acme-app/)
+    assert.match(toService.location, /login_hint=work/)
+    // Another account of its kind, naming the first as one it may share with: no form, straight to the service.
+    const second = await v.client.link({ handle: "acct_cal_home", kind: "app", title: "Calendar (home)", service: svc.url, scope: "events", authorize: auth("home"), token: `${svc.url}/token`, clients: ["acct_cal_work"], mark: "Acme", address: at })
+    const b2 = new Browser(at)
+    const straight = await b2.go(second.link)
+    assert.equal(straight.status, 303, straight.text)
+    assert.match(straight.location, /client_id=acme-app/)
+    assert.match(straight.location, /login_hint=home/)
+    assert.match(straight.location, /scope=events/)
+    // Opened again (a preview, a reload) before the sign-in finishes: the same sign-in, not a new one that breaks it.
+    assert.equal(new URL((await new Browser(at).go(second.link)).location).searchParams.get("state"), new URL(straight.location).searchParams.get("state"))
+    const done = await b2.go((await b2.go(straight.location)).location)
+    assert.match(done.text, /Calendar \(home\) is connected/)
+    // Signing in again names only the account: its scope and where it signs in stay.
+    const again = await v.client.link({ handle: "acct_cal_home", kind: "app", title: "Calendar (home)", service: svc.url, mark: "Acme", address: at })
+    const back = await new Browser(at).go(again.link)
+    assert.match(back.location, /login_hint=home/)
+    assert.match(back.location, /scope=events/)
+    // One that signs in somewhere else does not get it.
+    const other = await v.client.link({ handle: "acct_other", kind: "app", title: "Other", service: svc.url, authorize: `${svc.url}/elsewhere`, token: `${svc.url}/token`, clients: ["acct_cal_work"], mark: "Acme", address: at })
+    assert.match((await new Browser(at).go(other.link)).text, /Client secret/)
+  } finally {
+    await v.close()
+    await svc.close()
+  }
+})
+
 const INVOICES = (svcUrl: string, port: number) => ({
   "plugin.json": manifest("invoices", { accounts: ["bookkeeping"], reaches: [`127.0.0.1:${port}`] }),
   "views/list.tsx": VIEW,
