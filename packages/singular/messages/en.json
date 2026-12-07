@@ -1392,5 +1392,9 @@
   "users.connectedApps": "Connected apps",
   "users.agentApp": "Agent app",
   "users.disconnect": "Disconnect",
-  "users.agentLead": "At {business}, {app} can see and update what belongs to you. You can disconnect it on your account page at any time."
+  "users.agentLead": "At {business}, {app} can see and update what belongs to you. You can disconnect it on your account page at any time.",
+  "page.accounts.key": "Add key",
+  "accounts.keyTitle": "Add the {title} key",
+  "accounts.missing": "Keys plugins need",
+  "accounts.missingLine": "Missing · used by {plugins}"
 }

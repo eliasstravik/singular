@@ -4,7 +4,12 @@ import { tellAt } from "./embedded"
 
 /** Where the person is: the address in the browser, or a place in memory inside a chat. */
 export type Nav = { path: string; query: URLSearchParams; go: (to: string) => void }
-const Ctx = React.createContext<Nav>({ path: "/", query: new URLSearchParams(), go: () => {} })
+/** Where a move goes from a screen with no Router around it (a screen's card in a chat): the chat opens it expanded. */
+let outside: ((to: string) => void) | undefined
+export const onOutside = (f: ((to: string) => void) | undefined) => {
+  outside = f
+}
+const Ctx = React.createContext<Nav>({ path: "/", query: new URLSearchParams(), go: (to) => outside?.(to) })
 export const useNav = () => React.useContext(Ctx)
 
 export function Router({ start, children }: { start?: string; children: React.ReactNode }) {

@@ -16,7 +16,7 @@ import { YouPage } from "./agents"
 import { Appearance } from "./appearance"
 import { Business } from "./business"
 import { Members, MembersPage } from "./members"
-import { Accounts, AddAccountPage } from "./accounts"
+import { Accounts, AddAccountPage, AddKeyPage } from "./accounts"
 import { System, SystemPage } from "./system"
 import { Activity } from "./activity"
 import { Users, UsersPage } from "./users"
@@ -137,6 +137,7 @@ export function Help() {
 export function SettingsSubPage({ section, page, id }: { section: string; page: string; id?: string }) {
   if (section === "members") return <MembersPage page={page} id={id} />
   if (section === "accounts" && page === "add") return <AddAccountPage />
+  if (section === "accounts" && page === "key") return <AddKeyPage />
   if (section === "users") return <UsersPage page={page} id={id} />
   if (section === "system") return <SystemPage page={page} />
   if (section === "clients") return <ClientsPage page={page} id={id} />

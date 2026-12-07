@@ -99,7 +99,8 @@ it goes through the running dev, or starts dev itself, so the repo's files and e
 - Share and groups change through Members' tools, each with the person's yes. Who gets in (`members.invite`, roles) is
   the person's own browser or `npx singular call` on their machine, never an agent link. The Mail plugin sends invitations and sign-in mail when a sender is configured.
 - Keys: never in the chat. A plugin that needs a pasted key names it in `plugin.json`'s `keys` and shows the kit's
-  `AddKey` where it is missing: the person types it there, straight to the vault. Else `accounts.add` (after the
+  `AddKey` where it is missing: it leads to the key's page in Settings, Accounts, where the person types it, straight
+  to the vault (Accounts lists every missing one too). Else `accounts.add` (after the
   person's yes) gives a one-time link; the person types the key on the vault's own page.
 
 ## Put it live

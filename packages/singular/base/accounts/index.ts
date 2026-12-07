@@ -355,7 +355,21 @@ export default plugin({
         await sync()
         const all = await rows()
         const seen = isAdmin(tc.person) ? all : all.filter((r) => r.for_member === tc.person.id)
-        return { accounts: await Promise.all(seen.map((r) => view(r, tc.person))), mayAddForEveryone: isAdmin(tc.person), minutes: LINK_MINUTES }
+        // Pasted keys the plugins here name in plugin.json's keys: each one's Add key page (/settings/accounts/key).
+        const keys = new Map<string, { name: string; title: string; usedBy: string[] }>()
+        for (const p of ctx.plugins()) {
+          const m = manifestOf(p)
+          for (const [name, d] of Object.entries(m?.keys ?? {})) {
+            if (!m?.accounts?.includes(name)) continue
+            const k = keys.get(name) ?? { name, title: d.title.slice(0, 80), usedBy: [] }
+            k.usedBy.push(m.title ?? p.name)
+            keys.set(name, k)
+          }
+        }
+        const shared = (name: string) => all.find((r) => r.name === name && !r.for_member && !r.label)
+        const accounts = await Promise.all(seen.map(async (r) => ({ ...(await view(r, tc.person)), ...(keys.has(r.name) && !r.for_member && !r.label && r.kind === "key" ? { key: r.name } : {}) })))
+        const missing = [...keys.values()].filter((k) => !shared(k.name))
+        return { accounts, missing, mayAddForEveryone: isAdmin(tc.person), minutes: LINK_MINUTES }
       },
     })
 

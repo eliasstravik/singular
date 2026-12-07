@@ -22,14 +22,14 @@ test("the chat's page is one MCP App resource, and show and call name it", async
   const s = await start()
   try {
     const tools = (await s.rpc("tools/list")).result.tools
-    for (const n of ["show", "call"]) assert.equal(tools.find((t: any) => t.name === n)._meta.ui.resourceUri, "ui://singular/app")
+    for (const n of ["show", "call"]) assert.match(tools.find((t: any) => t.name === n)._meta.ui.resourceUri, /^ui:\/\/singular\/app\/[0-9a-f]{12}$/)
     // The page's own tools are for the page, not the agent.
     for (const n of ["screen", "answer"]) assert.deepEqual(tools.find((t: any) => t.name === n)._meta.ui.visibility, ["app"])
     // An agent app that does not show MCP Apps (a coding agent) sees only the three.
     assert.deepEqual((await s.rpc("tools/list", {}, false)).result.tools.map((t: any) => t.name), ["search", "execute", "show"])
     const listed = (await s.rpc("resources/list")).result.resources
-    assert.equal(listed[0].uri, "ui://singular/app")
-    const read = (await s.rpc("resources/read", { uri: "ui://singular/app" })).result.contents[0]
+    assert.match(listed[0].uri, /^ui:\/\/singular\/app\/[0-9a-f]{12}$/)
+    const read = (await s.rpc("resources/read", { uri: listed[0].uri })).result.contents[0]
     assert.equal(read.mimeType, "text/html;profile=mcp-app")
     assert.match(read.text, /^<!doctype html>/i)
     assert.match(read.text, /"surface":"chat"/)

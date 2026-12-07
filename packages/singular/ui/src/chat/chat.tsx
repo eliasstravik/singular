@@ -11,7 +11,7 @@ import { answer, call, changed, onAsk, onChange, setChatKeys, type Ask } from "@
 import * as bridge from "@/lib/bridge"
 import * as appTools from "@/lib/app-tools"
 import { inputFor, screenTools } from "@/lib/screen-tools"
-import { Router, useNav } from "@/lib/router"
+import { onOutside, Router, useNav } from "@/lib/router"
 import { Screen } from "@/screen"
 import { FrameData, setHostTheme, useFrame } from "@/frame/data"
 import { Shell, where } from "@/frame/frame"
@@ -114,12 +114,15 @@ export function Chat() {
     if (given?.page) appTools.setShown({ title: given.page.title })
   }, [given?.page?.path])
   // Called straight from the click: a chat app may refuse a request that does not follow the person's own click.
-  const expand = () => {
+  // A move from a screen's card to another page (Add key to Settings, Accounts): the whole Singular opens there.
+  const [jump, setJump] = React.useState<string>()
+  const expand = (to?: string) => {
+    setJump(to)
     const asked = bridge.displayMode("fullscreen")
     // A deployed Singular opens its own site, signed in, where the chat app allows the frame.
     if (embed === undefined && bridge.capabilities().sandbox?.csp?.frameDomains?.length !== 0)
       void bridge
-        .callTool("embed", { path: startPath(given) })
+        .callTool("embed", { path: to ?? startPath(given) })
         .then((r) => setEmbed(r.structuredContent?.available && r._meta?.singular?.embed?.ticket ? r._meta.singular.embed : "no"))
         .catch(() => setEmbed("no"))
     void asked.then((r) => setMode(r.mode))
@@ -128,7 +131,12 @@ export function Chat() {
   // Expand asks for a new one.
   React.useEffect(() => {
     if (mode !== "fullscreen") setEmbed((e) => (e === "no" ? e : undefined))
+    if (mode !== "fullscreen") setJump(undefined)
   }, [mode])
+  React.useEffect(() => {
+    onOutside((to) => expand(to))
+    return () => onOutside(undefined)
+  })
   const canExpand = bridge.canExpand()
   if (!given) return ready ? null : <span className="sr-only">{f.t("chat.loading")}</span>
   if (mode === "fullscreen" && (given.screen || given.page)) {
@@ -137,7 +145,7 @@ export function Chat() {
       <div style={insets(host)}>
         <ExpandCtx.Provider value={{ expanded: true }}>
           <FrameData signedIn={false} loading={<Loading />}>
-            <Router start={startPath(given)}>
+            <Router start={jump ?? startPath(given)}>
               <Shell />
             </Router>
           </FrameData>
@@ -153,7 +161,7 @@ export function Chat() {
         <section className="overflow-hidden rounded-xl border bg-background" aria-label={given.page.title}>
           <FrameData signedIn={false} loading={<Loading />}>
             <Router start={given.page.path}>
-              <PageInChat expand={canExpand ? expand : undefined} />
+              <PageInChat expand={canExpand ? () => expand() : undefined} />
             </Router>
           </FrameData>
         </section>
@@ -166,11 +174,11 @@ export function Chat() {
         <section className="overflow-hidden rounded-xl border bg-background" aria-label={given.screen.title}>
           <div className="p-3">
             <Screen
-              info={{ plugin: given.screen.plugin, view: given.screen.view, title: given.screen.title, input: given.screen.input, inChat: true, expanded: false, expand: canExpand ? expand : undefined }}
+              info={{ plugin: given.screen.plugin, view: given.screen.view, title: given.screen.title, input: given.screen.input, inChat: true, expanded: false, expand: canExpand ? () => expand() : undefined }}
               given={given.screen.code ? { code: given.screen.code, css: given.screen.css ?? "", tools: given.screen.tools, messages: given.screen.messages } : undefined}
             />
           </div>
-          {canExpand && <ExpandRow onClick={expand} />}
+          {canExpand && <ExpandRow onClick={() => expand()} />}
         </section>
         {cards}
       </div>

@@ -271,7 +271,7 @@ test("in the chat: one screen with its code, the approval card only the person's
     const callTool = async (name: string, args: unknown) => (await rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, me)).result
 
     const listed = (await rpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }, me, { apps: true })).result.tools
-    assert.equal(listed.find((t: any) => t.name === "show")._meta.ui.resourceUri, "ui://singular/app")
+    assert.match(listed.find((t: any) => t.name === "show")._meta.ui.resourceUri, /^ui:\/\/singular\/app\/[0-9a-f]{12}$/)
     assert.deepEqual(listed.find((t: any) => t.name === "answer")._meta.ui.visibility, ["app"])
     const res = (await rpc({ jsonrpc: "2.0", id: 1, method: "resources/read", params: { uri: "ui://singular/app" } }, me)).result.contents[0]
     assert.equal(res.mimeType, "text/html;profile=mcp-app")
