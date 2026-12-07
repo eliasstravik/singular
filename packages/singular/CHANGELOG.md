@@ -6,6 +6,17 @@ once, by 0.0.1.
 
 ## [Unreleased]
 
+## [0.1.19] - 2026-12-07
+
+- Add key: a plugin's screen takes a missing key right where it is missing. The kit's `AddKey` is one button; pressed,
+  a password field and Save open in its place (no pop-up). An owner or admin saves it at once, straight to the vault
+  (never through a tool, an agent or the chat; only "saved" and its last four come back), and the missing state flips
+  to connected. A member's press asks the admins. A plugin says how its key is added in `plugin.json`'s new `keys`
+  (title, address, header, the hosts it may go to, where a key is made), so where a key goes is never the caller's.
+- In a chat app, links that open another page work: every link to a new tab or another site goes through the chat
+  app's open-link request (`openLink(url)` in the kit too). A chat app is told the site's own address may be reached,
+  so Add key posts there; where it may not, the vault's page opens through the chat app instead.
+
 ## [0.1.18] - 2026-12-07
 
 - A plugin's screen no longer shows a box about what it misses (an account or a tool nothing here offers yet), here

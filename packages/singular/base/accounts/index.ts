@@ -11,7 +11,7 @@ import { readConfig } from "../../src/config.ts"
 import { type Db, type Does, type Person, plugin, type PluginInfo, Refusal, type Schema, type ToolDef, type Via } from "../../src/index.ts"
 import { hostOf, KINDS, type Kind, LINK_MINUTES } from "../../src/keys.ts"
 import type { LimitsApi } from "../../src/limits.ts"
-import { type Manifest, readManifest } from "../../src/manifest.ts"
+import { type KeyDef, type Manifest, readManifest } from "../../src/manifest.ts"
 import { type VaultClient, vaultClient } from "../../src/vault.ts"
 import { callApi, hashOf, type Listed, readApi, readWrap, ToolServer, wrapFiles } from "./wraps.ts"
 
@@ -315,6 +315,7 @@ export default plugin({
       const m = manifestOf(p)
       for (const f of wrapFiles(p.dir)) out.push(...readWrap(p.dir, f, m?.accounts ?? []).problems)
       for (const a of m?.accounts ?? []) if (!/^[a-z][a-z0-9-]{0,39}$/.test(a)) out.push(`plugin.json: the account "${a}" is not a name: lower case letters, digits and dashes.`)
+      for (const k of Object.keys(m?.keys ?? {})) if (!m?.accounts?.includes(k)) out.push(`plugin.json: "keys" says how to add "${k}", which is not in "accounts". Add it there too.`)
       return out
     })
 
@@ -428,6 +429,57 @@ export default plugin({
         await db().query("insert into accounts (id, name, title, kind, for_member, service, allow, made_by, label) values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)", [id, name, title, i.kind, forMember, service.href, JSON.stringify(allow), tc.person.id, label])
         await remember()
         return { id, name, title, ...(label ? { label } : {}), link: link.link, endsAt: link.endsAt, message: `Open this link in your browser to sign in to ${title}. It works once, for ${LINK_MINUTES} minutes. Plugins name it as "${name}"${label ? `; a call picks this one as "${label}"` : ""}.` }
+      },
+    })
+
+    /** The plugin that says how a pasted-key account is added (its plugin.json's keys), and how. */
+    const keyDef = (name: string): { p: PluginInfo; d: KeyDef } | undefined => {
+      for (const p of ctx.plugins()) {
+        const m = manifestOf(p)
+        const d = m?.keys?.[name]
+        if (d && m?.accounts?.includes(name)) return { p, d }
+      }
+      return undefined
+    }
+
+    // A plugin's screen takes a key in place (the kit's AddKey): an owner or admin gets a one-time form address, and
+    // the screen posts the key there, straight to the vault. Where the key may go is what the plugin's plugin.json
+    // says, never the caller. A member asks the admins first; an admin then adds it the same way.
+    ctx.tool("key", {
+      does: "Edit",
+      activity: (_i: any, r: any) => (r?.waitingForApproval ? `asked an admin for the ${r.title} key` : r?.asked ? `was let to ask for the ${r.title} key` : `started adding the ${r?.title ?? "an account's"} key`),
+      about: "Start adding the key of an account a plugin names with its plugin.json's keys, for everyone: an owner or admin gets a one-time form address (30 minutes) that their own screen posts the key to, straight to the vault; a member's call asks the admins first. Never put a key in the chat: the screen's Add key takes it.",
+      input: obj({ name: { type: "string", description: "The account's name, as the plugin's plugin.json names it: blitz." } }),
+      run: async (i: any, tc) => {
+        may(tc.person)
+        const name = String(i?.name ?? "")
+        const got = keyDef(name)
+        if (!got) throw new Refusal("bad_input", `No plugin here says how to add the account "${name}": its plugin.json's "keys".`)
+        const { d } = got
+        const title = d.title.slice(0, 80)
+        const service = new URL(d.address)
+        const allow = d.addresses?.length ? d.addresses.map((a) => a.toLowerCase()) : [hostOf(service.href)]
+        const admin = isAdmin(tc.person)
+        if (!admin && !(tc.approved && isAdmin(tc.approved.by))) {
+          const approvals = ctx.need<{ ask: (a: any) => Promise<string> }>("approvals")
+          if (!approvals) throw new Refusal("not_allowed", `An owner or admin adds the ${title} key.`)
+          const id = await approvals.ask({ tool: "accounts.key", input: { name }, person: tc.person, answeredBy: "admins", via: tc.via, kind: "Account", title: `Add the ${title} key?`, about: `${tc.person.name} asks for the ${title} key, for everyone. Say yes, then press Add key where it is missing and type it there.\nIts key may go to: ${allow.join(", ")}` })
+          return { waitingForApproval: true, id, title, message: `An admin adds the ${title} key: they are asked now.` }
+        }
+        let r = await db().one<Row>("select * from accounts where name = $1 and for_member = '' and label = ''", [name])
+        if (!r) {
+          const id = "acct_" + randomBytes(12).toString("base64url")
+          await db().query("insert into accounts (id, name, title, kind, for_member, service, allow, made_by, label) values ($1, $2, $3, 'key', '', $4, $5::jsonb, $6, '')", [id, name, title, service.href, JSON.stringify(allow), tc.person.id])
+          await remember()
+          r = (await row(id))!
+        } else if (r.kind !== "key") throw new Refusal("bad_input", `The account "${name}" here is a ${r.kind}, not a pasted key: sign in to it in Settings, Accounts.`)
+        // Through an agent (a chat app's view is one) a missing key is added, never a working one replaced.
+        if (r.state === "connected" && tc.via !== "person") throw new Refusal("not_allowed", `${title} has a key already. Replace it in ${business()}'s own web app.`)
+        // A member's ask, said yes to: the admin adds the key on the screen.
+        if (!admin) return { asked: true, id: r.id, title, message: `Now press Add key where ${title} is missing, and type it there.` }
+        const link = await vault().link({ handle: r.id, kind: "key", title, service: service.href, allow, header: d.header, mark: business(), address: ctx.address() })
+        if (r.title !== title || r.service !== service.href || JSON.stringify(r.allow) !== JSON.stringify(allow)) await db().query("update accounts set title = $2, service = $3, allow = $4::jsonb where id = $1", [r.id, title, service.href, JSON.stringify(allow)])
+        return { id: r.id, title, form: link.link, endsAt: link.endsAt, host: hostOf(service.href), hosts: allow, ...(d.from ? { from: d.from } : {}), replaces: r.state === "connected" }
       },
     })
 

@@ -513,6 +513,12 @@ export class Keys {
 
   private async linkPage(req: http.IncomingMessage, res: http.ServerResponse, token: string): Promise<boolean> {
     const got = this.linkOf(token)
+    if (!got && req.method === "POST" && /application\/json/.test(String(req.headers.accept ?? ""))) {
+      req.resume()
+      res.writeHead(410, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": "*" })
+      res.end(JSON.stringify({ ok: false, error: "gone", message: "This form ran out. Press Add key again." }))
+      return true
+    }
     if (!got) return this.gone(res)
     const { l, k } = got
     const host = hostOf(k.service)
@@ -589,6 +595,32 @@ export class Keys {
       return this.show(res, form([], `Continue to ${host}`, undefined, `You sign in at ${host}. Plugins and agents get to use it, never to see it.`))
     }
     if (req.method !== "POST") return false
+    // A screen's own key form (in the web app, or in a chat app's view on its own origin) posts here and reads a short
+    // answer: the link is what lets it in, so any origin may read it. Never the key back: only its last four.
+    if (k.kind === "key" && /application\/json/.test(String(req.headers.accept ?? ""))) {
+      const answer = (status: number, b: Record<string, unknown>) => {
+        res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": "*" })
+        res.end(JSON.stringify(b))
+        return true
+      }
+      let b: Record<string, any>
+      try {
+        b = await readBody(req, 16 * 1024)
+      } catch {
+        return answer(413, { ok: false, error: "bad_input", message: "That was too long." })
+      }
+      if (others.length && b.hosts !== "yes") return answer(400, { ok: false, error: "bad_input", message: `Tick that you trust ${others.join(", ")} with this key.` })
+      const key = String(b.key ?? "").trim()
+      if (!key || key.length > 8000) return answer(400, { ok: false, error: "bad_input", message: "Paste the key." })
+      k.secret = { key }
+      k.state = "connected"
+      k.connectedAt = Date.now()
+      delete k.why
+      delete this.s.links[token]
+      this.save()
+      this.log(`${k.title}: connected`)
+      return answer(200, { ok: true, title: k.title, ...(key.length >= 12 ? { ends: key.slice(-4) } : {}) })
+    }
     let body: Record<string, any>
     try {
       body = await readBody(req, 16 * 1024)

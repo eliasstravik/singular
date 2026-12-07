@@ -44,3 +44,8 @@ export function signInEmbedded(show: (text: string) => void) {
   })
   parent.postMessage({ type: "singular:embed-ready" }, "*")
 }
+
+/** Ask the chat's page to open a link outside (the chat app's open-link request): a frame inside it cannot. */
+export function openFromEmbedded(url: string) {
+  if (embedded) window.parent.postMessage({ type: "singular:open", url }, "*")
+}

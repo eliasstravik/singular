@@ -393,6 +393,92 @@ test("Accounts in the app: add by link, plugins use only what they name, wraps m
   }
 })
 
+test("Add key on a screen: an admin types a missing key in place, straight to the vault, and the call that needed it works; a member asks the admins", async () => {
+  const svc = await service()
+  const v = await vault()
+  const leads = {
+    "plugin.json": manifest("leads", { accounts: ["blitz"], keys: { blitz: { title: "BlitzAPI", address: svc.url, from: "https://blitz.example/keys" } }, reaches: [`127.0.0.1:${svc.port}`] }),
+    "views/list.tsx": VIEW,
+    "tools/find.ts": `import { tool } from "@eliasstravik/singular"
+export default tool({ does: "View", about: "Ask the lookup service.", run: async (_i, ctx) => {
+  const r = await ctx.accounts!.fetch("blitz", "${svc.url}/echo")
+  return { status: r.status }
+} })
+`,
+  }
+  const root = repo({ leads }, { people: true, accounts: true })
+  const loader = new Loader(root, { mode: "real", log: () => {} })
+  let server: Awaited<ReturnType<typeof serve>> | undefined
+  try {
+    await loader.start()
+    server = await serve(loader, 0)
+    const people = loader.need<any>("people")
+    const b = new Browser(server.address)
+    const { link: ownerLink } = await people.ownerLink()
+    await b.go(ownerLink, { email: "elias@acme.example", password: PW })
+    const code = /Or type this key: ([A-Z2-7 ]+)</.exec((await b.go("/sign-in/setup")).text)![1]!.replace(/ /g, "")
+    await b.go("/sign-in/setup", { code: codeAt(code, stepNow()) })
+
+    // Missing: the call says so.
+    assert.equal((await b.call("leads.find")).error, "needs_sign_in")
+    assert.equal((await b.call("accounts.key", { name: "nope" })).error, "bad_input")
+
+    // The owner's Add key: a one-time form address at once, no approval, to where plugin.json says.
+    const k = await b.call("accounts.key", { name: "blitz" })
+    assert.ok(k.ok, k.message)
+    assert.ok(!k.result.waitingForApproval)
+    assert.ok(k.result.form.startsWith(`${server.address}/_vault/link/`))
+    assert.deepEqual([k.result.title, k.result.hosts, k.result.from], ["BlitzAPI", [`127.0.0.1:${svc.port}`], "https://blitz.example/keys"])
+
+    // The screen posts the key straight to the vault's form and reads a short answer, from any origin.
+    const post = (to: string, key: string) =>
+      fetch(to, { method: "POST", headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded", origin: "https://abc.claudemcpcontent.com" }, body: new URLSearchParams({ key }) })
+    const at = server.address + new URL(k.result.form).pathname
+    const empty = await post(at, "  ")
+    assert.equal(empty.status, 400)
+    assert.equal((await empty.json()).message, "Paste the key.")
+    const res = await post(at, "sk-live-123456")
+    assert.equal(res.status, 200)
+    assert.equal(res.headers.get("access-control-allow-origin"), "*")
+    const text = await res.text()
+    assert.ok(!text.includes("sk-live"), "never the key back")
+    assert.deepEqual(JSON.parse(text), { ok: true, title: "BlitzAPI", ends: "3456" })
+    // Once only.
+    const again = await post(at, "sk-live-123456")
+    assert.equal(again.status, 410)
+    assert.equal((await again.json()).error, "gone")
+
+    // Missing flips to connected at once, and the call that needed it works.
+    const found = await b.call("leads.find")
+    assert.ok(found.ok, found.message)
+    assert.equal(found.result.status, 200)
+    assert.deepEqual((await b.call("accounts.list")).result.accounts.map((a: any) => [a.title, a.state]), [["BlitzAPI", "connected"]])
+    assert.ok(!svc.seen.some((x) => x.path === "/echo" && x.auth !== "Bearer sk-live-123456"))
+
+    // A member's Add key asks the admins; their yes lets the admin add it the same way.
+    const inv = await b.call("members.invite", { email: "maja@acme.example", role: "Member" })
+    const m = new Browser(server.address)
+    await m.go(inv.result.link, { name: "Maja Berg", password: PW })
+    const asked = await m.call("accounts.key", { name: "blitz" })
+    assert.ok(asked.ok, asked.message)
+    assert.equal(asked.result.waitingForApproval, true)
+    assert.equal(asked.result.form, undefined, "a member never gets the form")
+    const yes = await b.answer(asked.result.id, true)
+    assert.ok(yes.ok !== false, JSON.stringify(yes))
+    // The owner replaces it in the web app (their own click); an agent never replaces a working key.
+    const replace = await b.call("accounts.key", { name: "blitz" })
+    assert.equal(replace.result.replaces, true)
+    const agent = await loader.call("accounts.key", { name: "blitz" }, (await people.admins())[0], { via: "agent" }).catch((e: any) => e) as any
+    assert.equal(agent.code, "not_allowed")
+  } finally {
+    await server?.close()
+    await loader.stop()
+    await v.close()
+    await svc.close()
+    rm(root)
+  }
+})
+
 test("check names what is wrong with a wraps file, and the web proxy sends /_vault/ straight to the vault", async () => {
   const root = repo({ bad: { "plugin.json": manifest("bad"), "views/list.tsx": VIEW, "wraps/x.json": JSON.stringify({ account: "nope", server: "ftp://x", api: "./a.json", colour: 1 }) } }, { people: true, accounts: true })
   const loader = new Loader(root, { mode: "real", log: () => {} })

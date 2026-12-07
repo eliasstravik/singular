@@ -98,8 +98,9 @@ it goes through the running dev, or starts dev itself, so the repo's files and e
   page, or in dev `npx singular call approve <id>`), never you. `approval(id)` in a program gives the outcome.
 - Share and groups change through Members' tools, each with the person's yes. Who gets in (`members.invite`, roles) is
   the person's own browser or `npx singular call` on their machine, never an agent link. The Mail plugin sends invitations and sign-in mail when a sender is configured.
-- Keys: never in the chat. `accounts.add` (after the person's yes) gives a one-time link; the person types the key on
-  the vault's own page.
+- Keys: never in the chat. A plugin that needs a pasted key names it in `plugin.json`'s `keys` and shows the kit's
+  `AddKey` where it is missing: the person types it there, straight to the vault. Else `accounts.add` (after the
+  person's yes) gives a one-time link; the person types the key on the vault's own page.
 
 ## Put it live
 

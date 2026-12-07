@@ -225,6 +225,8 @@ function Site({ embed, business, onFail, style }: { embed: Embed; business?: str
         frame.current.contentWindow!.postMessage({ type: "singular:ticket", ticket: embed.ticket }, embed.origin)
       } else if (m.type === "singular:embed-in") setInside(true)
       else if (m.type === "singular:embed-failed") onFail()
+      // A link out of the site: the chat app opens it (its open-link request), only an http(s) address.
+      else if (m.type === "singular:open" && typeof m.url === "string" && /^https?:\/\//.test(m.url)) void bridge.openLink(m.url).catch(() => {})
       else if (m.type === "singular:at" && typeof m.path === "string") {
         heard = true
         setInside(true)

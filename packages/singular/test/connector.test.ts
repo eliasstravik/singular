@@ -238,7 +238,8 @@ test("deployed screens stay on the connector and never exchange its credential f
     const c = loader.need<any>("connection")
     const rpc = async (method: string, params: unknown) => (await c.rpc({ jsonrpc: "2.0", id: 1, method, params }, owner, { apps: true })) as any
     const read = (await rpc("resources/read", { uri: "ui://singular/app" })).result.contents[0]
-    assert.deepEqual(read._meta.ui, { prefersBorder: true, domain: claudeDomain(site), csp: { frameDomains: [site] } })
+    // The site may be reached too: a screen's Add key posts the key straight to the vault's form there (no cookie goes).
+    assert.deepEqual(read._meta.ui, { prefersBorder: true, domain: claudeDomain(site), csp: { frameDomains: [site], connectDomains: [site] } })
 
     const page = await b.go("/notes")
     const csp = String(page.headers.get("content-security-policy"))

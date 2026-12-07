@@ -18,6 +18,11 @@ export type Manifest = {
   /** Accounts it needs. */
   accounts?: string[]
   /**
+   * How a person adds each of its accounts that is a pasted key: { "blitz": { "title": "BlitzAPI", "address":
+   * "https://api.blitz-api.ai", "header": "x-api-key: {key}" } }. Its screens' AddKey then takes the key in place.
+   */
+  keys?: Record<string, KeyDef>
+  /**
    * Shared rate limits, by name: { "blitz": { "calls": 10, "per": "second" } }. ctx.limits.wait(name), and every
    * request through the account of the same name, waits its turn, across every job and box on the database.
    */
@@ -35,6 +40,20 @@ export type Manifest = {
    * A table not named here is closed to users. { "bookings": { "users": "own", "onErase": "delete" } }.
    */
   tables?: Record<string, TableRule>
+}
+
+/** One pasted-key account a plugin names, as people add it from its screens. */
+export type KeyDef = {
+  /** What people call it: "BlitzAPI". */
+  title: string
+  /** The service's address: its API. */
+  address: string
+  /** The header the key goes in, with {key} where it goes. "Authorization: Bearer {key}" when left out. */
+  header?: string
+  /** The hosts the key may be sent toward (host or host:port). The address's own host when left out. */
+  addresses?: string[]
+  /** The service's page where a key is made, shown beside the field. */
+  from?: string
 }
 
 /** One shared rate limit: at most `calls` in each `per`. */

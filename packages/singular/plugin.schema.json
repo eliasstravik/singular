@@ -16,6 +16,25 @@
     "permissions": { "type": "array", "uniqueItems": true, "items": { "anyOf": [{ "enum": ["local-network"] }, { "type": "string", "pattern": "^device:[a-z][a-z0-9-]{0,39}$" }] }, "description": "What it may do beyond the wall, once the owner says yes: local-network, reach addresses on the machine or its private network (in reaches); device:<power>, use a power a client offers (device:bluetooth, device:camera, device:open-door).", "x-problem": "\"permissions\" is a list of: local-network, device:<power> (like device:bluetooth)." },
     "uses": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9_-]*$", "x-problem": "\"uses\" names tools as plugin.tool, not \"{value}\"." }, "description": "Other plugins' tools it uses, as plugin.tool.", "x-problem": "\"uses\" must be a list of text." },
     "accounts": { "type": "array", "items": { "type": "string" }, "description": "Accounts it needs.", "x-problem": "\"accounts\" must be a list of text." },
+    "keys": {
+      "type": "object",
+      "description": "How a person adds each of its accounts that is a pasted key, by the account's name (also in \"accounts\"): { \"blitz\": { \"title\": \"BlitzAPI\", \"address\": \"https://api.blitz-api.ai\", \"header\": \"x-api-key: {key}\" } }. Its screens' AddKey then takes the key in place, straight to the vault.",
+      "x-problem": "\"keys\" must be an object of named keys: { \"blitz\": { \"title\": \"BlitzAPI\", \"address\": \"https://api.blitz-api.ai\" } }.",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9-]{0,39}$", "x-problem": "\"keys.{key}\" is not a name: lower case letters, digits and dashes." },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["title", "address"],
+        "additionalProperties": false,
+        "x-problem": "\"keys.{key}\" is { \"title\", \"address\" } with, if needed, \"header\", \"addresses\" and \"from\".",
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 80, "description": "What people call it: BlitzAPI." },
+          "address": { "type": "string", "pattern": "^https?://", "description": "The service's address: its API." },
+          "header": { "type": "string", "pattern": "\\{key\\}", "description": "The header the key goes in, with {key} where it goes. Authorization: Bearer {key} when left out." },
+          "addresses": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9.-]+(:\\d{1,5})?$" }, "description": "The hosts the key may be sent toward (host or host:port). The address's own host when left out." },
+          "from": { "type": "string", "pattern": "^https://", "description": "The service's page where a key is made, shown beside the field." }
+        }
+      }
+    },
     "limits": {
       "type": "object",
       "description": "Shared rate limits, by name: { \"blitz\": { \"calls\": 10, \"per\": \"second\" } }. ctx.limits.wait(name), and every request through the account of the same name, waits its turn, across every job and box on the database.",
