@@ -6,6 +6,8 @@ once, by 0.0.1.
 
 ## [Unreleased]
 
+## [0.1.18] - 2026-12-07
+
 - A plugin's screen no longer shows a box about what it misses (an account or a tool nothing here offers yet), here
   or in a chat. Its details list it as a plain "Needs" row, and a call that needs a missing account still says which.
 
