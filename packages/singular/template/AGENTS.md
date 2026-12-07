@@ -13,8 +13,7 @@ repo's own.
 npx {{command}} dev                         run on this computer with test data; a saved plugin reloads in seconds
                                             (--address https://… : where people reach it from another device; links use it)
 npx {{command}} check [plugin…]             every plugin's manifest against its code, then its own checks
-npx {{command}} call <plugin.tool> '<json>' run one tool as you (with no tool: list them, and approvals waiting)
-npx {{command}} call approve <id>           say yes to an approval (decline <id> says no)
+npx {{command}} call <plugin.tool> '<json>' run one tool as you (with no tool: list them)
 npx {{command}} add <owner/repo[/folder][@ref]>  add a plugin made outside, pinned in {{lock}}; its checks run first
 npx {{command}} remove <plugin> [--data]    take a plugin out of the repo (its data stays unless --data)
 npx {{command}} mcp                         the agent connection on standard input and output, as you: through the
@@ -205,8 +204,8 @@ With access to the private repo, copy that folder into `plugins/` to try it.
 { "name": "notes", "title": "Notes", "about": "Short notes the team keeps." }
 ```
 
-Names are lower case letters, digits and dashes. These are kept for the frame: approvals, plugins, settings, sign-in,
-join, agent, p, screen, account, api, live.
+Names are lower case letters, digits and dashes. These are kept for the frame: plugins, settings, sign-in, join,
+agent, mcp, p, screen, account, api, live.
 
 ### Tables
 
@@ -252,16 +251,16 @@ agent the file: a picture or a sound it can take in, any other file as a link fo
 
 A tool can ask its person something small mid-call and go on with the answer:
 `const { size } = await ctx.ask({ question: "Which size?", fields: [{ name: "size", label: "Size", kind: "choice", options: ["S", "M", "L"] }] })`
-(no fields: one text answer, `{ answer }`). The first time, the call stops there: an agent hears
-`{ waitingForAnswer, id, question }`, the person answers on the card in the chat or on Approvals, and Singular runs
-the call again from the start with the answer. So ask before doing anything that cannot run twice.
+(no fields: one text answer, `{ answer }`). On a page the question shows as a small form and the call goes on with
+the answer. An agent's call stops there with `needs_answer` (`detail.question` is `{ key, question, fields }`): where
+the chat can ask, Singular asks there; else the agent asks its person and calls again with `answers`. Either way the
+call runs again from the start, so ask before doing anything that cannot run twice.
 
 ### Outside services
 
 Keys live in the vault beside the app, never in the repo, the database or the chat. Never ask a person for a key in
 the chat: call `accounts.add` (`{ "title": "Bookkeeping", "kind": "key", "address": "https://api.bookkeeping.example" }`;
-kind `server` for a tool server with its own sign-in, `app` for the business's own app entry at a service) through an
-agent it waits for the person's yes first) and give the person the link it answers with; they open it in the browser
+kind `server` for a tool server with its own sign-in, `app` for the business's own app entry at a service)) and give the person the link it answers with; they open it in the browser
 (once, 30 minutes) and type the key on the vault's own page. Owners and admins add one for everyone; anyone adds their own (`"for": "me"`).
 
 A plugin names the accounts it uses in `plugin.json` (`"accounts": ["bookkeeping"]`) and calls out through the vault:
@@ -291,7 +290,7 @@ wraps/bank.json    { "account": "bank", "api": "./openapi.json", "labels": { "pa
 ```
 
 Each tool says what it does: a GET or a read-only hint is View, a DELETE or a destructive hint Delete, and everything
-else Send, so an agent's call to it asks the person first. `labels` sets one (`"note_invoice": "Edit"`); `singular
+else Send. The label shows in Activity and keeps read-only links to View; it never makes a call wait. `labels` sets one (`"note_invoice": "Edit"`); `singular
 check` lists every tool nobody labelled, so set them once. `prefix` keeps two services' tools apart. `check` names an
 address that says who the account is signed in as (`"check": "https://slack.com/api/auth.test"`): `accounts.check`
 reads it with the key and answers the email, name or login, never the key.
@@ -334,13 +333,12 @@ export default trigger({
   opens `triggers.secret_page` in the browser, which shows the secret Singular made once, or takes the sender's own. The job gets `{ body, headers }` as `job.input`; a delivery that came before (the same webhook id, or the same signed body) runs once.
 - `job.step(name, fn)`: a finished step is not run again, also after a restart; a step that throws is tried again
   with growing waits, five times, then the trigger stops and a line in Activity says why. Keep each step small and
-  give each its own name. `job.wait(name, "1 day")` waits; `job.waitForYes(name, { title })` asks its maker (or
-  `from: "admins"`) on their Approvals page and answers true or false. `job.call(tool, input)` runs a tool as the maker: put it in
+  give each its own name. `job.wait(name, "1 day")` waits. `job.call(tool, input)` runs a tool as the maker: put it in
   a step. What `run` answers in words shows as its last run.
-- It runs as its maker, with their rights, once they say yes to it on their Approvals page. A change to its code, or a new maker,
-  asks again; until then it does not run. A trigger that says it does Edit may not call a Send, Spend or Delete tool.
-  One that does more than one risky thing lists them all, `does: ["Spend", "Send"]` for paid lookups whose answers it
-  emails: its yes names each ("At most it sends and spends"), and it may call only those.
+- It runs as its maker, with their rights, as soon as its code is in the repo: the merged code is the yes, and
+  nothing waits. A trigger that says it does Edit may not call a Send, Spend or Delete tool. One that does more than
+  one of those lists them all, `does: ["Spend", "Send"]` for paid lookups whose answers it emails, and it may call
+  only those.
 - Its plugin's Details page lists it: what starts it, what it does, who said yes, its last run, and On, Stopped or
   Needs a yes. `triggers.jobs` shows its latest runs and why one failed; `triggers.run` runs it once now;
   `triggers.start` starts it again after it stopped.
@@ -370,8 +368,8 @@ test("a note is kept", async () => {
 
 Everything that uses this app from outside is a client: `clients/<name>/client.json` (a desktop or phone app, a
 station on site, a connector, a system). Most businesses need none: the installed web app is on the phone already.
-`{{command}} client new <desktop|phone|station|…> <name> --plugins a,b` makes one from its starter; the owner says yes
-on Approvals. `{{command}} client types` types its calls; `{{command}} client build` builds it unsigned. A station
+`{{command}} client new <desktop|phone|station|…> <name> --plugins a,b` makes one from its starter; once its file is
+in the repo it may connect. `{{command}} client types` types its calls; `{{command}} client build` builds it unsigned. A station
 calls only tools a plugin opens to devices:
 
 ```json
@@ -387,26 +385,20 @@ docs' `clients` page.
 The base's Members plugin keeps the people: four roles (Owner, Admin, Member, Guest), and Share on every plugin: its
 maker, the people named, the groups named, and General access ("invited", "business", "link"). A group is a named set
 of members, like Sales (`members.groups`, `group_make`, `group_add`, `group_remove`, `group_rename`, `group_delete`;
-owners and admins); `members.share_group({ plugin, group })` shares a plugin with each of its members. Through an agent,
-a change to groups or Share waits for the person's yes. A plugin's tools answer only the people
+owners and admins); `members.share_group({ plugin, group })` shares a plugin with each of its members. A plugin's tools answer only the people
 it is shared with; a refusal says whom to ask. Inside a tool, `ctx.person` is who is acting (an agent is its person)
 and `ctx.via` says whether it came from the person or their agent: decide which rows they may see there.
 
-A tool that says Send, Spend or Delete runs at once for a person's own click, and waits for their yes when their agent
-calls it. The person answers in the chat's approval card, on their Approvals page (in their profile menu, with a count while
-something waits), or on the page it is about; on the machine, `npx {{command}} call approve <id>`.
-
-A paid tool says the most a call may spend, in dollars, and the person may then say yes once for it: `asks: (i) => ({
-spend: i.cap })`. Their card offers "Don't ask again for this tool" with an amount a run and a month; the next calls
-inside both run at once, above either they ask again. They see and revoke these under Allowed without asking on
-Approvals.
+A tool that says Send, Spend or Delete runs at once, for a person's click and for their agent's call alike: Singular
+signs the person in and leaves the rest to them and their agent. Roles and Share still refuse what someone may not do,
+and every call leaves a line in Activity.
 
 Agents reach this Singular at `<its address>/mcp`: the agent app registers itself and the person says yes once in
 the browser. `search`, `execute` and `show` are the three tools there (the Code Mode way). `search` finds tools as
 typed functions (`tools.notes.add(input: { text: string })`), skills and docs by a name and one line (`search({ read:
 "<name>" })` gives one's whole text) and screens. `execute` runs a short JavaScript program as the person, in a
 sandbox with no network or files: `async () => tools.notes.add({ text: "Hi" })`, or several calls chained and
-filtered. Where the chat app shows screens, `show` puts a plugin's screen (or Approvals, Plugins, a Settings section)
+filtered. Where the chat app shows screens, `show` puts a plugin's screen (or Plugins, a Settings section)
 in the chat with Expand. Plugin code changes go through the team’s GitHub repository.
 
 Put
@@ -429,5 +421,4 @@ that email; it skips the code app step. A forgotten password: the sign-in page's
 (`/sign-in/forgot`), or a reset link from an admin.
 
 The web app installs from the browser with its own icon (Settings, You), and each plugin page installs as its own app
-from its menu. An installed app that allowed it gets a nudge reading only "Something is waiting for you" when an
-approval waits for their yes. Nudges need the public way (a domain), as phones only install from one.
+from its menu. Installed apps on a phone need the public way (a domain), as phones only install from one.

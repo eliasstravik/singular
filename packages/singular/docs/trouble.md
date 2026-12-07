@@ -26,8 +26,8 @@ this page says a little more.
 - **"Not allowed: a plugin may not use node:…"**: a plugin has no way to the machine (files, processes, sockets). It
   keeps data in its tables and files (`ctx.db`, `ctx.files`) and reaches the internet through `fetch` to the
   addresses in its `reaches`.
-- **"… is on this machine or a private network"**: add `"permissions": ["local-network"]` to `plugin.json`; the owner
-  says yes once, on the Approvals page.
+- **"… is on this machine or a private network"**: add `"permissions": ["local-network"]` to `plugin.json`; once it is
+  merged, the wall lets the plugin through.
 - **A screen does not build: "imports … outside …'s folder"**: a screen uses its own plugin's files, the kit and
   packages only. Copy what it needs into the plugin.
 - **"takes … from the kit, which has no such part"**: a misspelt part. The parts are in [kit.md](kit.md).

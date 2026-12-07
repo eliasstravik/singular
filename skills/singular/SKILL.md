@@ -74,8 +74,8 @@ one folder `clients/<name>/` with a `client.json` (`search({ read: "docs/clients
 - A power: `npx singular client offer front-desk open-door`, and `"device:open-door"` in the plugin's `permissions`;
   its tool sends `ctx.devices.send("<station>", "open-door", input, { within: "10 seconds" })`. A station calls only
   tools a plugin opens to devices (`places.devices.tools`).
-- `npx singular check`, then `npx singular client dev <name>` against dev. On Approvals the person says yes to the
-  client and to the plugin's new permission; never you. Stations pair with a code on `/pair`.
+- `npx singular check`, then `npx singular client dev <name>` against dev. The client's file and the plugin's
+  permissions in the repo are what lets them in: nothing waits for a yes. Stations pair with a code on `/pair`.
 - `npx singular client build <name>` builds it here, unsigned; CI builds the rest (`.github/workflows/clients.yml`).
 - Another program calls `POST /api/v1/tools/<plugin>/<tool>` with a key from a system client; the description is
   `/api/v1/openapi.json`. A Singular elsewhere: `npx singular login <address>`, then `npx singular call --at <address> …`.
@@ -90,18 +90,18 @@ it goes through the running dev, or starts dev itself, so the repo's files and e
   string })`), skills, docs and screens. `execute({ code })`: a short JavaScript program, as the person, in a sandbox
   (no network or files; 5 minutes, 1,000 tool calls): `async () => tools.notes.add({ text: "Hi" })`, or several calls
   chained and filtered, returning only what you need. Longer work: `execute({ code, background: true })` answers
-  `{ job }` at once; `job(id)` in a later program reads how it went. `show({ view })`: Approvals, Plugins, a Settings section or a
+  `{ job }` at once; `job(id)` in a later program reads how it went. `show({ view })`: Plugins, a Settings section or a
   plugin's screen in the chat, with Expand (a wrong name lists what can be shown).
 - An open screen offers tools for what is on it: `search` lists them as `tools.screen.<name>(input)`; they run in that
   screen as the person, and the person sees it there. Open screens read again after any change you make.
-- A send, spend or delete answers `{ waitingForApproval, id }`: the person answers it (the chat's card, the Approvals
-  page, or in dev `npx singular call approve <id>`), never you. `approval(id)` in a program gives the outcome.
-- Share and groups change through Members' tools, each with the person's yes. Who gets in (`members.invite`, roles) is
+- Every tool runs at once, as the person: a send, spend or delete does not wait for a yes, so check with the person
+  before one they did not ask for. A tool that asks something throws `needs_answer` (`detail.question`): ask your
+  person and call again with `answers`.
+- Share and groups change through Members' tools. Who gets in (`members.invite`, roles) is
   the person's own browser or `npx singular call` on their machine, never an agent link. The Mail plugin sends invitations and sign-in mail when a sender is configured.
 - Keys: never in the chat. A plugin that needs a pasted key names it in `plugin.json`'s `keys` and shows the kit's
   `AddKey` where it is missing: it leads to the key's page in Settings, Accounts, where the person types it, straight
-  to the vault (Accounts lists every missing one too). Else `accounts.add` (after the
-  person's yes) gives a one-time link; the person types the key on the vault's own page.
+  to the vault (Accounts lists every missing one too). Else `accounts.add` gives a one-time link; the person types the key on the vault's own page.
 
 ## Put it live
 

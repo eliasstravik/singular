@@ -347,7 +347,7 @@ export function vaultClient(address = process.env.SINGULAR_VAULT ?? "", token = 
     use: (i: UseInput): Promise<UseAnswer> => ask("POST", "/use", i),
     /** A new unlock key for the vault's store: everything in it locked again with it. */
     rotate: (): Promise<{ at: string; accounts: number }> => ask("POST", "/rotate"),
-    /** One operation on the small secrets: webhooks', code apps' and the card key (src/small.ts). */
+    /** One operation on the small secrets: webhooks' and code apps' (src/small.ts). */
     small: (o: import("./small.ts").SmallOp): Promise<any> => ask("POST", "/small", o),
     smallLink: (i: { name: string; title: string; mark?: string; address: string }): Promise<{ link: string; endsAt: string }> => ask("POST", "/small/link", i),
     revoke: async (): Promise<{ handle: string; title: string; service: string; kind: string; had: boolean }[]> => (await ask("POST", "/revoke")).wiped,

@@ -43,8 +43,7 @@ A suggestion box with one of every part, in this repo at `examples/suggestions/`
 
 - `views/list.tsx`: the open suggestions with Done and Delete; the same screen in a chat (`places.chat`).
 - `migrations/001-suggestions.sql`, `seed/suggestions.sql`: its table and made-up rows for dev.
-- `tools/`: `list` and `open` (View; `open` is the sidebar's count), `send` and `done` (Edit), `remove` (Delete: an
-  agent's call waits for its person's yes).
+- `tools/`: `list` and `open` (View; `open` is the sidebar's count), `send` and `done` (Edit), `remove` (Delete).
 - `public/index.tsx`: a form anyone with the link may use; it may call only `send` (`places.public.tools`).
 - `triggers/tidy.ts`: Mondays at 07:00, done suggestions older than 30 days leave the list.
 - `checks/suggestions.test.ts`: its own checks, run by `singular check` on a fresh database.

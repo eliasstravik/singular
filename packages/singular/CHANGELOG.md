@@ -6,6 +6,13 @@ version once, by 0.0.1, and writes each entry from the merged pull requests' tit
 
 ## [Unreleased]
 
+- Approvals are gone: nothing waits for a person's yes. Singular signs people in and keeps roles, Share and read-only
+  links; what a person and their agent do then is up to them, and Activity records it. No Approvals page, count, chat
+  cards, `singular call approve`/`decline` or standing yeses. Triggers, clients and plugin permissions run once their
+  file is merged. A tool's question mid-call now comes back to an agent as `needs_answer`; it calls again with `answers`.
+- Breaking for plugins: `job.waitForYes` is gone (a trigger that used it fails), a tool's `asks` is ignored, and
+  `ctx.approved` is no longer set.
+
 ## [0.1.23] - 2026-12-07
 
 - Speed: merge to live (#18)

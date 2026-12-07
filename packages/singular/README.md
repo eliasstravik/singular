@@ -2,7 +2,7 @@
 
 Singular runs a business's own app. A plugin holds its data, screens, tools and scheduled work in one
 folder. Team members use the web app. Agents use three tools to find what the app can do, run actions
-as a person and show screens in chat. The person approves actions that need their yes.
+as a person and show screens in chat.
 
 This package contains the framework, base plugins and the `singular` command. It needs Node.js 24.
 It is on the public npm registry. Start a project with

@@ -132,7 +132,7 @@ else ran.error // { code, message }: too_long, too_many, too_big, failed, or a f
 ```
 
 - **Only what it is given.** The program sees its functions, as globals by their names (a plain name, not one of the
-  engine's own), and `console.log`; not `tools`, `call`, `approval` or `job`, no network, files, modules, timers or
+  engine's own), and `console.log`; not `tools`, `call` or `job`, no network, files, modules, timers or
   `process`. Each call leaves the sandbox and runs in the plugin's own code with the program's arguments (JSON); its
   answer goes back as JSON. A function's error reaches the program with its `code`; uncaught, it is the run's error.
 - **Limits per run**, each at most the sandbox's own: `ms` (default 5 minutes, at most an hour), `calls` (at most
@@ -145,7 +145,7 @@ else ran.error // { code, message }: too_long, too_many, too_big, failed, or a f
   gets a new id, or `forget(id)` first. `made` and `replayed` on the answer count the calls of this run.
 - **Stopping mid-way.** A function that throws an error with `code: "stopped"` ends the run where it is (that call is
   not written down) and `run` throws it: run it again with the same id to go on. So does anything thrown that is not an
-  Error (a trigger's `wait` or `waitForYes` inside a function) and Singular stopping (`not_running`); in a trigger, put
+  Error (a trigger's `wait` inside a function) and Singular stopping (`not_running`); in a trigger, put
   the run in a `job.step` and it is taken up when the job runs again.
 - **What is made again.** Only a call that failed, or one still going when the run stopped: make a function safe to
   call twice (a paid lookup checks what it already has), or let it end the run before it spends. A program that, taken
@@ -156,13 +156,12 @@ else ran.error // { code, message }: too_long, too_many, too_big, failed, or a f
 ## Screens in the chat
 
 Where the chat app shows screens (an MCP App), `show` and `execute` name one page, `ui://singular/app`
-(`text/html;profile=mcp-app`). `show` puts a screen there: `"approvals"`, `"plugins"`, a Settings section (`"members"`,
+(`text/html;profile=mcp-app`). `show` puts a screen there: `"plugins"`, a Settings section (`"members"`,
 `"accounts"`, `"system"`, `"activity"`, `"settings"`), or a plugin's (`"notes"`, `"notes.list"`, opening on the same
-first screen as its page in the web app). The page's own tools, `call` (the person's clicks), `screen`, `answer`,
+first screen as its page in the web app). The page's own tools, `call` (the person's clicks), `screen`,
 `opened`, `next` and `embed`, are marked for the page only (`visibility: ["app"]`) and listed only to an agent app that
 says it shows MCP Apps when it connects (the `io.modelcontextprotocol/ui` extension), so an agent never sees them. The
-person's clicks in it run as them through the connection; an approval there (the card, or the Approvals page shown in
-the chat) answers only with a key that page alone gets, never the agent. Where it cannot show screens, the answer is a
+person's clicks in it run as them through the connection. Where it cannot show screens, the answer is a
 short text with the whole address to open.
 
 ### A screen's own tools (app tools)
@@ -176,8 +175,8 @@ An open screen offers tools for what is on it, the MCP Apps way (the page answer
 - **The screen's own**, added with the kit's `useAppTool` for what only the screen knows (filter the list, pick a row,
   go to a tab). The Example plugin's list offers `filter`.
 
-Each runs in the screen, as the person, through `call`: every guard, and a send, spend or delete still waits for the
-person's yes (the approval card shows under the screen). The screen reads again after it.
+Each runs in the screen, as the person, through `call`, through every guard (roles, Share, read-only links); nothing
+waits for a yes. The screen reads again after it.
 
 The same tools reach an agent that sees only `search`, `execute` and `show`, in every chat app: the page tells Singular
 what it shows and its own tools (`opened`), `search` lists them as `tools.screen.<name>(input)` (with the screen's
@@ -228,7 +227,7 @@ answers and the page draws the screens itself, as before.
 
 To try it in Claude: on a deployed Singular with a real https address, add `<address>/mcp` (exactly so: the sandbox
 host is worked out from it) as a custom connector (claude.ai, Customize, Connectors, Add custom connector; a Team or
-Enterprise owner adds it under Organization settings), sign in once, and ask "show me my approvals". A screen's tools
+Enterprise owner adds it under Organization settings), sign in once, and ask "show me my plugins". A screen's tools
 need Claude on the web with chat and Cowork in one, and a remote connector. On a computer where a business's repo is,
 Claude's desktop app can start the connection itself: add `npx --no-install singular mcp`, run in the repo's folder, as
 a local tool server (screens show; app tools and the site do not, there).

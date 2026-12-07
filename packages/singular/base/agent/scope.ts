@@ -64,7 +64,7 @@ export const showsPage = (s: Scope, _page: string) => !s.plugins && !s.tools
 
 /** In a sentence: what it reaches. */
 export function describe(s: Scope): string {
-  const parts = [s.plugins ? `only ${list(s.plugins)}` : "every plugin you use", ...(s.tools ? [`only the tools ${list(s.tools)}`] : []), s.readOnly ? "view only" : "asks before it sends, spends or deletes", "no building", ...Object.entries(s.runsAs ?? {}).map(([k, v]) => `runs as ${k} "${v}"`)]
+  const parts = [s.plugins ? `only ${list(s.plugins)}` : "every plugin you use", ...(s.tools ? [`only the tools ${list(s.tools)}`] : []), s.readOnly ? "view only" : "views and changes", "no building", ...Object.entries(s.runsAs ?? {}).map(([k, v]) => `runs as ${k} "${v}"`)]
   return parts.join(" · ")
 }
 
