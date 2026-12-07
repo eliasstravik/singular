@@ -1,6 +1,6 @@
 {
   "name": "singular",
-  "version": "0.1.25",
+  "version": "0.1.26",
   "description": "Start a Singular repo for a business, run it on this computer, build its plugins, put it live and use it from the chat: the skill, the connection and the setup command.",
   "author": {
     "name": "Singular"

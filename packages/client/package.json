@@ -1,6 +1,6 @@
 {
   "name": "@eliasstravik/singular-client",
-  "version": "0.1.25",
+  "version": "0.1.26",
   "description": "Call a Singular from an app, a station or a script: sign in (browser, code or key), typed tools, Live, a queue for no signal, and device orders.",
   "license": "MIT",
   "repository": {

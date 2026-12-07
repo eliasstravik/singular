@@ -6,6 +6,11 @@ version once, by 0.0.1, and writes each entry from the merged pull requests' tit
 
 ## [Unreleased]
 
+## [0.1.26] - 2026-12-07
+
+- AGENTS.md: CI stays on GitHub's runners (#25)
+- Several app accounts of one kind share one app entry (#26)
+
 - Several accounts of kind app (five Google accounts) share one app entry: typed once, every other sign-in link goes
   straight to the service. Signing in again keeps an account's scope and where it signs in.
 
