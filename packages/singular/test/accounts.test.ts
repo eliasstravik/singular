@@ -863,3 +863,112 @@ test("dev starts the vault again when it stops, on the same address", async () =
     rm(root)
   }
 })
+
+test("member login controls: own logins only, a member's own logins and the passes that used them, whose login in Activity, cutting off a service or a member", async () => {
+  const svc = await service()
+  const v = await vault()
+  const t = (name: string, body: string) => `import { tool } from "@eliasstravik/singular"\nexport default tool({ does: "View", about: "${name}.", input: { type: "object", properties: {} }, run: async (i: any, ctx: any) => { ${body} } })\n`
+  const root = repo(
+    {
+      mail: {
+        "plugin.json": manifest("mail", { accounts: ["google"], reaches: [`127.0.0.1:${svc.port}`] }),
+        "views/list.tsx": VIEW,
+        "tools/who.ts": t("Which account", `return (await (await ctx.accounts.fetch("google", "${svc.url}/who")).json()).who`),
+        "tools/ready.ts": t("Ready", `return ctx.accounts.ready("google")`),
+      },
+    },
+    { people: true, accounts: true, triggers: true },
+  )
+  const loader = new Loader(root, { mode: "real", log: () => {} })
+  let server: Awaited<ReturnType<typeof serve>> | undefined
+  try {
+    await loader.start()
+    server = await serve(loader, 0)
+    const people = loader.need<any>("people")
+    const b = new Browser(server.address)
+    const { link: ownerLink } = await people.ownerLink()
+    await b.go(ownerLink, { email: "elias@acme.example", password: PW })
+    const key = /Or type this key: ([A-Z2-7 ]+)</.exec((await b.go("/sign-in/setup")).text)![1]!.replace(/ /g, "")
+    await b.go("/sign-in/setup", { code: codeAt(key, stepNow()) })
+    const inv = await b.call("members.invite", { email: "maja@acme.example", role: "Member" })
+    const m = new Browser(server.address)
+    await m.go(inv.result.link, { name: "Maja Berg", password: PW })
+    const majaId = (await m.call("members.me")).result.id
+    const maja = await people.person(majaId)
+    assert.ok((await b.call("members.share_add", { plugin: "mail", member: "maja@acme.example" })).ok)
+
+    // The business's shared Google login, and Maja's own, labelled home.
+    const shared = await b.call("accounts.add", { title: "Google", name: "google", kind: "key", address: svc.url })
+    await paste(shared.result.link, "sk-work-1234567")
+    const own = await m.call("accounts.add", { title: "Google", name: "google", label: "home", kind: "key", address: svc.url })
+    assert.ok(own.ok, own.message)
+    await paste(own.result.link, "sk-home-1234567")
+    await loader.need<any>("accounts").sync()
+    { const w = await m.call("mail.who"); assert.equal(w.result, "home", JSON.stringify(w)) }
+    assert.equal((await b.call("mail.who")).result, "work", "the owner has none of their own: the shared one")
+
+    // Own logins only: the owner's call no longer falls back to the shared login; Maja's still works.
+    assert.equal((await m.call("accounts.set_service", { name: "google", ownOnly: true })).error, "not_allowed", "admins only")
+    assert.ok((await b.call("accounts.set_service", { name: "google", ownOnly: true })).ok)
+    const refused = await b.call("mail.who")
+    assert.equal(refused.error, "needs_sign_in")
+    assert.match(refused.message!, /takes only each member's own login/)
+    assert.equal((await b.call("mail.ready")).result, false)
+    assert.equal((await m.call("mail.who")).result, "home")
+
+    // Through an agent pass: Maja's link "Laptop", set to her home login. Activity says whose login, which label and
+    // which pass; her own page lists the pass that used it and the link set to use it.
+    const link = await m.call("agent.make_link", { name: "Laptop", runsAs: { google: "home" } })
+    assert.ok(link.ok, link.message)
+    const viaAgent = await loader.need<any>("connection").rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "execute", arguments: { code: `async () => tools.mail.who()` } } }, maja, { scope: { name: "Laptop", runsAs: { google: "home" } } })
+    assert.equal(viaAgent.result.structuredContent.result, "home", JSON.stringify(viaAgent))
+    const al = await b.call("activity.list", { words: "used Google" })
+    assert.ok(al.ok, JSON.stringify(al))
+    const lines = al.result.lines
+    assert.equal(lines[0].title, "Maja Berg's agent used Google · home")
+    assert.match(lines[0].detail, /^Mail · Account · Maja Berg's own login · label home · through Laptop · 127\.0\.0\.1:\d+\/who · answered 200$/)
+    assert.ok(lines.some((l: any) => l.title === "elias used Google" && /the shared login/.test(l.detail)), JSON.stringify(lines))
+    const mine = (await m.call("accounts.mine")).result
+    assert.equal(mine.cut, false)
+    assert.deepEqual(mine.logins.map((l: any) => [l.title, l.label, l.state, l.setFor]), [["Google", "home", "connected", ["Laptop"]]])
+    assert.deepEqual(mine.logins[0].usedBy.map((u: any) => [u.pass, u.times]), [["Laptop", 1], ["You, in the web app", 2]])
+    assert.deepEqual((await b.call("accounts.mine")).result.logins, [], "only one's own")
+
+    // Cut off the service: nobody's login of it is used, and the refusal is a line in Activity.
+    assert.ok((await b.call("accounts.set_service", { name: "google", off: true })).ok)
+    const off = await m.call("mail.who")
+    assert.equal(off.error, "not_allowed")
+    assert.match(off.message!, /Google is cut off/)
+    assert.equal((await b.call("activity.list", { words: "refused" })).result.lines[0].title, "Maja Berg was refused Google · home")
+    const controls = (await b.call("accounts.controls")).result
+    assert.deepEqual(controls.services, [{ name: "google", title: "Google", shared: 1, own: 1, ownOnly: true, off: true }])
+    assert.ok((await b.call("accounts.set_service", { name: "google", off: false, ownOnly: false })).ok)
+    assert.equal((await m.call("mail.who")).result, "home")
+
+    // Cut off a member: Maja cuts herself off; her links end and her logins stop; only an admin turns them on again.
+    const cut = await m.call("accounts.cut", { member: majaId, off: true })
+    assert.ok(cut.ok, cut.message)
+    assert.equal(cut.result.linksEnded, 1)
+    assert.deepEqual((await m.call("agent.connections")).result.links, [])
+    assert.equal((await m.call("mail.who")).error, "not_allowed")
+    assert.equal((await m.call("mail.ready")).result, false)
+    assert.equal((await m.call("accounts.cut", { member: majaId, off: false })).error, "not_allowed")
+    assert.equal((await m.call("accounts.mine")).result.cut, true)
+    assert.deepEqual((await b.call("accounts.controls")).result.cut.map((c: any) => [c.name, c.by]), [["Maja Berg", "Maja Berg"]])
+    assert.equal((await b.call("mail.who")).result, "work", "the rest go on")
+    const owner = (await b.call("members.me")).result.id
+    assert.equal((await m.call("accounts.cut", { member: owner, off: true })).error, "not_allowed")
+    assert.ok((await b.call("accounts.cut", { member: majaId, off: false })).ok)
+    assert.equal((await m.call("mail.who")).result, "home")
+
+    // She removes her own login; the shared one is hers to use again.
+    assert.ok((await m.call("accounts.remove", { id: own.result.id })).ok)
+    assert.equal((await m.call("mail.who")).result, "work")
+  } finally {
+    await server?.close()
+    await loader.stop()
+    await v.close()
+    await svc.close()
+    rm(root)
+  }
+})

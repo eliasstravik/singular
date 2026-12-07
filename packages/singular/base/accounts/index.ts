@@ -8,7 +8,8 @@ import { randomBytes } from "node:crypto"
 import http from "node:http"
 import { brand } from "../../src/brand.ts"
 import { readConfig } from "../../src/config.ts"
-import { type Db, type Does, type Person, plugin, type PluginInfo, Refusal, type Schema, type ToolDef, type Via } from "../../src/index.ts"
+import { type Db, type Does, type Pass, type Person, plugin, type PluginInfo, Refusal, type Schema, type ToolDef, type Via } from "../../src/index.ts"
+import type { ConnectionApi } from "../agent/index.ts"
 import { hostOf, KINDS, type Kind, LINK_MINUTES } from "../../src/keys.ts"
 import type { LimitsApi } from "../../src/limits.ts"
 import { type KeyDef, type Manifest, readManifest } from "../../src/manifest.ts"
@@ -58,6 +59,9 @@ export type AccountsApi = {
   sync: () => Promise<void>
 }
 
+/** A service's own switches, by the name plugins call it. */
+type Service = { name: string; own_only: boolean; off: boolean }
+
 const isAdmin = (p: Person) => p.role === "Owner" || p.role === "Admin"
 const words = (l: string[]) => (l.length <= 1 ? (l[0] ?? "") : `${l.slice(0, -1).join(", ")} and ${l.at(-1)}`)
 
@@ -105,7 +109,10 @@ export default plugin({
     const recordFor = async (name: string, person?: Person, label?: string): Promise<Row | undefined> => {
       const find = async () => {
         const own = person ? await db().query<Row>("select * from accounts where name = $1 and for_member = $2 order by label", [name, person.id]) : []
-        const all = await db().query<Row>("select * from accounts where name = $1 and for_member = '' order by label", [name])
+        // Own logins only: a member's call never falls back to the shared one.
+        if ((await serviceOf(name))?.own_only && !own.length)
+          throw new Refusal("needs_sign_in", person ? `${name} takes only each member's own login here, and you have none yet: add yours in Settings, Accounts (for: me).` : `${name} takes only a member's own login, and this call is not a member's.`, { account: name, ownOnly: true, link: `${ctx.address()}${settingsLink()}` })
+        const all = (await serviceOf(name))?.own_only ? [] : await db().query<Row>("select * from accounts where name = $1 and for_member = '' order by label", [name])
         if (label !== undefined && label !== "") {
           const hit = own.find((r) => r.label === label) ?? all.find((r) => r.label === label)
           if (!hit) throw new Refusal("bad_input", `There is no ${name} account labelled "${label}". There are: ${labels([...own, ...all])}.`, { account: name, labels: [...own, ...all].map((r) => r.label) })
@@ -123,6 +130,20 @@ export default plugin({
     }
 
     const settingsLink = (id?: string) => `/settings/accounts${id ? `?again=${encodeURIComponent(id)}` : ""}`
+
+    // ---------- the switches: own logins only, a service cut off, a member cut off ----------
+
+    const serviceOf = (name: string) => db().one<Service>("select name, own_only, off from services where name = $1", [name])
+    const isCut = async (member: string | undefined) => !!member && !!(await db().one("select 1 from cut_members where member = $1", [member]))
+    /** Why this login may not be used for this person now, or undefined when it may. */
+    const stopped = async (r: Row, person?: Person): Promise<string | undefined> => {
+      if ((await serviceOf(r.name))?.off) return `${r.title} is cut off: an owner or admin turned ${r.name} off in Settings, Accounts.`
+      if (person && (await isCut(person.id))) return `${person.name === "You" ? "Your" : `${person.name}'s`} logins are cut off: an owner or admin turns them on again in Settings, Members.`
+      if (r.for_member && r.for_member !== person?.id && (await isCut(r.for_member))) return `${r.title} is cut off with its member's logins.`
+      return undefined
+    }
+    /** The call behind each plugin's ctx.accounts, so its wraps/ tools know the agent pass a call came through. */
+    const callOf = new WeakMap<object, { pass?: Pass }>()
 
     // ---------- the vault's states ----------
 
@@ -169,7 +190,7 @@ export default plugin({
 
     // ---------- using an account ----------
 
-    const use = async (p: PluginInfo, person: Person | undefined, via: Via | undefined, trigger: string | undefined, asked: string, url: string, init: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array; as?: string } = {}, runsAs?: Record<string, string>) => {
+    const use = async (p: PluginInfo, person: Person | undefined, via: Via | undefined, trigger: string | undefined, asked: string, url: string, init: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array; as?: string } = {}, runsAs?: Record<string, string>, pass?: Pass) => {
       // "google:work": the account named google, labelled work.
       const [name, fromName] = String(asked).split(":") as [string, string | undefined]
       const label = init.as ?? fromName ?? runsAs?.[name]
@@ -189,20 +210,25 @@ export default plugin({
       // A limit named like the account (plugin.json's "limits"): wait for a turn, shared by every job and box.
       await ctx.need<LimitsApi>("limits")?.wait(p, name, { ifNamed: true })
       const body = init.body === undefined ? undefined : Buffer.from(init.body as any).toString("base64")
-      return sendAs(p, r.id, url, { method: init.method, headers: init.headers, body }, person, via, trigger)
+      return sendAs(p, r.id, url, { method: init.method, headers: init.headers, body }, person, via, trigger, pass)
     }
 
-    ctx.give("accounts", (p, call): AccountsCtx => ({
-      fetch: (name, url, init) => use(p, call?.person, call?.via, call?.trigger, name, url, init, call?.as),
-      ready: async (asked) => {
-        const [name, label] = String(asked).split(":") as [string, string | undefined]
-        try {
-          return (await recordFor(name, call?.person, label ?? call?.as?.[name]))?.state === "connected"
-        } catch {
-          return false
-        }
-      },
-    }))
+    ctx.give("accounts", (p, call): AccountsCtx => {
+      const given: AccountsCtx = {
+        fetch: (name, url, init) => use(p, call?.person, call?.via, call?.trigger, name, url, init, call?.as, call?.pass),
+        ready: async (asked) => {
+          const [name, label] = String(asked).split(":") as [string, string | undefined]
+          try {
+            const r = await recordFor(name, call?.person, label ?? call?.as?.[name])
+            return r?.state === "connected" && !(await stopped(r, call?.person))
+          } catch {
+            return false
+          }
+        },
+      }
+      callOf.set(given, { ...(call?.pass ? { pass: call.pass } : {}) })
+      return given
+    })
 
     // ---------- wraps/: an outside service as tools ----------
 
@@ -268,7 +294,8 @@ export default plugin({
                 if (!r) throw new Refusal("needs_sign_in", `There is no ${wrap.account} account here yet. Add it in Settings, Accounts.`, { account: wrap.account, link: `${ctx.address()}${settingsLink()}` })
                 if (r.state !== "connected") throw new Refusal("needs_sign_in", `${r.title} needs sign-in again. Sign in in Settings, Accounts.`, { account: wrap.account, link: `${ctx.address()}${settingsLink(r.id)}` })
                 await ctx.need<LimitsApi>("limits")?.wait(p, wrap.account, { ifNamed: true })
-                const as = (handle: string, url: string, init: { method?: string; headers?: Record<string, string>; body?: string }) => sendAs(p, handle, url, init, tc.person, tc.via, tc.trigger)
+                const pass = (tc as any).accounts ? callOf.get((tc as any).accounts)?.pass : undefined
+                const as = (handle: string, url: string, init: { method?: string; headers?: Record<string, string>; body?: string }) => sendAs(p, handle, url, init, tc.person, tc.via, tc.trigger, pass)
                 if (wrap.server) return new ToolServer(wrap.server, as).call(r.id, t.remote, input)
                 return callApi(base, t, input ?? {}, r.id, as)
               },
@@ -292,23 +319,36 @@ export default plugin({
     }
 
     /** A request with one record's key (a handle), through the vault, written down as one use. */
-    const sendAs = async (p: PluginInfo, handle: string, url: string, init: { method?: string; headers?: Record<string, string>; body?: string }, person?: Person, via?: Via, trigger?: string) => {
+    const sendAs = async (p: PluginInfo, handle: string, url: string, init: { method?: string; headers?: Record<string, string>; body?: string }, person?: Person, via?: Via, trigger?: string, pass?: Pass) => {
       const r = await row(handle)
       if (!r) throw new Refusal("needs_sign_in", "That account is not here any more.")
       const trig = trigger ? (ctx.need<{ title: (id: string) => string | undefined }>("triggers")?.title(trigger) ?? trigger) : undefined
       const who = trig ? `${trig}, ${person?.name === "You" ? "your" : `${person?.name ?? "its maker"}'s`} trigger,` : person ? `${person.name}${via === "agent" ? "'s agent" : ""}` : p.title
+      // Whose login it is, which one of its kind, and the agent pass the call came through: on every line.
+      const whose = !r.for_member ? "the shared login" : r.for_member === person?.id ? `${person.name === "You" ? "your" : `${person.name}'s`} own login` : `${await nameOf(r.for_member)}'s login`
+      const passName = via === "agent" && pass ? await pass.name() : undefined
+      const used = `${r.title}${r.label && !r.title.toLowerCase().includes(r.label) ? ` · ${r.label}` : ""}`
+      const line = (l: { title: string; detail: string[]; ok: boolean }) =>
+        ctx
+          .need<{ write: (l: { title: string; detail: string; plugin?: string; member?: string; ok?: boolean }) => Promise<void> }>("activity")
+          ?.write({ title: l.title, detail: [p.title, "Account", whose, ...(r.label ? [`label ${r.label}`] : []), ...(passName ? [`through ${passName}`] : []), ...l.detail].join(" · "), plugin: p.name, ...(person ? { member: person.id } : {}), ok: l.ok })
+          .catch(() => {})
+      // Cut off (the service, the member, or the member whose login it is): refused, and written down.
+      const no = await stopped(r, person)
+      if (no) {
+        await line({ title: `${who.replace(/,$/, "")} was refused ${used}`, detail: ["cut off"], ok: false })
+        throw new Refusal("not_allowed", no, { account: r.name, cutOff: true })
+      }
       const a = await vault().use({ handle, plugin: p.name, who: who.replace(/,$/, ""), method: init.method, url, headers: init.headers, body: init.body })
       let address = url
       try {
         const u = new URL(url)
         address = `${u.host}${u.pathname}`
       } catch {}
-      await db().query("insert into uses (account, member, via, plugin, address, result) values ($1, $2, $3, $4, $5, $6)", [handle, person?.id ?? null, via ?? null, p.name, address.slice(0, 500), a.ok ? String(a.status) : a.error])
-      // Every use is one Activity line: who (or whose agent, or which trigger), plugin, address, time, result.
-      await ctx
-        .need<{ write: (l: { title: string; detail: string; plugin?: string; member?: string; ok?: boolean }) => Promise<void> }>("activity")
-        ?.write({ title: `${who} used ${r.title}`, detail: [p.title, "Account", address.slice(0, 200), a.ok ? `answered ${a.status}` : a.message].join(" · "), plugin: p.name, ...(person ? { member: person.id } : {}), ok: a.ok && a.status < 400 })
-        .catch(() => {})
+      await db().query("insert into uses (account, member, via, plugin, address, result, for_member, label, pass, pass_name) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)", [handle, person?.id ?? null, via ?? null, p.name, address.slice(0, 500), a.ok ? String(a.status) : a.error, r.for_member, r.label, pass?.id ?? null, passName ?? null])
+      // Every use is one Activity line: who (or whose agent, or which trigger), whose login and which label, the
+      // agent pass, plugin, address, time, result.
+      await line({ title: `${who} used ${used}`, detail: [address.slice(0, 200), a.ok ? `answered ${a.status}` : a.message], ok: a.ok && a.status < 400 })
       if (!a.ok) {
         if (a.error === "needs_sign_in") {
           void sync()
@@ -552,6 +592,101 @@ export default plugin({
       },
     })
 
+    // ---------- the switches, and each member's own logins ----------
+
+    const connection = () => ctx.need<ConnectionApi>("connection")
+    const admins = (me: Person) => {
+      if (!isAdmin(me)) throw new Refusal("not_allowed", "Only owners and admins change this.")
+    }
+
+    ctx.tool("controls", {
+      does: "View",
+      about: "Each service's switches (own logins only; cut off) and the members whose logins are cut off: owners and admins.",
+      run: async (_i, tc) => {
+        admins(tc.person)
+        const all = await rows()
+        const set = new Map((await db().query<Service>("select name, own_only, off from services")).map((x) => [x.name, x]))
+        const names = [...new Set([...all.map((r) => r.name), ...set.keys()])].sort()
+        const services = names.map((name) => {
+          const of = all.filter((r) => r.name === name)
+          return { name, title: of.find((r) => !r.for_member)?.title ?? of[0]?.title ?? name, shared: of.filter((r) => !r.for_member).length, own: of.filter((r) => r.for_member).length, ownOnly: !!set.get(name)?.own_only, off: !!set.get(name)?.off }
+        })
+        const cut = await Promise.all((await db().query<{ member: string; by: string; at: string }>("select member, by, at from cut_members order by at")).map(async (c) => ({ member: c.member, name: await nameOf(c.member), by: await nameOf(c.by), at: new Date(c.at).toISOString() })))
+        return { services, cut }
+      },
+    })
+
+    ctx.tool("set_service", {
+      does: "Edit",
+      about: "A service's switches, by the name plugins call it (owners and admins): ownOnly, a member's call uses only their own login, never the shared one; off, cut it off: no login of it is used, for anyone, until it is turned on again.",
+      input: obj({ name: { type: "string" }, ownOnly: { type: "boolean" }, off: { type: "boolean" } }, ["name"]),
+      activity: (i: any) => [i.off === true ? `cut off ${i.name}` : i.off === false ? `turned ${i.name} on again` : "", i.ownOnly === true ? `set ${i.name} to own logins only` : i.ownOnly === false ? `let ${i.name} use the shared login again` : ""].filter(Boolean).join(" and ") || `looked at ${i.name}'s switches`,
+      run: async (i: any, tc) => {
+        admins(tc.person)
+        const name = String(i?.name ?? "")
+        if (!(await db().one("select 1 from accounts where name = $1", [name])) && !(await serviceOf(name))) throw new Refusal("bad_input", `There is no account called "${name}" here.`)
+        const was = (await serviceOf(name)) ?? { name, own_only: false, off: false }
+        const ownOnly = typeof i.ownOnly === "boolean" ? i.ownOnly : was.own_only
+        const off = typeof i.off === "boolean" ? i.off : was.off
+        await db().query("insert into services (name, own_only, off, changed_by, changed_at) values ($1, $2, $3, $4, now()) on conflict (name) do update set own_only = $2, off = $3, changed_by = $4, changed_at = now()", [name, ownOnly, off, tc.person.id])
+        return { name, ownOnly, off, message: off ? `${name} is cut off: no login of it is used until it is turned on again.` : ownOnly ? `${name} takes only each member's own login.` : `${name} is on.` }
+      },
+    })
+
+    ctx.tool("cut", {
+      does: "Edit",
+      about: "Cut off a member's logins and agent passes at once (off: true): none of their calls uses a login, no login of theirs is used, and every agent link, app sign-in and key of theirs ends. off: false turns their logins on again (owners and admins); passes are made anew. A member may cut themselves off.",
+      input: obj({ member: { type: "string", description: "The member's id." }, off: { type: "boolean" } }),
+      activity: (i: any, r: any) => (i.off ? `cut off ${r?.name ?? "a member"}'s logins and agent passes` : `turned ${r?.name ?? "a member"}'s logins on again`),
+      run: async (i: any, tc) => {
+        may(tc.person)
+        const member = String(i?.member ?? "")
+        const self = member === tc.person.id
+        const them = await people()?.person(member)
+        if (!them) throw new Refusal("bad_input", "There is no such member.")
+        if (!isAdmin(tc.person) && !(self && i.off === true)) throw new Refusal("not_allowed", self ? "An owner or admin turns your logins on again." : "Only owners and admins cut off a member.")
+        if (them.role === "Owner" && !self) throw new Refusal("not_allowed", "Nobody cuts off the owner but the owner.")
+        if (them.role === "Admin" && !self && tc.person.role !== "Owner") throw new Refusal("not_allowed", "Only the owner cuts off an admin.")
+        if (i.off === true) {
+          await db().query("insert into cut_members (member, by) values ($1, $2) on conflict (member) do nothing", [member, tc.person.id])
+          const ended = (await connection()?.cutOff(member)) ?? { links: 0 }
+          return { name: them.name, off: true, linksEnded: ended.links, message: `${them.name}'s logins are cut off, and every agent link, app sign-in and key of theirs has ended.` }
+        }
+        await db().query("delete from cut_members where member = $1", [member])
+        return { name: them.name, off: false, message: `${them.name}'s logins work again. Their agents sign in anew: the old links and keys stay ended.` }
+      },
+    })
+
+    ctx.tool("mine", {
+      does: "View",
+      about: "Your own logins: each one's state, and which agents and passes used it (with when), or are set to use it. Remove one with remove.",
+      run: async (_i, tc) => {
+        may(tc.person)
+        await sync()
+        const own = await db().query<Row>("select id, name, title, kind, for_member, service, allow, state, why, made_by, label from accounts where for_member = $1 order by title, label", [tc.person.id])
+        const passes = (await connection()?.passes(tc.person.id)) ?? []
+        const logins = []
+        for (const r of own) {
+          const used = await db().query<{ pass: string | null; name: string | null; via: string | null; at: string; count: string | number }>(
+            "select pass, coalesce(pass_name, '') as name, via, max(at) as at, count(*) as count from uses where account = $1 group by pass, coalesce(pass_name, ''), via order by max(at) desc limit 20",
+            [r.id],
+          )
+          const svc = await serviceOf(r.name)
+          logins.push({
+            id: r.id,
+            name: r.name,
+            title: r.title,
+            ...(r.label ? { label: r.label } : {}),
+            state: r.state,
+            ...(svc?.off ? { off: true } : {}),
+            usedBy: used.map((u) => ({ pass: u.name || (u.via === "agent" ? "An agent" : u.via === "person" || !u.via ? "You, in the web app" : u.via), at: new Date(u.at).toISOString(), times: Number(u.count) })),
+            setFor: passes.filter((l) => r.label && l.runsAs[r.name] === r.label).map((l) => l.name),
+          })
+        }
+        return { logins, cut: await isCut(tc.person.id), passes: passes.map((l) => l.name) }
+      },
+    })
+
     // A member who leaves takes their own accounts with them.
     people()?.onRemoved(async (id) => {
       for (const r of await db().query<Row>("select * from accounts where for_member = $1", [id])) {
@@ -560,6 +695,7 @@ export default plugin({
           .catch(() => undefined)
         await db().query("delete from accounts where id = $1", [r.id])
       }
+      await db().query("delete from cut_members where member = $1", [id])
       await remember()
     })
 

@@ -656,7 +656,7 @@ export class Loader {
     // A plugin in its own process reaches no other plugin's code: it talks to them through their tools and events.
     const ctx: Record<string, unknown> = { person, plugin: e.name, mode: this.mode, via: opts.via ?? "person", ...(opts.trigger ? { trigger: opts.trigger } : {}), ...(opts.link ? { link: opts.link } : {}), ...(opts.as ? { as: opts.as } : {}), need: e.from === "base" ? (n: string) => this.need(n) : () => undefined }
     ctx.ask = async (q: Question) => askOf(q, opts.answers)
-    for (const g of this.gives) ctx[g.value.field] = g.value.make(info(e), { person, via: opts.via ?? "person", ...(opts.trigger ? { trigger: opts.trigger } : {}), ...(opts.as ? { as: opts.as } : {}), ...(does ? { does } : {}) })
+    for (const g of this.gives) ctx[g.value.field] = g.value.make(info(e), { person, via: opts.via ?? "person", ...(opts.trigger ? { trigger: opts.trigger } : {}), ...(opts.as ? { as: opts.as } : {}), ...(opts.pass ? { pass: opts.pass } : {}), ...(does ? { does } : {}) })
     return ctx as any
   }
 }

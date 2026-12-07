@@ -33,7 +33,7 @@ const SHARING = ["members.groups", "members.group_make", "members.group_add", "m
  * may go to. The agent never sees a key. accounts.key is a screen's Add key (a chat
  * app's view calls through the agent link too): it adds only a missing key, to where the plugin's plugin.json says.
  */
-const ACCOUNTS = ["accounts.list", "accounts.check", "accounts.add", "accounts.again", "accounts.key"]
+const ACCOUNTS = ["accounts.list", "accounts.check", "accounts.add", "accounts.again", "accounts.key", "accounts.mine"]
 const ADMIN_TOOLS = ["activity.delete", "triggers.set_secret", "triggers.secret_page", "ui.business", "agent.event_hosts"]
 /** Building: changing a plugin's code, or which plugins run. */
 const BUILD = ["hosting.update", "plugins.browse", "plugins.look", "plugins.read_file", "plugins.versions", "plugins.write_file", "plugins.remove_file", "plugins.discard", "plugins.save", "plugins.add", "plugins.switch", "plugins.remove", "plugins.roll_back"]
