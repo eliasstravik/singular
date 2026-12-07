@@ -6,6 +6,15 @@ version once, by 0.0.1, and writes each entry from the merged pull requests' tit
 
 ## [Unreleased]
 
+## [0.1.27] - 2026-12-07
+
+- A pass for an exe.dev VM: link and key named after it, kept in an exe.dev integration (#27)
+- Member login controls (#28)
+- Flags test: exe.dev's and Claude Code's own flags in the exe.dev doc (#29)
+- Add services without code (#30)
+- Skills for agents: the business's own skills, GitHub sources, and pointer skills on a machine (#31)
+- Gateway release: plain changelog notes, test lists brought up to date (#32)
+
 This version makes Singular the one door your agents go through to reach the business's tools, logins and skills.
 
 - An exe.dev VM gets its own pass in one step (Settings, You; `singular key vm <vm>`; `agent.make_pass`): a link and
