@@ -4,8 +4,9 @@
 # with --ref v<version>: a tag pushed with a workflow's own token starts nothing by itself).
 #
 # Every push to main that changes what ships also publishes a "next" build at once, without waiting for a release:
-# @eliasstravik/singular@<next patch>-next.<run>.<commit> under the dist-tag next, and tells the app repo
-# (singular-next). An app that follows main takes it straight away; stable releases stay batched by release.yml.
+# @eliasstravik/singular@<next patch>-next.<run>.<commit> under the dist-tag next, and tells every app
+# in .github/apps.txt (singular-next). An app that follows main takes it straight away; stable releases stay batched
+# by release.yml.
 # It lives here because npm trusts this one workflow file to publish.
 name: publish
 on:
@@ -61,9 +62,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Wait until npm lists it, then tell the app repo
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github/apps.txt
+            scripts/tell-apps.sh
+          sparse-checkout-cone-mode: false
+      - name: Wait until npm lists it, then tell every app
         env:
-          TOKEN: ${{ secrets.STRAVIK_TECHNOLOGIES_DISPATCH_TOKEN }}
+          TOKEN: ${{ secrets.APPS_DISPATCH_TOKEN || secrets.STRAVIK_TECHNOLOGIES_DISPATCH_TOKEN }}
           V: ${{ needs.next.outputs.version }}
         run: |
           for i in $(seq 1 40); do
@@ -71,11 +78,7 @@ jobs:
             sleep 15
           done
           [ "$(npm view "@eliasstravik/singular@$V" version 2>/dev/null)" = "$V" ] || { echo "::error::npm still does not list $V"; exit 1; }
-          if [ -z "$TOKEN" ]; then echo "::warning::No STRAVIK_TECHNOLOGIES_DISPATCH_TOKEN secret: the app repo was not told of $V."; exit 0; fi
-          curl -fsS -X POST https://api.github.com/repos/eliasstravik/stravik-technologies/dispatches \
-            -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" \
-            -d "{\"event_type\":\"singular-next\",\"client_payload\":{\"version\":\"$V\"}}"
-          echo "told the app repo: singular-next $V"
+          scripts/tell-apps.sh singular-next "$V"
 
   publish:
     if: github.ref_type == 'tag'
@@ -116,14 +119,21 @@ jobs:
             npm publish -w "packages/$p" --provenance --access public
           done
 
-  # Once npm lists the version, the app repo hears of it (its workflow takes the new Singular). The token is a
-  # fine-grained one that reaches only that repo, with Contents: read and write (what repository_dispatch asks).
+  # Once npm lists the version, every app in .github/apps.txt hears of it (its update workflow takes the new
+  # Singular). APPS_DISPATCH_TOKEN is a fine-grained token that reaches only those repos, with Contents: read and
+  # write (what repository_dispatch asks).
   notify:
     needs: publish
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github/apps.txt
+            scripts/tell-apps.sh
+          sparse-checkout-cone-mode: false
       - name: Wait until npm lists the version
         run: |
           v=${GITHUB_REF_NAME#v}
@@ -136,15 +146,7 @@ jobs:
             sleep 15
           done
           echo "::error::npm still does not list $v"; exit 1
-      - name: Tell the app repo
+      - name: Tell every app
         env:
-          TOKEN: ${{ secrets.STRAVIK_TECHNOLOGIES_DISPATCH_TOKEN }}
-        run: |
-          if [ -z "$TOKEN" ]; then
-            echo "::warning::No STRAVIK_TECHNOLOGIES_DISPATCH_TOKEN secret: the app repo was not told of ${GITHUB_REF_NAME}."
-            exit 0
-          fi
-          curl -fsS -X POST https://api.github.com/repos/eliasstravik/stravik-technologies/dispatches \
-            -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" \
-            -d "{\"event_type\":\"singular-released\",\"client_payload\":{\"version\":\"${GITHUB_REF_NAME#v}\"}}"
-          echo "told eliasstravik/stravik-technologies: singular-released ${GITHUB_REF_NAME#v}"
+          TOKEN: ${{ secrets.APPS_DISPATCH_TOKEN || secrets.STRAVIK_TECHNOLOGIES_DISPATCH_TOKEN }}
+        run: scripts/tell-apps.sh singular-released "${GITHUB_REF_NAME#v}"

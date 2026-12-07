@@ -1,0 +1,6 @@
+# The apps that run on Singular: each hears of every new Singular (singular-released for a release, singular-next for
+# each build of main) and takes it with its own update workflow. One GitHub repo (owner/name) per line; a new app is a
+# new line here, and APPS_DISPATCH_TOKEN must reach it (Contents: read and write). See scripts/tell-apps.sh.
+eliasstravik/stravik-technologies
+eliasstravik/elias-stravik
+eliasstravik/singularframework
