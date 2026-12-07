@@ -71,3 +71,4 @@ input, a host's secret variables), never into the repo or a command line.
 | `SINGULAR_CHECK_BASE` | The commit `singular check` compares migrations with: one changed or removed since it fails the check. The checks workflow sets it to the pull request's base, or main before the push; unset, the pull request's base branch on GitHub, else `origin/HEAD`. |
 | `SINGULAR_UPDATE_TOKEN` | A repo secret for the "Update Singular" workflow: a GitHub App's token or a fine-grained token (Contents and Pull requests: read and write), so the pull request it opens runs its checks. |
 | `SINGULAR_TEST_DATABASE_URL` | Tests only: a Postgres server the real-database tests may make databases on. |
+| `SINGULAR_GITHUB_API` | Where Skills reads its GitHub sources: `https://api.github.com` unless set. Tests point it at a stand-in on 127.0.0.1; a GitHub Enterprise server is its `/api/v3` address. |

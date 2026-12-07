@@ -4,7 +4,21 @@
 import fs from "node:fs"
 import path from "node:path"
 
-export type Skill = { name: string; about: string; file: string; dir?: string; files?: string[] }
+/**
+ * A skill: from a file (a plugin's skills/ folder, the framework's own), or kept in the app's database (base Skills:
+ * its whole SKILL.md as text, and its other files by path).
+ */
+export type Skill = { name: string; about: string; file?: string; dir?: string; files?: string[]; text?: string; own?: Record<string, string> }
+
+/** A skill's SKILL.md (or a doc's text). */
+export const textOf = (s: Skill): Buffer => (s.text !== undefined ? Buffer.from(s.text, "utf8") : fs.readFileSync(s.file!))
+
+/** One of a skill's other files, by its path inside its folder: kept in the app, or on disk (never outside the folder). */
+export function fileOf(s: Skill, rel: string): Buffer | undefined {
+  if (s.own) return Object.hasOwn(s.own, rel) ? Buffer.from(s.own[rel]!, "utf8") : undefined
+  const f = skillFile(s, rel)
+  return f ? fs.readFileSync(f) : undefined
+}
 
 /** A skill file's header: name and description (and any other plain fields). */
 export function headerOf(text: string): Record<string, string> {

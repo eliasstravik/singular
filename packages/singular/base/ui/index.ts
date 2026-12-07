@@ -97,6 +97,7 @@ const SECTIONS = [
   { id: "mail", title: serverText("server.ui.mail") },
   { id: "system", title: serverText("server.ui.system") },
   { id: "clients", title: serverText("server.ui.clients") },
+  { id: "skills", title: serverText("server.ui.skills") },
   { id: "activity", title: serverText("server.ui.activity") },
 ]
 const PREFS: Record<string, string[]> = { theme: ["system", "light", "dark"], handover: ["claude", "claude-code", "chatgpt", "codex", "copy"], language: ["auto"] }
@@ -295,7 +296,7 @@ export default plugin({
       const out: BasePage[] = []
       if (has("plugins")) out.push({ name: "plugins", title: serverText("server.ui.plugins"), path: "/plugins" })
       for (const s of SECTIONS) {
-        const open = s.id === "you" || (s.id === "members" || s.id === "services" ? has(s.id) && person.role !== "Guest" : s.id === "system" ? isAdmin(person) : s.id === "clients" ? has("clients") && isAdmin(person) : has(s.id) && (s.id !== "activity" || isAdmin(person)))
+        const open = s.id === "you" || (s.id === "members" || s.id === "services" ? has(s.id) && person.role !== "Guest" : s.id === "system" ? isAdmin(person) : s.id === "clients" ? has("clients") && isAdmin(person) : s.id === "skills" ? has("skills") && person.role !== "Guest" && person.kind !== "user" : has(s.id) && (s.id !== "activity" || isAdmin(person)))
         if (open) out.push({ name: s.id === "you" ? "settings" : s.id, title: s.id === "you" ? serverText("server.ui.settings") : s.title, path: `/settings/${s.id}` })
       }
       return out
@@ -377,6 +378,8 @@ export default plugin({
         if (s.id === "services") return has("services") && has("accounts") && person.role !== "Guest"
         // The business's apps, stations and connectors: owner and admins.
         if (s.id === "clients") return has("clients") && isAdmin(person)
+        // The business's own skills for agents: the team reads them, the owner and admins change them.
+        if (s.id === "skills") return has("skills") && person.role !== "Guest" && person.kind !== "user"
         return has(s.id) && (s.id !== "activity" || isAdmin(person))
       })
       await readBrand()

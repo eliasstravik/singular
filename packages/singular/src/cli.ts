@@ -8,7 +8,7 @@ const HELP = `${brand.command} <command>
   new <name>                 start a business's repo ("." for the folder you are in)
     --with users,live        also the people the business serves (Users, with Live) or pages that update
                              by themselves (Live); both are off unless asked for
-  enable <part>              users, live, clients or services: added to a repo made without them
+  enable <part>              users, live, clients, services or skills: added to a repo made without them
   app new <kind> <name>      make a desktop, phone or station app from its starter
   client new <kind> <name>   a client: desktop, phone or station from its starter; a connector or system
                              as only its file (--for members, --plugins a,b)
@@ -17,6 +17,11 @@ const HELP = `${brand.command} <command>
   client offer <name> <power>  a device power the client offers (camera, bluetooth…, or a station's own)
   client build [name]        build it here, unsigned
   client dev <name>          run it against dev on this computer
+  skills sync                pointer skills for an agent app (--to, ~/.claude/skills by default), one per
+                             skill the Singular serves, so they start by themselves; again to refresh
+                             (--at <address>: one this computer signed in to, or an exe.dev
+                             integration's address that holds a pass; --prefix, --server)
+  skills read <name>         one skill's whole text (--at <address>)
   login <address>            sign this computer in to a ${brand.name} with a code; then call --at works from anywhere
   logout <address>           forget that sign-in and end it there
   dev                        run it on this computer, with test data; a saved plugin reloads
@@ -78,7 +83,7 @@ export const FLAGS: Record<string, boolean> = {
   port: true, address: true, off: false, data: false,
   where: true, reach: true, backups: true, "time-zone": true, "passphrase-stdin": false, image: true, database: true, copies: true,
   name: true, days: true, check: false, "second-step": false, with: true, "before-update": false, resume: false,
-  at: true, for: true, plugins: true,
+  at: true, for: true, plugins: true, to: true, prefix: true, server: true,
 }
 export { HELP }
 
@@ -96,6 +101,7 @@ export const COMMAND_FLAGS: Record<string, readonly string[]> = {
   update: ["no-install", "dry-run"], rollback: ["resume", "dry-run"], "owner-link": [], revoke: ["dry-run"],
   safe: ["off", "port", "address"], start: [], migrate: ["second-step"], vault: [], "vault rotate": ["dry-run"],
   key: [], "key new": ["name", "days"], "key vm": ["days"], "key list": [], "key revoke": [], audit: [],
+  skills: [], "skills sync": ["at", "to", "prefix", "server", "dry-run"], "skills read": ["at"],
 }
 
 function commandHelp(command: string) {
@@ -250,6 +256,8 @@ export async function main(argv: string[], io: { cwd?: string; write?: (s: strin
     case "login":
     case "logout":
       return loginCmd(cmd, rest, out, fail)
+    case "skills":
+      return skillsCmd(cwd, rest, out, flags, dryRun, fail)
     case "add":
     case "remove":
       return change(cmd, cwd, rest, out, dryRun, flags.has("data"), fail)
@@ -450,6 +458,55 @@ async function loginCmd(cmd: "login" | "logout", rest: string[], out: Out, fail:
     })
     if (out.json) out.data({ ok: true, ...r })
     else out.print(`✓ Signed in to ${r.address}. Now: ${brand.command} call --at ${r.address} <plugin.tool> '{…}'`)
+    return 0
+  } catch (e: any) {
+    return fail(e?.message ?? String(e))
+  }
+}
+
+/** singular skills sync|read: the skills a Singular serves, as pointer skills on this computer, or one whole. */
+async function skillsCmd(cwd: string, rest: string[], out: Out, flags: Map<string, string>, dryRun: boolean, fail: (m: string, extra?: Record<string, unknown>) => number): Promise<number> {
+  const [what, name] = rest
+  if (what !== "sync" && what !== "read") return fail(`Use ${brand.command} skills sync [--to <folder>] [--at <address>], or ${brand.command} skills read <name> [--at <address>].`)
+  if (what === "read" && !name) return fail(`Name the skill: ${brand.command} skills read <name>.`)
+  const input = what === "read" ? { read: name } : {}
+  let r: Record<string, any>
+  const given = flags.get("at")
+  const at = given && (/^https?:\/\//.test(given) ? given : `https://${given}`)
+  if (at) {
+    // Signed in here (login): as the person. Else through its /mcp as it is, for an exe.dev integration that adds the pass.
+    const login = await import("./login.ts")
+    let address: string
+    try {
+      address = login.addressOf(at)
+    } catch (e: any) {
+      return fail(e.message)
+    }
+    const known = login.logins().some((l) => l.address === address)
+    try {
+      r = known ? await login.callAt(at, "agent.skills", input) : await (await import("./skills-sync.ts")).skillsOverMcp(at.replace(/\/+$/, ""), input)
+    } catch (e: any) {
+      return fail(`Could not reach ${at}: ${e?.message ?? e}`)
+    }
+    // The pointers say the address that works from this computer.
+    if (r.ok && what === "sync") r.result = { ...r.result, address: known ? address : at.replace(/\/+$/, "").replace(/\/mcp(\/l\/[^/]+)?$/, "") }
+  } else {
+    const root = await repoRoot(cwd)
+    if (!root) return fail(`There is no ${brand.config} here or above: run it in the repo, or give --at <address> (after ${brand.command} login <address>).`)
+    r = (await ask(root, { tool: "agent.skills", input, dryRun: false, list: false })) as Record<string, any>
+    if ("fatal" in r) return fail(r.fatal as string)
+  }
+  if (!r.ok) return fail(`${r.error}: ${r.message}`, { error: r.error })
+  if (what === "read") {
+    if (out.json) out.data(r.result)
+    else out.print(r.result?.text ?? "")
+    return 0
+  }
+  const { defaultTo, syncPointers } = await import("./skills-sync.ts")
+  try {
+    const s = syncPointers(r.result, { to: flags.get("to") || defaultTo(), prefix: flags.get("prefix"), server: flags.get("server"), dryRun })
+    if (out.json) out.data(s)
+    else out.print(`✓ ${s.message}`)
     return 0
   } catch (e: any) {
     return fail(e?.message ?? String(e))

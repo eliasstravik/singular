@@ -582,7 +582,8 @@ export class Loader {
     const have = new Set(this.tools().map((t) => t.name))
     const accounts = this.need<AccountsSeen>("accounts")
     for (const e of this.entries.values()) {
-      const names = e.manifest?.accounts ?? []
+      // A base part's accounts are optional (Skills reads a private repo with a github account only when told to).
+      const names = e.from === "base" ? [] : (e.manifest?.accounts ?? [])
       e.missing = [...(e.manifest?.uses ?? []).filter((u) => !have.has(u)), ...(names.length ? (accounts ? accounts.missing(names) : names.map((n) => `the account "${n}"`)) : []), ...(e.wrapMissing ?? [])]
     }
   }

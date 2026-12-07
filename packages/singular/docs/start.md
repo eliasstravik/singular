@@ -10,8 +10,8 @@ cd acme && npx singular dev
 `new` makes the repo: `singular.json` (the plugins that are on, in order), `singular.lock` (every plugin added from
 outside, pinned to its commit), `package.json` (the framework's version: the one place it is written), an
 empty `plugins/`, `AGENTS.md` for agents, the `Dockerfile` and the checks workflow CI builds it with, git, and the
-framework installed. Users and Live are off: `new acme --with users,live` adds them, `singular enable users|live`
-adds them later.
+framework installed. Users, Live, Clients and Skills are off: `new acme --with users,live` adds them, `singular
+enable users|live|clients|skills` adds them later (Skills: the business's own skills for agents, docs/agents.md).
 
 The framework comes from the public npm registry, with no token. `singular new` follows npm's settings: a scope
 registry or a mirror npm is set to use goes into the repo's `.npmrc` (a token for it only from `NODE_AUTH_TOKEN`,

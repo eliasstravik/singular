@@ -24,7 +24,8 @@ import type { UiApi } from "../ui/index.ts"
 import { signStandard } from "../triggers/signature.ts"
 import { LIMITS, runCode } from "./sandbox.ts"
 import { programs, type SandboxApi } from "./programs.ts"
-import { headerOf, pluginSkills, type Skill, skillFile, skillProblems } from "./skills.ts"
+import { fileOf, headerOf, pluginSkills, type Skill, skillProblems, textOf } from "./skills.ts"
+import { type SkillsApi, skillText } from "../skills/index.ts"
 import { describe as describeScope, refused, type Scope, showsPage, showsPlugin, WHOLE } from "./scope.ts"
 import { Screens } from "./screens.ts"
 import { type Answers, ErrorCode, type Elicit, McpError, once, server as mcpServer, Sessions, type SkillEntry } from "./mcp.ts"
@@ -342,6 +343,16 @@ export default plugin({
       },
     })
 
+    ctx.tool("skills", {
+      does: "View",
+      about: "Every skill you may read here (the plugins' skills, the business's own, Singular's), each by name and when to use it; read gives one whole. singular skills sync writes small pointer skills from this list into an agent app's own skills folder, so they start by themselves.",
+      input: { type: "object", properties: { read: { type: "string", description: "A skill's name (or <name>/<path> for one of its files), for its whole text." } } },
+      run: async (i: { read?: string }, c) => {
+        if (i?.read) return ((await search(c.person, "", ctx.address(), String(i.read), WHOLE)) as any).skill
+        const all = await skillsFor(c.person, WHOLE)
+        return { business: title(), address: ctx.address(), skills: all.filter((k) => !k.name.startsWith("docs/")).map((k) => ({ name: k.name, about: k.about, ...(k.files?.length ? { files: k.files } : {}) })) }
+      },
+    })
     ctx.tool("connections", {
       does: "View",
       about: "Your agent apps (each sign-in, its link, what it reaches, last use) and the agent links made ahead of time (yours; owners and admins see all).",
@@ -572,6 +583,11 @@ export default plugin({
       if (fs.existsSync(docs)) for (const f of fs.readdirSync(docs).sort()) if (f.endsWith(".md") && f !== "README.md") add(`docs/${f.replace(/\.md$/, "")}`, path.join(docs, f), `${brand.name}'s docs: ${fs.readFileSync(path.join(docs, f), "utf8").split("\n")[0]!.replace(/^#\s*/, "")}.`)
       // A user's agent reads how to use the connection, and nothing of how the business is built.
       if (person.kind === "user") return known.slice(0, 1)
+      // The business's own skills, kept in the app (base Skills): by their own names, for members (not guests) through every
+      // link that reaches Skills.
+      const own = ctx.need<SkillsApi>("skills")
+      if (own && person.role !== "Guest" && showsPlugin(scope, "skills") && (await mayUsePlugin(person, "skills")))
+        for (const s of await own.all()) known.push({ name: s.name, about: s.description, text: skillText(s), own: s.files, files: Object.keys(s.files) })
       for (const p of ctx.plugins()) {
         if (p.from === "base" || !(await mayUsePlugin(person, p.name)) || !showsPlugin(scope, p.name)) continue
         known.push(...pluginSkills(p))
@@ -612,11 +628,11 @@ export default plugin({
       if (read) {
         const name = String(read).trim()
         const k = known.find((x) => x.name === name)
-        if (k) return { skill: { name: k.name, about: k.about, text: fs.readFileSync(k.file, "utf8"), ...(k.files?.length ? { files: k.files } : {}) } }
-        // One of a skill's other files: "<plugin>/<skill>/<path>".
-        const owner = known.filter((x) => x.dir && name.startsWith(`${x.name}/`)).sort((a, b) => b.name.length - a.name.length)[0]
-        const file = owner && skillFile(owner, name.slice(owner.name.length + 1))
-        if (file) return { skill: { name, about: `A file of the skill ${owner!.name}.`, text: fs.readFileSync(file, "utf8") } }
+        if (k) return { skill: { name: k.name, about: k.about, text: textOf(k).toString("utf8"), ...(k.files?.length ? { files: k.files } : {}) } }
+        // One of a skill's other files: "<plugin>/<skill>/<path>", or "<skill>/<path>" for one kept in the app.
+        const owner = known.filter((x) => (x.dir || x.own) && name.startsWith(`${x.name}/`)).sort((a, b) => b.name.length - a.name.length)[0]
+        const file = owner && fileOf(owner, name.slice(owner.name.length + 1))
+        if (file) return { skill: { name, about: `A file of the skill ${owner!.name}.`, text: file.toString("utf8") } }
         throw new Refusal("bad_input", serverText("server.agent.thereIsNoSkillOrDoc", { read, value: known.map((x) => x.name).join(", ") }))
       }
       // A skill or doc matches on its name and line first; on its text only when every word is in it.
@@ -624,7 +640,7 @@ export default plugin({
         .map((k) => {
           if (!want.length) return { s: 1, k }
           const head = score(k.name, k.about)
-          const body = fs.readFileSync(k.file, "utf8").toLowerCase()
+          const body = textOf(k).toString("utf8").toLowerCase()
           return { s: head * 10 + (want.every((w) => body.includes(w)) ? 1 : 0), k }
         })
         .filter((x) => x.s > 0)
@@ -1034,13 +1050,13 @@ export default plugin({
         const out: SkillEntry[] = []
         for (const k of await skillsFor(person, scope)) {
           // Only a skill in the shared format: a header whose name is the last part of its address.
-          const text = fs.readFileSync(k.file)
+          const text = textOf(k)
           const head = headerOf(text.toString("utf8"))
           if (!head.name || head.name !== k.name.split("/").at(-1) || !head.description) continue
           const at = (rel: string, data: Buffer) => ({ uri: `skill://${k.name}/${rel}`, digest: `sha256:${createHash("sha256").update(data).digest("hex")}`, size: data.length })
           const files = (k.files ?? []).flatMap((rel) => {
-            const f = skillFile(k, rel)
-            return f ? [at(rel, fs.readFileSync(f))] : []
+            const f = fileOf(k, rel)
+            return f ? [at(rel, f)] : []
           })
           out.push({ uri: `skill://${k.name}/SKILL.md`, frontmatter: head, resources: [at("SKILL.md", text), ...files] })
         }

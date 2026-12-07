@@ -1,0 +1,7 @@
+{
+  "name": "skills",
+  "title": "Skills",
+  "about": "The owner's own skills for agents, kept and edited in the app: each a SKILL.md (a name, when to use it, then the know-how) with any other files beside it, in the shared format agent apps use. Every agent of the business finds them through search, reads them whole, and gets them as MCP resources; the owner's and admins' agents may add and edit them through tools. Skills can also come from GitHub repos (a folder, a branch, a github account for a private one), synced every hour and on demand.",
+  "accounts": ["github"],
+  "main": "index.ts"
+}

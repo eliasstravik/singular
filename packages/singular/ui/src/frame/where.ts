@@ -52,6 +52,13 @@ export const SETTINGS_PAGES: Record<string, Record<string, string>> = {
   "clients": {
     "remove": "page.clients.remove"
   },
+  "skills": {
+    "new": "page.skills.new",
+    "edit": "page.skills.edit",
+    "remove": "page.skills.remove",
+    "source": "page.skills.source",
+    "unsource": "page.skills.unsource"
+  },
   "you": {
     "link": "page.you.link",
     "end": "page.you.end",

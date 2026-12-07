@@ -14,6 +14,14 @@ version once, by 0.0.1, and writes each entry from the merged pull requests' tit
   Brave Search), a tool server by its address (its own sign-in, the business's app entry or a key, found by asking it),
   or an API description with a key. Its tools are `services.<name>_<tool>` for the people who hold one of its
   accounts, labelled when several. On in a new repo; `singular enable services` adds it to an older one.
+- Skills (`singular enable skills`): the business's own skills for agents, kept in the app. Settings, Skills lists,
+  adds, changes and removes them (owner and admins; their agents too, through `tools.skills.save` and
+  `tools.skills.remove`). Every member's agent finds them through search and read, as MCP resources and in the skills
+  extension, beside the plugins' skills.
+- Skill sources: skills from GitHub repos (a folder, a branch or tag, a github account for a private one), read every
+  hour and with Sync now, beside the app's own; one repo can feed every Singular.
+- `singular skills sync [--at <address>] [--to ~/.claude/skills]`: one small pointer skill per skill a Singular serves,
+  so an agent app starts them by themselves; run again to refresh. `singular skills read <name>` prints one whole.
 
 ## [0.1.26] - 2026-12-07
 
