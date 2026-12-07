@@ -9,14 +9,42 @@ import type { Manifest } from "./manifest.ts"
 export type Runtime = "application-v1" | "portable-v1" | "node-v1"
 export const PIN = /^sha256-[a-f0-9]{64}$/
 
-export function selectRuntime(manifest: Manifest, policy: string | undefined, managed: boolean): Runtime {
+/**
+ * own: the entry is the repo's own code (a folder inside the repo that singular.lock does not list as added from
+ * outside). Its pull request is its review, so singular.json may say plain "application-v1" for it and the snapshot's
+ * hash is taken at start instead of committed: parallel pull requests stop clashing on a pin that every dependency
+ * bump changed. Code added from outside keeps its exact reviewed sha256- pin.
+ */
+export function selectRuntime(manifest: Manifest, policy: string | undefined, managed: boolean, own = false): Runtime {
   const declared = manifest.runtime ?? "node-v1"
   if (declared === "portable-v1" && !managed) throw new Error("Add a runtimes map in singular.json before installing portable code. Pin remaining legacy entries to node-v1.")
+  if (policy === "application-v1" && !own) throw new Error("Code added from outside (listed in singular.lock) or outside the repo runs as application-v1 only with its exact reviewed sha256- pin in singular.json: run singular plugin pin <folder>.")
   const expected = policy && PIN.test(policy) ? "application-v1" : policy ?? (managed ? "portable-v1" : declared)
-  if (declared !== expected || (declared === "application-v1" && !policy?.match(PIN))) {
-    throw new Error(`The plugin declares ${declared}. Review its runtime in singular.json. Application code needs its exact reviewed SHA-256 pin.`)
+  if (declared !== expected || (declared === "application-v1" && !(policy === "application-v1" || policy?.match(PIN)))) {
+    throw new Error(`The plugin declares ${declared}. Review its runtime in singular.json. Application code needs "application-v1" (the repo's own folder) or its exact reviewed SHA-256 pin.`)
   }
   return declared
+}
+
+/** The pin to hold a snapshot to: a committed sha256- one, or none when the repo's own code is hashed at start. */
+export function pinOf(policy: string | undefined): string | undefined {
+  return policy && PIN.test(policy) ? policy : undefined
+}
+
+/** Whether a plugin folder is the repo's own code: inside the repo (links followed), and not added from outside. */
+export function ownCode(root: string, dir: string, lockNames: Iterable<string>): boolean {
+  let real: string
+  let top: string
+  try {
+    real = fs.realpathSync(dir)
+    top = fs.realpathSync(root)
+  } catch {
+    return false
+  }
+  const rel = path.relative(top, real)
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel) || rel.split(path.sep).includes("node_modules")) return false
+  const outside = new Set(lockNames)
+  return !outside.has(path.basename(real))
 }
 
 // Hash length-delimited paths and contents. A trusted import (including lazy page compilation) sees exactly

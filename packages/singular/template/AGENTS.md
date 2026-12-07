@@ -1,6 +1,6 @@
 # {{title}}'s Singular
 
-Start compatible extensions with `npx singular plugin new <name>` (portable-v1). Review and pin application-v1 files and the deployment lockfile in singular.json before activation. Legacy Node plugins require Linux isolation in production. Read docs/plugin-runtimes for the contract and upgrade steps.
+Start compatible extensions with `npx singular plugin new <name>` (portable-v1). The repo's own application-v1 code is listed as "application-v1" in singular.json (its pull request is its review; the pin is taken at start); code added from outside keeps a reviewed sha256- pin. Legacy Node plugins require Linux isolation in production. Read docs/plugin-runtimes for the contract and upgrade steps.
 
 
 This repo is {{title}}'s own app, built on Singular. Everything in it is a plugin, in `plugins/<name>/`.
@@ -23,7 +23,7 @@ npx {{command}} deploy                      make the real one: this machine or a
 npx {{command}} backup                      a locked backup of the real one now: database and files
 npx {{command}} restore <file>              put a backup back on the real one (backup --check: try one first)
 npx {{command}} rollback [--resume]         the real one back on the version before the last update
-npx {{command}} update [version]            a newer Singular in package.json, committed; merged, CI builds the box
+npx {{command}} update [version|next]       a newer Singular in package.json, committed; next: main's newest build
 npx {{command}} owner-link                  on the real one's machine: a new one-time owner link
 npx {{command}} safe [--off]                start with only the base pack, after a bad plugin
 npx {{command}} revoke                      wipe every stored sign-in from the vault; prints where to change each key
@@ -34,7 +34,10 @@ npx {{command}} key new <link> --name <n>   a key for a script, tied to one agen
 
 The real one runs one box (the `Dockerfile`) built from the repo's main branch. A merge to main is the deploy: CI runs
 the checks and builds the box, and the real one switches to it only once it answers; a version that does not start is
-never switched to and a line in Activity says why. The running one never fetches or builds code. Dev data never moves to the real one. Before deploying, ask the person where
+never switched to, one that crashes in its first minutes goes back to the old one, and a line in Activity says why. The
+box starts from Singular's prebuilt base image, so a build takes about a minute. The "Update Singular" workflow takes
+each new Singular (by default every merge to Singular's main) as a pull request that merges by itself once its checks
+pass. Merge your work and let it go live: never release or deploy by hand. The running one never fetches or builds code. Dev data never moves to the real one. Before deploying, ask the person where
 it should run, who should reach it, where backups go, and for a backup passphrase they keep themselves (they type it;
 it goes to `deploy` on standard input with `--passphrase-stdin`, never as a flag or in the chat).
 
@@ -210,7 +213,7 @@ join, agent, p, screen, account, api, live.
 A plugin's tables live in its own walled corner of the database: its own schema and role. It cannot see another
 plugin's tables; other plugins reach its data through its tools. Migrations only ever add (tables, columns,
 indexes). A step that removes or renames goes in its own, later file that starts with `-- second step`. Never edit a
-migration that has run: add a new file, numbered after the last (one that comes before a file already run is
+migration that has run (`check` fails on one changed since main): add a new file, numbered after the last (one that comes before a file already run is
 refused). A plugin's SQL may not make functions, triggers or temporary tables, and a statement runs at most 30 s.
 
 ```sql

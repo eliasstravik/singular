@@ -68,4 +68,6 @@ input, a host's secret variables), never into the repo or a command line.
 | `SINGULAR_APP_STARTERS` | Set by the app creator command. Points to the matching installed starter package. |
 | `SINGULAR_CODE_HOST` | Where plugins are fetched from (a mirror of the code host, or a stand-in in tests). |
 | `SINGULAR_BROWSE_URL` | Where Browse looks for plugins. Without it, Browse stays hidden. |
+| `SINGULAR_CHECK_BASE` | The commit `singular check` compares migrations with: one changed or removed since it fails the check. The checks workflow sets it to the pull request's base, or main before the push; unset, the pull request's base branch on GitHub, else `origin/HEAD`. |
+| `SINGULAR_UPDATE_TOKEN` | A repo secret for the "Update Singular" workflow: a GitHub App's token or a fine-grained token (Contents and Pull requests: read and write), so the pull request it opens runs its checks. |
 | `SINGULAR_TEST_DATABASE_URL` | Tests only: a Postgres server the real-database tests may make databases on. |

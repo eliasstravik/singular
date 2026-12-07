@@ -1,5 +1,6 @@
 // singular check: every plugin's manifest against its code, on a fresh throwaway database, then each plugin's
 // own checks. Nothing in the repo or in .singular/ changes.
+import { changedMigrations, checkBase } from "./migration-guard.ts"
 import { spawn } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
@@ -43,6 +44,7 @@ export async function checkRepo(root: string, only: string[] = []): Promise<Chec
     const out: PluginCheck[] = []
     const checked = new Map<string, PluginInfo>()
     const tools = loader.tools()
+    const base = checkBase(root)
     for (const p of loader.plugins()) {
       if (only.length && !only.includes(p.name)) continue
       const problems: string[] = []
@@ -64,6 +66,7 @@ export async function checkRepo(root: string, only: string[] = []): Promise<Chec
           if (t.input) problems.push(...schemaProblems(t.input, `${t.name} input`))
         }
         problems.push(...(await loader.checkLines(p)))
+        if (p.from === "repo") problems.push(...changedMigrations(root, p.sourceDir ?? p.dir, base))
         notes.push(...beyondRows(p.dir))
         notes.push(...sitePopups(p.dir))
       }

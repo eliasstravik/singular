@@ -1,0 +1,16 @@
+#!/bin/sh
+# Before a push: lint the changed files and check the types (tsgo, the native TypeScript), in a few seconds. Set up by
+# npm install (scripts/install-hooks.mjs). Skip once with git push --no-verify.
+set -e
+cd "$(git rev-parse --show-toplevel)"
+[ -x node_modules/.bin/tsgo ] || { echo "pre-push: run npm install first (no tsgo here)"; exit 1; }
+base=$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD~1 2>/dev/null || echo "")
+files=$( { [ -n "$base" ] && git diff --name-only --diff-filter=ACMR "$base" HEAD; git diff --name-only --diff-filter=ACMR HEAD; } | sort -u | grep -E '\.(ts|tsx|js|mjs|jsx)$' | while read -r f; do [ -f "$f" ] && echo "$f"; done || true)
+if [ -n "$files" ]; then
+  echo "pre-push: lint $(echo "$files" | wc -l | tr -d ' ') changed files"
+  # shellcheck disable=SC2086
+  node_modules/.bin/biome lint --diagnostic-level=error --no-errors-on-unmatched $files
+fi
+echo "pre-push: types"
+node_modules/.bin/tsgo -p tsconfig.json
+node_modules/.bin/tsgo -p packages/singular/ui/tsconfig.json

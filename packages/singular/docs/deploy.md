@@ -22,17 +22,24 @@ echo "$PASSPHRASE" | npx singular deploy --where this --reach private --backups 
 
 ## One box, built by CI
 
-Every repo has one `Dockerfile` (`singular new` writes it): Node, the Postgres tools for backups, the repo's packages
-and its code as of one commit. The same image runs on a machine you own and on any host, with settings only; the
+Every repo has one `Dockerfile` (`singular new` writes it): the repo's packages and its code as of one commit, on
+Singular's prebuilt base image (`ghcr.io/eliasstravik/singular-base:0.1`: Node, the plugin sandbox, the Postgres tools
+for backups, and npm's cache warmed with Singular, rebuilt on every merge to Singular's main). The packages install
+before the code is copied, so a change to the code alone reuses that layer: a build takes about a minute. A plugin
+that needs more of the system (Chrome, FFmpeg) adds one `RUN apt-get install` line under `FROM`. The same image runs on a machine you own and on any host, with settings only; the
 vault is the same image started with `SINGULAR_ROLE=vault`. The running app never fetches or builds code.
 
-A merge to main is the deploy. The checks workflow (`.github/workflows/checks.yml`) runs `singular check`, then builds
-the image and pushes it to GitHub's private container registry as `:main` and `:<commit>` (a private npm mirror's
+A merge to main is the deploy. The checks workflow (`.github/workflows/checks.yml`) runs `singular check` and, at the
+same time, builds the image and pushes it to GitHub's private container registry as `:<commit>`; once the checks pass
+it becomes `:main`. `singular check` also fails on a migration that changed or went away since the pull request's base
+(or main before the push): a migration that may have run already is never left for the live start to refuse (a private npm mirror's
 token, if the repo uses one, goes in as a build secret, never into the image). On a machine you own the updater, every minute,
 pulls `:main`; when it is new it takes a backup (read through before it counts; three failed tries and the update is
 refused), runs the migrations that only add (`singular migrate`; a file marked `-- second step`, and every one after
-it, waits), starts the new box beside the old one, checks that it answers, and only then switches; the second step
-runs as the new one takes over. A version that does not start is never switched to (Activity says so), and the one
+it, waits), starts the new box beside the old one, checks that it answers, and only then switches. It then watches the new one for its first three minutes
+(`WATCH_SECONDS` in the updater's settings): one that crashes (its box restarts) or stops answering three times in a
+row goes back to the old one at once, is never taken again, and Activity says why. Only then does the second step
+run. A version that does not start is never switched to (Activity says so), and the one
 before stays on the machine (`SINGULAR_IMAGE_BEFORE` in its `.env`): `singular rollback` switches back to it at once
 and holds the newer one until `singular rollback --resume`; it names the backup taken just before the update, for when
 the data has to go back too. Pulling a private image
@@ -44,6 +51,26 @@ everything that is the machine's own (the compose file, passwords, ports, data, 
 built there once when CI has not made one yet), starts the boxes (Singular, the vault, Postgres unless the small
 shape, a web proxy) that start again after a reboot, sets up the updater, and prints the address and a one-time owner
 link (30 minutes). The real one always asks for sign-in and starts with the plugins and no data: dev data never moves.
+
+## Following Singular's main
+
+Every merge to Singular's main is on the npm registry within minutes as a `next` build
+(`@eliasstravik/singular@<next patch>-next.<run>.<commit>`, dist-tag `next`); the stable releases (`latest`, last + 0.0.1)
+are batched and nobody waits for them. A repo follows main by default: its `.github/workflows/singular-update.yml`
+("Update Singular", written by `singular new`) hears of each new build (`singular-next`, or `singular-released` for a
+repo whose `FOLLOW` variable is `latest`; and every morning), runs `singular update`, runs `singular check` in that
+same job, and opens a pull request with auto-merge on. Merged, it goes live like any other merge.
+
+A pull request opened with a workflow's own `GITHUB_TOKEN` starts no workflows: GitHub shows its checks as waiting
+for approval (action_required). Give the repo a `SINGULAR_UPDATE_TOKEN` secret so the pull request's own checks run
+and a host that waits for checks (Railway's "Wait for CI") sees them: best a GitHub App's installation token (an app
+with Contents and Pull requests: read and write, installed on the repo; mint it in the job with
+`actions/create-github-app-token`), else a fine-grained personal token for that repo with the same two permissions.
+Turn on "Allow auto-merge" in the repo's settings. Without the token the checks still ran in the job that opened it.
+
+The framework repo tells an app repo of each build with a `repository_dispatch` (`singular-next` or
+`singular-released`, with the version). Wait on these events, never on a tight poll of GitHub's API: its rate
+limits stop every workflow of the account once spent.
 
 ## Several on one machine, private over https
 
@@ -128,7 +155,7 @@ aside every half minute, to go on where it stopped, on whichever box takes it ne
 | `singular backup` | one locked file with the database and the files, in the backup folder (also nightly at 02:00) |
 | `singular restore <file>` | first checks, with the real one still running, that the backup opens and reads through (`--check` does only that); then the real one stops, the database and files come back, it starts again; stored sign-ins read "sign in again" |
 | `singular rollback [--resume]` | back to the version before the last update at once; the newer one is held until `--resume` |
-| `singular update [version]` | the newest version on the npm registry (or the one named) into `package.json`, installed, committed with its changelog entries; merged to main, CI builds the box and the updater switches to it once it answers |
+| `singular update [version\|next]` | the newest version on the npm registry (or the one named; `next`: the build of the newest merge to Singular's main) into `package.json`, installed, committed with its changelog entries; merged to main, CI builds the box and the updater switches to it once it answers |
 | `singular owner-link` | a new one-time owner link, run where the repo is |
 | `singular safe [--off]` | start with only the base pack, to get back in after a bad plugin |
 | `singular revoke` | wipe every stored sign-in, and print where to change each key at its service |

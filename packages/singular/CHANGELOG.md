@@ -6,6 +6,16 @@ version once, by 0.0.1, and writes each entry from the merged pull requests' tit
 
 ## [Unreleased]
 
+- Merged means live in minutes: every merge to main is on npm at once as a `next` build, and a new repo's "Update
+  Singular" workflow takes each one as a pull request that runs its checks and merges by itself
+  (`SINGULAR_UPDATE_TOKEN` lets its own checks run). `singular update next` takes it by hand.
+- The box builds on a prebuilt base image (`ghcr.io/eliasstravik/singular-base:0.1`): only the repo's lockfile and code
+  are left to a build. An older repo's `Dockerfile` can be written again from `singular new`.
+- The repo's own application code is `"application-v1"` in singular.json, its pin taken at start: parallel pull requests
+  stop clashing on it. Code added from outside keeps its reviewed pin.
+- `singular check` fails on a migration changed or removed since the pull request's base, before the live start would.
+- The updater watches a new version for its first three minutes and goes back to the old one when it crashes.
+
 ## [0.1.22] - 2026-12-07
 
 - Automatic Singular releases (#16)

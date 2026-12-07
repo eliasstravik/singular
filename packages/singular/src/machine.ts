@@ -193,10 +193,12 @@ export async function updateCommand(root: string, want: string | undefined, opts
   const current = repoVersion(root) ?? readLock(root).base?.split("@").pop() ?? "0.0.0"
   const pkgFile = path.join(root, "package.json")
   const pkg = JSON.parse(fs.readFileSync(pkgFile, "utf8"))
-  let target = want
+  // "next" follows main: a build of every merge, published at once; "latest" (or nothing) the batched releases.
+  const channel = want === "next" || want === "latest" ? want : undefined
+  let target = channel ? undefined : want
   if (!target) {
     try {
-      target = await newestVersion(root)
+      target = await newestVersion(root, channel)
     } catch (e: any) {
       const why = String(e.stderr ?? e.message).trim().split("\n").find((l) => /E401|E403|E404|ENEEDAUTH|code/.test(l)) ?? String(e.stderr ?? e.message).trim().split("\n")[0]
       return { ok: false, message: `The package registry did not say which version is newest: ${why}. Check npm can reach it; a private mirror for ${brand.scope} also needs NODE_AUTH_TOKEN.` }

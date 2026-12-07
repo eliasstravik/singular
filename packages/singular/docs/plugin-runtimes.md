@@ -5,7 +5,7 @@ Start a compatible plugin with `npx singular plugin new feedback`. It creates a 
 | Manifest runtime | Production execution | Source of authority |
 | --- | --- | --- |
 | `portable-v1` | Fresh QuickJS/WASM in a supervised Linux process per call | Each tool lists narrowly defined host operations. |
-| `application-v1` | Normal Node application code, including startup, in the main deployment | A separate SHA-256 pin in the deployment repository covers the plugin files, npm lockfile and installed production dependency contents. |
+| `application-v1` | Normal Node application code, including startup, in the main deployment | The repo's own folder: `"application-v1"` in singular.json, hashed at start (its pull request is its review). Code added from outside: a separate SHA-256 pin in the deployment repository covers the plugin files, npm lockfile and installed production dependency contents. |
 | `node-v1` | Node in Bubblewrap | A Linux host that permits unprivileged user namespaces and the required mounts. Explicit Node mode requires this in dev too. |
 
 The base pack is part of the installed framework. Older manifests without a runtime keep the legacy Node contract. For those manifests in projects without a runtime policy, local dev may use Node permissions when Bubblewrap is unavailable. Production requires Bubblewrap for every Node plugin, including page-only plugins. A namespace denial rejects activation.
@@ -26,7 +26,14 @@ A new project's `singular.json` includes `"runtimes": {}`. Each unlisted non-bas
 }
 ```
 
-For application code, review all source files, bundled code and deployment dependencies. Set the manifest runtime to `application-v1`. From the deployment repo run `npx singular plugin pin ./app/website`. Copy the printed value into the map in a separately reviewed repo change. The command only reads files. Installing, updating, copying or approving a plugin never creates this pin. Changed source, lockfile or installed production dependency bytes require another review. Generate the pin on the deployment OS and architecture after installing its locked production dependencies. The loader imports a private snapshot so later edits cannot change lazy imports or page bundles in an active revision.
+The repo's own application code (a folder inside the repo that `singular.lock` does not list as added from outside,
+links not followed out of it) is listed as plain `"application-v1"`: `"./plugins/website": "application-v1"`. Its pull
+request is its review, so the snapshot's hash is taken at start (`singular audit` shows it) instead of committed. A
+committed pin covered the installed dependencies too, so every dependency bump changed it and parallel pull requests
+clashed on it while it added nothing the review had not. Code added from outside keeps its exact reviewed pin, and
+`"application-v1"` on it is refused.
+
+For application code added from outside, review all source files, bundled code and deployment dependencies. Set the manifest runtime to `application-v1`. From the deployment repo run `npx singular plugin pin ./app/website`. Copy the printed value into the map in a separately reviewed repo change. The command only reads files. Installing, updating, copying or approving a plugin never creates this pin. Changed source, lockfile or installed production dependency bytes require another review. Generate the pin on the deployment OS and architecture after installing its locked production dependencies. The loader imports a private snapshot so later edits cannot change lazy imports or page bundles in an active revision.
 
 Trusted code can use host files, settings, networking and the framework's privileged APIs. Its dependencies and everything it chooses to import are part of the trusted app. Keep local imports inside the pinned folder and install external packages through the reviewed lockfile. Symlinks and nested node_modules are rejected in the snapshot. Pack local or workspace dependencies into integrity-checked npm tarballs before pinning an app. Unlisted packages and links are refused. Each active app receives a private copy of its installed production dependencies (up to 512 MiB) and the currently running Singular framework API. Changes to the installation cannot change later imports in that activation. Install from the reviewed lockfile in an immutable deployment image. Put a site's existing pages, layouts, components, message files and tools together in that folder. Tool calls through Singular retain their authenticated person, sharing rules, agent approval policy and Activity hooks. Custom routes are full application code and must authenticate callers before offering protected operations.
 

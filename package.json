@@ -16,7 +16,8 @@
     "packages/create-singular/bin",
     "packages/create-singular/package.json",
     "packages/create-singular/LICENSE",
-    "packages/create-singular-app"
+    "packages/create-singular-app",
+    "scripts/install-hooks.mjs"
   ],
   "workspaces": [
     "packages/*"
@@ -27,14 +28,17 @@
   "scripts": {
     "gate": "SINGULAR_GATE=1 node --no-wasm-code-gc --import ./packages/singular/src/register.js --test packages/singular/test/packed.smoke.ts",
     "test": "node --no-wasm-code-gc --import ./packages/singular/src/register.js --test --test-concurrency=1 'test/**/*.test.ts' 'packages/*/test/**/*.test.ts'",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsgo -p tsconfig.json",
     "agent-plugin": "node --import ./packages/singular/src/register.js scripts/agent-plugin.ts",
     "lint": "biome lint --diagnostic-level=error --max-diagnostics=100 .",
-    "test:shard": "node scripts/test-shard.ts"
+    "test:shard": "node scripts/test-shard.ts",
+    "postinstall": "node scripts/install-hooks.mjs",
+    "typecheck:tsc": "tsc -p tsconfig.json"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
     "@types/node": "24.19.4",
+    "@typescript/native-preview": "7.0.0-dev.20260707.2",
     "typescript": "6.0.3"
   }
 }

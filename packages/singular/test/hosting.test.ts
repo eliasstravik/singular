@@ -397,10 +397,12 @@ test("deploy: the boxes (four, or three in the small shape), the image from CI, 
   const root = repo({ notes: notes() }, { people: true, extra: ["base:hosting"] })
   gitInit(root)
   try {
-    assert.match(dockerfile(root), /^FROM node:24-bookworm-slim/m)
-    assert.match(dockerfile(root), /install -y --no-install-recommends bubblewrap/, "the plugin sandbox is in the box")
+    assert.match(dockerfile(root), /^FROM ghcr\.io\/eliasstravik\/singular-base:0\.1$/m, "the box starts from the prebuilt base")
+    const base = fs.readFileSync(new URL("../../../docker/base/Dockerfile", import.meta.url), "utf8")
+    assert.match(base, /^FROM node:24-bookworm-slim/m)
+    assert.match(base, /install -y --no-install-recommends .*bubblewrap/, "the plugin sandbox is in the box")
+    assert.match(base, /postgresql-client-17/)
     assert.match(dockerfile(root), /^USER node$/m)
-    assert.match(dockerfile(root), /postgresql-client-17/)
     assert.match(dockerfile(root), /--mount=type=secret,id=npm,env=NODE_AUTH_TOKEN/, "the registry's token is a build secret, never in the image")
     assert.doesNotMatch(dockerfile(root), /ARG NODE_AUTH_TOKEN/)
     const lockPath = path.join(root, "package-lock.json")
@@ -424,11 +426,11 @@ test("deploy: the boxes (four, or three in the small shape), the image from CI, 
     // The small shape: the embedded database, no Postgres box.
     const small = (await deploy(root, { ...a, database: "embedded" }, { dryRun: true })).files!["compose.yaml"]!
     assert.doesNotMatch(small, /postgres:17|DATABASE_URL/)
-    // CI builds and pushes the image from main once the checks pass.
+    // CI builds the image from main beside the checks; it becomes :main only once they pass.
     const ci = dry.files![".github/workflows/checks.yml"]!
-    assert.match(ci, /needs: check/)
+    assert.match(ci, /needs: \[check, image\]/)
     assert.match(ci, /docker\/build-push-action/)
-    assert.match(ci, /:main,/)
+    assert.match(ci, /imagetools create -t "\$IMAGE:main"/)
     await assert.rejects(deploy(root, { ...a, image: "Not An Image!" }, { dryRun: true }), /not an image name/)
     await assert.rejects(deploy(root, { ...a, passphrase: "short" }), /at least 12 characters/)
     await assert.rejects(deploy(root, { ...a, timeZone: "Nowhere/Here" }), /not a time zone/)

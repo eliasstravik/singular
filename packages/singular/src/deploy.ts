@@ -86,27 +86,31 @@ function bundledInstall(root: string): boolean {
   })
 }
 
-export function dockerfile(root?: string, bundled = root ? bundledInstall(root) : false): string {
+/**
+ * The prebuilt base every box starts from: Node 24, tini, curl, git, util-linux, bubblewrap (the plugin sandbox), the
+ * Postgres tools for backups, a /data folder, and npm's cache warmed with Singular and its dependencies. Singular's own
+ * workflow (.github/workflows/base-image.yml) builds it from docker/base/Dockerfile on every merge to main and pushes
+ * it to GHCR as :0.1 (the line every app follows), :main and :<commit>. An app's box then only installs its own
+ * lockfile (from that cache) and copies its code: about a minute.
+ */
+export const BASE_IMAGE = "ghcr.io/eliasstravik/singular-base:0.1"
+
+export function dockerfile(root?: string, bundled = root ? bundledInstall(root) : false, vendor = root ? fs.existsSync(path.join(root, "vendor")) : false): string {
   return `# syntax=docker/dockerfile:1
 # ${brand.name}'s one box: the repo's packages and code as of the commit it was built from. CI builds it from every
-# merge to main and pushes it to the private container registry; the real one never builds or fetches code itself.
+# merge to main (or the host builds it from main); the real one never builds or fetches code itself. It starts from
+# ${brand.name}'s prebuilt base (Node, the plugin sandbox, the Postgres tools, npm's cache warmed with ${brand.name}), so
+# a build only installs this lockfile and copies the code. A plugin that needs more of the system (Chrome, FFmpeg):
+# add "RUN apt-get update && apt-get install -y --no-install-recommends chromium ffmpeg" under FROM.
 # The vault is the same image started with SINGULAR_ROLE=vault. Written by ${brand.command}.
-FROM node:24-bookworm-slim
-# Only Linux Node plugins need bubblewrap. Reading the deployment policy here executes no plugin code.
-COPY singular.json /tmp/singular-runtime-policy.json
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git tini util-linux \\
- && if node -e "const c=require('/tmp/singular-runtime-policy.json'); process.exit(!c.runtimes || Object.values(c.runtimes).includes('node-v1') ? 0 : 1)"; then apt-get install -y --no-install-recommends bubblewrap; fi \\
- && install -d /usr/share/postgresql-common/pgdg \\
- && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc \\
- && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list \\
- && apt-get update && apt-get install -y --no-install-recommends postgresql-client-17 \\
- && rm -rf /var/lib/apt/lists/*
+FROM ${BASE_IMAGE}
 WORKDIR /app/repo
-COPY . ./
-# ${bundled ? "Every package comes from the public registry or the repo itself." : "Private packages use a build secret for the registry token."}
+# The packages first: a change to the code alone reuses this layer.
+COPY package.json package-lock.json* .npmrc* ./
+${vendor ? "COPY vendor ./vendor\n" : ""}# ${bundled ? "Every package comes from the public registry or the repo itself." : "Private packages use a build secret for the registry token."}
 RUN${bundled ? "" : " --mount=type=secret,id=npm,env=NODE_AUTH_TOKEN"} \\
-    if [ -f package-lock.json ]; then npm ci --ignore-scripts --omit=dev --no-audit --no-fund; else npm install --ignore-scripts --omit=dev --no-audit --no-fund; fi \\
- && npm cache clean --force && mkdir -p /data && chmod 1777 /data
+    if [ -f package-lock.json ]; then npm ci --prefer-offline --ignore-scripts --omit=dev --no-audit --no-fund; else npm install --prefer-offline --ignore-scripts --omit=dev --no-audit --no-fund; fi
+COPY . ./
 ENV PATH=/app/repo/node_modules/.bin:$PATH NODE_ENV=production SINGULAR_DATA=/data
 USER node
 HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --retries=3 CMD node -e "fetch('http://127.0.0.1:'+(process.env.SINGULAR_PORT||process.env.PORT||3000)+'/_${brand.command}/ready').then(r => process.exit(r.ok || process.env.SINGULAR_ROLE === 'vault' ? 0 : 1), () => process.exit(process.env.SINGULAR_ROLE === 'vault' ? 0 : 1))"
@@ -368,7 +372,25 @@ if ! SINGULAR_DEFER_MIGRATIONS=1 dc up -d ${c} vault >> "$H/updater.log" 2>&1 ||
   dc up -d ${c} vault >> "$H/updater.log" 2>&1
   refuse "The new version started beside the old one but not on its own; the old one runs again."
 fi
-# Both health gates have passed. Only an accepted update can change existing data.
+# Both health gates have passed. Watch it for its first minutes before anything that removes runs: a version that
+# crashes (its box restarts) or stops answering three times in a row goes back to the old one, and Activity says why.
+box="$PROJECT-${c}-1"
+r0=$(docker inspect -f '{{.RestartCount}}' "$box" 2>/dev/null || echo 0)
+t=0; misses=0; crashed=""
+while [ $t -lt "\${WATCH_SECONDS:-180}" ]; do
+  sleep "\${WATCH_EVERY:-10}"; t=$((t + \${WATCH_EVERY:-10}))
+  r=$(docker inspect -f '{{.RestartCount}}' "$box" 2>/dev/null || echo 999)
+  [ "$r" -gt "$r0" ] && { crashed="it stopped and was restarted"; break; }
+  if answers "$box" 1; then misses=0; else misses=$((misses + 1)); fi
+  [ $misses -ge 3 ] && { crashed="it stopped answering"; break; }
+done
+if [ -n "$crashed" ]; then
+  docker logs --tail 40 "$box" >> "$H/updater.log" 2>&1
+  put SINGULAR_IMAGE "$old"
+  dc up -d ${c} vault >> "$H/updater.log" 2>&1
+  refuse "The new version crashed in its first minutes ($crashed); the old one runs again. The updater log has its last lines."
+fi
+# Only an accepted update can change existing data.
 put SINGULAR_IMAGE_BEFORE "$old"
 say "switched to $tag"
 if ! dc exec -T ${c} ${c} migrate --second-step >> "$H/updater.log" 2>&1; then

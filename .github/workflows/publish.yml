@@ -1,16 +1,84 @@
-# Publishes a tagged Singular release to the public npm registry, with provenance. See AGENTS.md, Releases.
+# Publishes Singular to the public npm registry, with provenance. See AGENTS.md, Releases.
 # A tag v<version> on main publishes the four packages at that version. npm's trusted publishing gives this workflow
 # short-lived credentials: no token is stored anywhere. release.yml starts it on the tag it pushed (workflow_dispatch
 # with --ref v<version>: a tag pushed with a workflow's own token starts nothing by itself).
+#
+# Every push to main that changes what ships also publishes a "next" build at once, without waiting for a release:
+# @eliasstravik/singular@<next patch>-next.<run>.<commit> under the dist-tag next, and tells the app repo
+# (singular-next). An app that follows main takes it straight away; stable releases stay batched by release.yml.
+# It lives here because npm trusts this one workflow file to publish.
 name: publish
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+    branches: [main]
+    paths:
+      - "packages/singular/**"
+      - "!packages/singular/test/**"
+      - "!packages/singular/CHANGELOG.md"
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  next:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: npm
+    concurrency:
+      group: next
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - run: npm ci --no-audit --no-fund
+      - name: The next build's version
+        id: v
+        run: |
+          cur=$(node -p 'require("./packages/singular/package.json").version')
+          v=$(node -e 'const [a,b,c]=process.argv[1].split("-")[0].split(".").map(Number);console.log(`${a}.${b}.${c+1}-next.${process.argv[2]}.${process.argv[3].slice(0,7)}`)' "$cur" "$GITHUB_RUN_NUMBER" "$GITHUB_SHA")
+          npm pkg set version="$v" -w packages/singular
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "::notice::next build $v"
+      - name: Publish it under next
+        env:
+          SINGULAR_RELEASE: "yes"
+        run: npm publish -w packages/singular --tag next --provenance --access public
+
+  next-notify:
+    needs: next
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Wait until npm lists it, then tell the app repo
+        env:
+          TOKEN: ${{ secrets.STRAVIK_TECHNOLOGIES_DISPATCH_TOKEN }}
+          V: ${{ needs.next.outputs.version }}
+        run: |
+          for i in $(seq 1 40); do
+            [ "$(npm view "@eliasstravik/singular@$V" version 2>/dev/null)" = "$V" ] && break
+            sleep 15
+          done
+          [ "$(npm view "@eliasstravik/singular@$V" version 2>/dev/null)" = "$V" ] || { echo "::error::npm still does not list $V"; exit 1; }
+          if [ -z "$TOKEN" ]; then echo "::warning::No STRAVIK_TECHNOLOGIES_DISPATCH_TOKEN secret: the app repo was not told of $V."; exit 0; fi
+          curl -fsS -X POST https://api.github.com/repos/eliasstravik/stravik-technologies/dispatches \
+            -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" \
+            -d "{\"event_type\":\"singular-next\",\"client_payload\":{\"version\":\"$V\"}}"
+          echo "told the app repo: singular-next $V"
+
   publish:
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: npm
@@ -52,6 +120,7 @@ jobs:
   # fine-grained one that reaches only that repo, with Contents: read and write (what repository_dispatch asks).
   notify:
     needs: publish
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

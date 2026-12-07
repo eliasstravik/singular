@@ -40,7 +40,7 @@ const checks = {
   ],
   "plugins.test.ts": ["the deployed app and its owner connector cannot change plugin code"],
   "hosting.test.ts": ["the server command issues a working key for an owner-created link"],
-  "updater-order.test.ts": ["the updater runs second steps only once the replacement answers"],
+  "updater-order.test.ts": ["the updater runs second steps only once the replacement answers, and goes back when it crashes early"],
   "storage.test.ts": ["a version tried beside the running one (the updater's candidate) runs only what adds: a second step waits until it has taken over"],
   "backup-stream.test.ts": [
     "backup archive and database restore use files on disk",
