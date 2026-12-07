@@ -1,6 +1,6 @@
 ---
 name: using-singular
-description: "How to use a Singular through its agent connection: search, execute (programs that call tools), show, approvals and refusals."
+description: "How to use a Singular through its agent connection: search, execute (programs that call tools), show, questions and refusals."
 ---
 
 # Using Singular through the connection
@@ -32,7 +32,7 @@ from a program in `execute`.
   `tools["my-plugin"].tool`). `console.log` goes to `logs`. A refused call throws an error with `code`, `message` and
   `detail`; uncaught, it is the answer. The program runs in a sandbox: no network, files or modules, at most 30
   seconds, 100 tool calls and 64 MB, and an answer past 24,000 characters is cut (return less).
-- `show({ view })`: put a screen in front of the person: Approvals (`"approvals"`), Plugins (`"plugins"`), a Settings
+- `show({ view })`: put a screen in front of the person: Plugins (`"plugins"`), a Settings
   section (`"members"`, `"accounts"`, `"system"`, `"activity"`, or `"settings"`), or one of a plugin's screens
   (`"notes"`, or `"notes.list"`). Where this chat shows screens, it is right there, with Expand for the whole
   Singular, and the person's clicks in it run as them. Where it cannot, you get a short text with a link: give the
@@ -46,14 +46,16 @@ Suggestions list). They run in that screen, as the person, and the person sees t
 tool in `execute`. No screen open: show one first. The plugin's own tools need no such name (`tools.suggestions.done(…)`),
 and an open screen reads again after any change you make, so the person sees your work as it happens.
 
-## Approvals
+## Sends, spends and deletes
 
-A tool that sends, spends or deletes does not run at once. In a program it answers `{ waitingForApproval: true, id,
-message }`, and `execute`'s answer lists it under `waitingForApproval`. The person answers it, never you: in the
-approval card the chat shows, or on their Approvals page at the address the answer
-gives (it is in their profile menu, with a count while something waits). No tool of yours answers an approval
-(the card's own button needs a key you never see). Once they say yes, Singular runs it itself, also if you are gone.
-Ask how it went with `execute({ code: 'approval("<id>")' })`.
+Every tool runs at once, as the person: nothing waits for a yes. So before a send, spend or delete they did not ask
+for, check with them in the chat first. Activity keeps a line for each.
+
+## Questions
+
+A tool may ask the person something it needs. Where this chat can ask, Singular asks there and the call goes on by
+itself. Else the call throws `needs_answer`, with `detail.question` as `{ key, question, fields }`: ask your person,
+then call it again with their answer, `tools.<plugin>.<tool>(input, { answers: { [key]: { field: value } } })`.
 
 ## Refusals
 
@@ -65,24 +67,22 @@ A tool call that does not run says why, with a code and words to act on:
 - `bad_input`: says which field is wrong.
 - `needs_sign_in`: an account needs signing in again, with a link.
 - `declined`: the person said no.
+- `needs_answer`: the tool asks the person something first (see Questions).
 - `failed_check`: the lines that failed (each failing check's name and its error), right after the message.
 - `too_long`, `too_big`, `too_many`: the program ran past the sandbox's time, memory or tool-call limit.
 
 ## The people
 
 Share and groups change through the Members plugin's tools (`members.share`, `members.share_add`,
-`members.group_make`, …), each waiting for the person's yes. Who gets in (invitations, roles, removing someone) is
+`members.group_make`, …). Who gets in (invitations, roles, removing someone) is
 never through an agent: the person does it in Settings, Members, in their own browser. Singular sends no email.
 
 ## Accounts
 
 Stored sign-ins to outside services live in the vault: you never see a key, and never ask a person for one in the
 chat. To add one, `tools.accounts.add({ title, kind, address })` in a program (kind `key`, `server` or `app`):
-it waits for the person's yes, with every address the key may go to on the card; then `approval(id)` gives the link
-for the person to open in the browser (once, 30 minutes) and sign in there.
+it gives a link for the person to open in the browser (once, 30 minutes) and sign in there. Only owners and admins
+add one for everyone.
 `accounts.list` shows which are signed in; `accounts.again` makes a new link for one that needs signing in again.
-
-`tools.approvals.list()` gives what waits for the person's yes (`waiting`), what they asked others for (`sent`) and
-what was answered in the last 90 days (`answered`); `tools.approvals.withdraw({ id })` takes back one they asked for.
 
 Plugin code changes happen in the team’s GitHub repository.

@@ -1,5 +1,5 @@
 // Triggers and Activity: a plugin's unwatched work (schedules, webhooks, events, long jobs in steps that survive a
-// restart, wait, and ask for a yes), run as its maker on the maker's one yes; and one Activity line for every change,
+// restart, and wait), run as its maker; and one Activity line for every change,
 // send, spend and delete.
 import assert from "node:assert/strict"
 import fs from "node:fs"
@@ -9,7 +9,6 @@ import { createHmac } from "node:crypto"
 import { describe, due, parseCron } from "../base/triggers/cron.ts"
 import { actsAs, duration, effectsOf, mayDo, type TriggersApi } from "../base/triggers/index.ts"
 import { signStandard } from "../base/triggers/signature.ts"
-import type { ApprovalsApi } from "../base/approvals/index.ts"
 import { plainWords } from "../base/activity/index.ts"
 import { serve } from "../src/dev.ts"
 import { BASE_ON } from "../src/new.ts"
@@ -40,17 +39,10 @@ async function dev(plugins: Record<string, Record<string, string>>, log: Log = (
     JSON.stringify(r.plugins.filter((p) => p.state !== "running")),
   )
   const triggers = loader.need<TriggersApi>("triggers")!
-  const approvals = loader.need<ApprovalsApi>("approvals")!
-  /** Say yes to every trigger waiting for one, as its maker on the machine. */
-  const yesToAll = async () => {
-    for (const a of await approvals.waiting()) if (a.kind === "Trigger") await approvals.answerOnMachine(a.id, true)
-  }
   return {
     root,
     loader,
     triggers,
-    approvals,
-    yesToAll,
     details: async (plugin: string) => (await loader.call("ui.details", { plugin }, OWNER)) as any,
     lines: async (words = "") => ((await loader.call("activity.list", { words }, OWNER)) as any).lines as { title: string; detail: string; ok: boolean }[],
     close: async () => {
@@ -73,7 +65,6 @@ test("a scheduled job runs while three thousand jobs wait on the ordinary queue"
     for (let offset = 0; offset < 3000; offset += 100) {
       await Promise.all(Array.from({ length: 100 }, (_, i) => queue.send("triggers", { id: `backlog-${offset + i}` })))
     }
-    await s.yesToAll()
     assert.equal((await s.triggers.list("notes", OWNER))[0]?.state, "On")
     const ends = Date.now() + 15_000
     let found = false
@@ -123,26 +114,17 @@ test("a schedule across a daylight-saving change fires once: a time that happens
   assert.deepEqual(runs("2026-03-28T22:00:00Z", "2026-03-29T04:00:00Z"), ["2026-03-29T01:30:00.000Z"])
 })
 
-test("a schedule runs as its maker only after their yes; a code change asks again", async () => {
+test("a schedule runs as its maker on its own; a code change takes effect at once", async () => {
   const s = await dev({ notes: { ...notes(), "triggers/morning.ts": daily() } })
   try {
     await Promise.all([s.triggers.settle(), s.triggers.settle()])
-    const asked = (await s.approvals.waiting()).filter((a) => a.kind === "Trigger")
-    assert.equal(asked.length, 1)
-    assert.equal(asked[0]!.title, "Let Morning note run on its own?")
-    assert.match(asked[0]!.about, /^Every weekday 09:00, it adds a note\. On its own it runs as you, with your rights/)
     let t = (await s.details("notes")).triggers
     assert.deepEqual(
       t.map((x: any) => [x.title, x.state]),
-      [["Morning note", "Needs a yes"]],
+      [["Morning note", "On"]],
     )
-    assert.match(t[0].line, /^Every weekday 09:00 · adds a note · waiting for your yes/)
+    assert.match(t[0].line, /^Every weekday 09:00 · adds a note · not run yet$/)
 
-    // No yes, no run.
-    await s.triggers.settle({ at: MONDAY_9 })
-    assert.equal(((await s.loader.call("notes.list", {}, OWNER)) as any[]).length, 1, "only the seed note")
-
-    await s.yesToAll()
     await s.triggers.settle({ at: new Date("2026-11-30T09:00:00Z") })
     assert.equal(((await s.loader.call("notes.list", {}, OWNER)) as any[]).length, 1, "10:00 is not on the schedule")
     await s.triggers.settle({ at: MONDAY_9 })
@@ -155,7 +137,7 @@ test("a schedule runs as its maker only after their yes; a code change asks agai
     )
     t = (await s.details("notes")).triggers
     assert.equal(t[0].state, "On")
-    assert.match(t[0].line, /You said yes today · last run today, 1 added$/)
+    assert.match(t[0].line, /last run today, 1 added$/)
 
     // The trigger's call is a line in Activity, and so is its run.
     const lines = await s.lines()
@@ -164,7 +146,6 @@ test("a schedule runs as its maker only after their yes; a code change asks agai
       JSON.stringify(lines),
     )
     assert.ok(lines.some((l) => l.title === "Morning note ran" && l.detail === "Notes · Edit · your trigger · 1 added"))
-    assert.ok(lines.some((l) => l.title === "You: said yes to the trigger Morning note" || /said yes to the trigger Morning note/.test(l.title)))
 
     // Switched off: its triggers stop.
     await s.loader.call("plugins.switch", { plugin: "notes", on: false }, OWNER)
@@ -174,21 +155,16 @@ test("a schedule runs as its maker only after their yes; a code change asks agai
     await s.loader.call("plugins.switch", { plugin: "notes", on: true }, OWNER)
     assert.equal(((await s.loader.call("notes.list", {}, OWNER)) as any[]).length, 2)
 
-    // A change to its code: a new yes, and the old question goes.
+    // A change to its code runs as it is: nothing waits for a yes.
     write(s.root, "plugins/notes", { "triggers/morning.ts": daily("Morning hello") })
     await s.loader.reload("notes")
     await s.triggers.settle()
-    const again = (await s.approvals.waiting()).filter((a) => a.kind === "Trigger")
-    assert.deepEqual(
-      again.map((a) => a.title),
-      ["Let Morning hello run on its own?"],
-    )
-    assert.equal((await s.details("notes")).triggers[0].state, "Needs a yes")
+    assert.equal((await s.details("notes")).triggers[0].state, "On")
     await s.triggers.settle({ at: new Date("2026-12-02T08:00:00Z") })
-    assert.equal(((await s.loader.call("notes.list", {}, OWNER)) as any[]).length, 2, "the new code waits for its yes")
-
-    // No tool gives the yes: an agent calling it is refused.
-    await assert.rejects(s.loader.call("triggers.approve", { plugin: "notes", trigger: "morning", hash: "x" }, OWNER, { via: "agent" }), /given by its maker on the Approvals page/)
+    assert.deepEqual(
+      ((await s.loader.call("notes.list", {}, OWNER)) as any[]).map((n) => n.text),
+      ["Order more flour", "Good morning", "Morning hello"],
+    )
   } finally {
     await s.close()
   }
@@ -220,7 +196,6 @@ export default tool({ does: "View", about: "Every step that ran.", run: (_i, ctx
   const s = await dev({ notes: { ...notes(), ...counted } })
   try {
     await s.triggers.settle()
-    await s.yesToAll()
     // Fails twice, then works: the first step ran once, the second three times.
     await s.loader.call("notes.go", { failures: 2 }, OWNER)
     await s.triggers.settle()
@@ -294,7 +269,6 @@ export default tool({ does: "Edit", about: "Go.", run: async (_i, ctx) => { awai
     let loader = await start()
     let triggers = loader.need<TriggersApi>("triggers")!
     await triggers.settle()
-    for (const a of await loader.need<ApprovalsApi>("approvals")!.waiting()) await loader.need<ApprovalsApi>("approvals")!.answerOnMachine(a.id, true)
     await loader.call("notes.go", {}, OWNER)
     await triggers.settle()
     const texts = async () => ((await loader.call("notes.list", {}, OWNER)) as any[]).map((n) => n.text)
@@ -312,40 +286,6 @@ export default tool({ does: "Edit", about: "Go.", run: async (_i, ctx) => { awai
     await loader.stop()
   } finally {
     rm(root)
-  }
-})
-
-test("a job waits for a person's yes, and goes on with their answer", async () => {
-  const plugin = {
-    ...notes(),
-    "triggers/ask.ts": `import { trigger } from "@eliasstravik/singular"
-export default trigger({ title: "Ask first", on: { event: "go" }, does: "Edit",
-  async run(job) {
-    const yes = await job.waitForYes("check", { title: "Add the note " + job.input.text + "?" })
-    if (yes) await job.step("add", () => job.call("notes.add", { text: job.input.text }))
-    return yes ? "added" : "not added"
-  } })
-`,
-    "tools/go.ts": `import { tool } from "@eliasstravik/singular"
-export default tool({ does: "Edit", about: "Go.", input: { type: "object", properties: { text: { type: "string" } } }, run: async (i, ctx) => { await ctx.emit!("go", i); return 1 } })
-`,
-  }
-  const s = await dev({ notes: plugin })
-  try {
-    await s.triggers.settle()
-    await s.yesToAll()
-    await s.loader.call("notes.go", { text: "yes please" }, OWNER)
-    await s.loader.call("notes.go", { text: "no thanks" }, OWNER)
-    await s.triggers.settle()
-    const asks = (await s.approvals.waiting()).filter((a) => a.tool === "triggers.yes")
-    assert.deepEqual(asks.map((a) => a.title).sort(), ["Add the note no thanks?", "Add the note yes please?"])
-    for (const a of asks) await s.approvals.answerOnMachine(a.id, a.title.includes("yes please"))
-    await s.triggers.settle({ hurry: true })
-    const texts = ((await s.loader.call("notes.list", {}, OWNER)) as any[]).map((n) => n.text)
-    assert.deepEqual(texts, ["Order more flour", "yes please"])
-    assert.ok((await s.lines()).some((l) => l.title === "You declined: add the note no thanks" && l.detail === "Triggers · Trigger · nothing changed"), JSON.stringify(await s.lines()))
-  } finally {
-    await s.close()
   }
 })
 
@@ -379,14 +319,12 @@ export default trigger({ title: "Stamp", on: { event: "go" }, does: "Edit",
     await pg.query("insert into plugin_members.members (id, email, name, role) values ('m_kaj', 'kaj@acme.example', 'Kaj', 'Member')")
     await pg.close()
     await s.loader.start()
-    // A new start gives Triggers and Approvals anew.
+    // A new start gives Triggers anew.
     const triggers = s.loader.need<TriggersApi>("triggers")!
-    const approvals = s.loader.need<ApprovalsApi>("approvals")!
     await s.loader.call("members.share_general", { plugin: "notes", general: "business" }, OWNER)
     await triggers.settle()
-    for (const a of await approvals.waiting()) if (a.kind === "Trigger") await approvals.answerOnMachine(a.id, true)
 
-    // Kaj's call tells the event: the job runs as Kaj, on the maker's yes to its code.
+    // Kaj's call tells the event: the job runs as Kaj.
     await s.loader.call("notes.go", {}, kaj)
     await triggers.settle()
     assert.deepEqual(await texts(), ["Order more flour", "by Kaj"])
@@ -395,7 +333,7 @@ export default trigger({ title: "Stamp", on: { event: "go" }, does: "Edit",
     let lines = await s.lines("Stamp")
     assert.ok(lines.some((l) => l.title === "Stamp ran" && l.detail === "Notes · Edit · your trigger · started by Kaj · stamped"), JSON.stringify(lines))
     let t = (await s.details("notes")).triggers[0]
-    assert.match(t.line, /You said yes today · last run today by Kaj, stamped$/, "the maker's yes and who ran it")
+    assert.match(t.line, /last run today by Kaj, stamped$/, "who ran it")
 
     // Run by hand: as the one who ran it.
     await s.loader.call("triggers.run", { plugin: "notes", trigger: "stamp" }, OWNER)
@@ -475,10 +413,6 @@ export default trigger({ title: "Signed with a time", on: { webhook: { header: "
     const send = (url: string, body: string, headers: Record<string, string>) => fetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body })
     const body = JSON.stringify({ amount: 120 })
 
-    // Before its yes: a good signature, but it is not taking webhooks.
-    assert.equal((await send(paid.address, body, signStandard(paid.secret, "msg_1", body))).status, 503)
-    await s.yesToAll()
-
     const unsigned = await send(paid.address, body, {})
     assert.equal(unsigned.status, 401)
     assert.match((await unsigned.json()).message, /not signed/)
@@ -552,7 +486,6 @@ export default tool({ does: "Edit", about: "Tidy.", run: async (_i, ctx) => { aw
   const s = await dev({ notes: sneaky })
   try {
     await s.triggers.settle()
-    await s.yesToAll()
     await s.loader.call("notes.tidy", {}, OWNER)
     await s.triggers.settle()
     const job = ((await s.loader.call("triggers.jobs", { plugin: "notes", trigger: "tidy" }, OWNER)) as any[])[0]
@@ -575,7 +508,7 @@ export default tool({ does: "Edit", about: "Tidy.", run: async (_i, ctx) => { aw
   }
 })
 
-test("a trigger may say it does several risky things: its yes names them all, and it does no more", async () => {
+test("a trigger may say it does several risky things: its line names them all, and it does no more", async () => {
   assert.deepEqual(effectsOf("Send"), ["Send"])
   assert.deepEqual(effectsOf(["Send", "Spend"]), ["Send", "Spend"])
   assert.deepEqual(effectsOf(["Spend", "Edit", "Send", "Spend"]), ["Send", "Spend"], "the usual order, no repeats, View and Edit left out")
@@ -618,10 +551,6 @@ export default trigger({ title: "Pay and send", on: { event: "never" }, does: ["
   const s = await dev({ notes: both })
   try {
     await s.triggers.settle()
-    const asked = (await s.approvals.waiting()).filter((a) => a.kind === "Trigger")
-    const about = Object.fromEntries(asked.map((a) => [a.title, a.about]))
-    assert.match(about["Let Reach out run on its own?"]!, /it looks up the boss and mails them\. At most it sends and spends\. On its own it runs as you/)
-    assert.match(about["Let Pay and send run on its own?"]!, /it sends and spends\. On its own it runs as you/)
     const list = (await s.loader.call("triggers.list", { plugin: "notes" }, OWNER)) as any[]
     assert.deepEqual(
       list.map((t) => [t.title, t.does]),
@@ -632,7 +561,6 @@ export default trigger({ title: "Pay and send", on: { event: "never" }, does: ["
     )
     assert.match(list[0].line, /· sends and spends ·/)
     assert.match(list[1].line, /· looks up the boss and mails them · at most it sends and spends ·/)
-    await s.yesToAll()
 
     await s.loader.call("notes.go", {}, OWNER)
     await s.triggers.settle()

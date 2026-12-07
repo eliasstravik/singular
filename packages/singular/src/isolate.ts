@@ -20,7 +20,7 @@ export type IsolateOpts = {
   name: string
   /** "os": inside the system's own sandbox (a server); "node": Node's permission switch only (dev). */
   wall: "os" | "node"
-  /** A wall opened by a permission the owner approved: its network ("network") stays the machine's. */
+  /** A wall opened by a permission the plugin's manifest names: its network ("network") stays the machine's. */
   open?: { network?: boolean }
   /** Tests only: leave out the second layer (Node's permission switch and the guards), to show the system's wall alone. */
   secondLayer?: false

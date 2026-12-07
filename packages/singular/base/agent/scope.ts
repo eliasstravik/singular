@@ -38,7 +38,7 @@ const ACCOUNTS = ["accounts.list", "accounts.check", "accounts.add", "accounts.a
 const ADMIN_TOOLS = ["activity.delete", "triggers.set_secret", "triggers.secret_page", "ui.business", "agent.event_hosts"]
 /** Building: changing a plugin's code, or which plugins run. */
 const BUILD = ["hosting.update", "plugins.browse", "plugins.look", "plugins.read_file", "plugins.versions", "plugins.write_file", "plugins.remove_file", "plugins.discard", "plugins.save", "plugins.add", "plugins.switch", "plugins.remove", "plugins.roll_back"]
-/** An approved client cannot delegate access or mint credentials, even when it acts as the owner. */
+/** A client cannot delegate access or mint credentials, even when it acts as the owner. */
 const DELEGATION = ["agent.make_link", "agent.make_key", "clients.make_key", "clients.permit"]
 
 export const isAdmin = (tool: string) => !PERSONAL.includes(tool) && !SHARING.includes(tool) && !ACCOUNTS.includes(tool) && (ADMIN_PLUGINS.includes(tool.split(".")[0]!) || ADMIN_TOOLS.includes(tool))
@@ -59,8 +59,8 @@ export function refused(s: Scope, tool: string, does: string): Refusal | undefin
 /** Whether this link may show this plugin's screens. */
 export const showsPlugin = (s: Scope, plugin: string) => !s.plugins || s.plugins.includes(plugin)
 
-/** The frame's own pages a narrow link may show: only Approvals. */
-export const showsPage = (s: Scope, page: string) => (!s.plugins && !s.tools) || page === "approvals"
+/** The frame's own pages a narrow link may show: none. */
+export const showsPage = (s: Scope, _page: string) => !s.plugins && !s.tools
 
 /** In a sentence: what it reaches. */
 export function describe(s: Scope): string {

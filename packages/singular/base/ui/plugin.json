@@ -1,6 +1,6 @@
 {
   "name": "ui",
   "title": "UI",
-  "about": "The screens: the frame (a sidebar that lists the plugins, a profile menu with Approvals, Plugins and Settings), the screen kit plugins draw with, the named places they add to, the sign-in pages, and screens in the chat with Expand.",
+  "about": "The screens: the frame (a sidebar that lists the plugins, a profile menu with Plugins and Settings), the screen kit plugins draw with, the named places they add to, the sign-in pages, and screens in the chat with Expand.",
   "main": "index.ts"
 }

@@ -32,7 +32,7 @@ const MOST_MS = 10 * 60_000
 /** Wrong codes one address may type on /pair in ten minutes. */
 const PAIR_TRIES = 10
 
-type Row = { name: string; kind: string; title: string; hash: string; approved_hash: string | null; approved_by: string | null; approved_at: Date | null; asking: string | null; asked_hash: string | null }
+type Row = { name: string; kind: string; title: string; hash: string }
 type DeviceRow = { id: string; client: string; name: string; place: string | null; paired_by: string; made_at: Date; seen_at: Date | null; push: any }
 
 const KIND_WORDS: Record<string, string> = { desktop: "desktop app", phone: "phone app", station: "station", connector: "connector", system: "system", tv: "TV app", extension: "browser extension", other: "client" }

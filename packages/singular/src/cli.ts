@@ -574,7 +574,6 @@ async function change(cmd: "add" | "remove", cwd: string, rest: string[], out: O
     out.print(`Would add from ${r.from}, pinned to ${String(r.commit).slice(0, 7)}${r.pack ? ` (the pack ${r.pack.title || r.repo})` : ""}:`)
     for (const p of r.plugins) out.print(`  ${p.name.padEnd(20)} ${p.title}: ${p.about} · ${p.parts} · reaches ${p.reaches}${p.here === "taken" ? " · a plugin here has this name already" : p.here === "update" ? " · here already: would update it" : ""}`)
   } else if (r?.wouldRun) out.print(`Would remove ${what}${data ? ", with its data and files" : "; its data would stay"}. Nothing changed.`)
-  else if (r?.waitingForApproval) out.print(`… ${r.message} (${r.id})`)
   else {
     out.print(`✓ ${r.message}`)
     for (const p of r.added ?? []) out.print(`  ${p.state === "running" ? "✓" : "✗"} ${p.name}${p.problem ? ` · ${p.problem}` : ""}`)
