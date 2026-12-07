@@ -6,6 +6,10 @@ version once, by 0.0.1, and writes each entry from the merged pull requests' tit
 
 ## [Unreleased]
 
+## [0.1.24] - 2026-12-07
+
+- Remove approvals completely (#23)
+
 - Approvals are gone: nothing waits for a person's yes. Singular signs people in and keeps roles, Share and read-only
   links; what a person and their agent do then is up to them, and Activity records it. No Approvals page, count, chat
   cards, `singular call approve`/`decline` or standing yeses. Triggers, clients and plugin permissions run once their
