@@ -243,7 +243,7 @@ export async function buildServer(plugin: string, dir: string, folder: "public" 
 import * as React from "react"
 import { renderToString } from "react-dom/server"
 export async function draw(a) {
-  if (a.info) return { revalidate: typeof P.revalidate === "number" ? P.revalidate : 0, sitemap: P.sitemap ?? null }
+  if (a.info) return { revalidate: typeof P.revalidate === "number" ? P.revalidate : 0, sitemap: P.sitemap ?? null, csp: P.csp ?? null }
   const data = typeof P.load === "function" ? await P.load({ params: a.params, user: a.user, url: a.url, call: a.call }) : null
   const meta = typeof P.meta === "function" ? await P.meta({ data, params: a.params }) : (P.meta ?? null)
   const props = { data: data ?? null, params: a.params, user: a.user, base: a.base, nav: a.nav, business: a.business, path: a.path }

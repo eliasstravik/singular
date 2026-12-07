@@ -14,6 +14,13 @@ export default function Home() { return <h1 className="text-3xl">Welcome to Acme
 `,
   "public/about.tsx": `export default function About() { return <p>We opened in 2019.</p> }
 `,
+  "public/book-a-call.tsx": `export const csp = { "frame-src": ["https://cal.example"], "script-src": ["https://cal.example/embed.js", "'unsafe-inline'"], "object-src": ["https://x.example"] }
+export default function Call() { return <p>Pick a time.</p> }
+`,
+  "public/og.txt": "a picture",
+  "public/fonts/sans.woff2": "a font",
+  "public/_secret.txt": "not served",
+  "public/notes.md": "not a file type the Site serves",
 })
 
 export const classes = (): Record<string, string> => ({
