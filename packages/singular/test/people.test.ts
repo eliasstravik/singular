@@ -82,19 +82,19 @@ test("the owner link, the second step, signing in and out", async () => {
     assert.equal(home.status, 200)
     assert.match(home.text, /id="singular-boot">\{"surface":"web","signedIn":true/)
     assert.deepEqual((await b.call("ui.frame")).result.me, { id: (await b.call("members.me")).result.id, name: "elias", role: "Owner", email: "elias@acme.example" })
-    assert.equal((await b.call("members.me")).result.agentAddress, `${s.address}/agent`)
+    assert.equal((await b.call("members.me")).result.agentAddress, `${s.address}/mcp`)
     // The link worked once.
     assert.match((await b.go(link)).text, /This link no longer works/)
 
     assert.equal((await b.go("/sign-in/out", {})).location, "/sign-in")
     assert.equal((await b.go("/")).location, "/sign-in")
     assert.match((await b.go("/sign-in", { email: "elias@acme.example", password: "wrong password!" })).text, /That email and password do not match/)
-    const in1 = await b.go("/sign-in", { email: "Elias@Acme.example", password: PW, next: "/agent/authorize?x=1" })
-    assert.equal(in1.location, "/sign-in/second?next=%2Fagent%2Fauthorize%3Fx%3D1")
+    const in1 = await b.go("/sign-in", { email: "Elias@Acme.example", password: PW, next: "/mcp/consent?x=1" })
+    assert.equal(in1.location, "/sign-in/second?next=%2Fmcp%2Fconsent%3Fx%3D1")
     assert.match((await b.go("/sign-in/second")).text, /Enter the 6 digits from your code app/)
     // A code works once: the one used at setup is refused, the next one is taken.
-    assert.match((await b.go("/sign-in/second", { code: codeAt(key, stepNow()), next: "/agent/authorize?x=1" })).text, /does not match/)
-    assert.equal((await b.go("/sign-in/second", { code: codeAt(key, stepNow() + 1), next: "/agent/authorize?x=1" })).location, "/agent/authorize?x=1")
+    assert.match((await b.go("/sign-in/second", { code: codeAt(key, stepNow()), next: "/mcp/consent?x=1" })).text, /does not match/)
+    assert.equal((await b.go("/sign-in/second", { code: codeAt(key, stepNow() + 1), next: "/mcp/consent?x=1" })).location, "/mcp/consent?x=1")
     // Somewhere else is not a place to go next.
     const b2 = new Browser(s.address)
     assert.match((await b2.go("/sign-in?next=//evil.example")).text, /Sign in to Acme/)

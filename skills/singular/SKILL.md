@@ -82,7 +82,7 @@ one folder `clients/<name>/` with a `client.json` (`search({ read: "docs/clients
 
 ## Use
 
-Each Singular serves its connection at `<address>/agent`. A chat app adds it as a remote tool server: the person says
+Each Singular serves its connection at `<address>/mcp`. A chat app adds it as a remote tool server: the person says
 yes once in the browser, and the agent is that person from then on. A coding agent in the repo uses `npx singular mcp`:
 it goes through the running dev, or starts dev itself, so the repo's files and every connection stay one copy.
 

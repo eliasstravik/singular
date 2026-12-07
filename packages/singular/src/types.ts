@@ -309,7 +309,7 @@ export type PluginCtx = {
   importFresh: (file: string, dir: string) => Promise<any>
   /** Run a Site page's server bundle in that plugin's own process: code() is asked for only when it has not got it. */
   draw: (plugin: string, key: string, code: () => Promise<string>, args: unknown) => Promise<any>
-  /** Answer web requests under an address ("/sign-in", "/agent"). The longest matching address wins. */
+  /** Answer web requests under an address ("/sign-in", "/mcp"). The longest matching address wins. */
   route: (prefix: string, handler: Handler) => void
   /** What the card shows when this tool asks its person first (asks in its definition), or undefined when it does not ask. */
   asking: (tool: string, input: unknown, person: Person) => Promise<Ask | undefined>

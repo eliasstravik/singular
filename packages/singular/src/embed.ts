@@ -24,8 +24,8 @@ export function embedOrigin(mode: string, address: string): string | undefined {
   return u.origin
 }
 
-/** The connection's address as a chat app is given it: the Singular's address and /agent. */
-export const connectionUrl = (address: string) => `${address.replace(/\/+$/, "")}/agent`
+/** The connection's address as a chat app is given it: the Singular's address and /mcp. */
+export const connectionUrl = (address: string) => `${address.replace(/\/+$/, "")}/mcp`
 
 /**
  * Claude's sandbox host for this connection: the first 32 hex characters of the SHA-256 of the connection's address,

@@ -437,7 +437,7 @@ test("key: a key for a script is tied to one agent link, shown once, kept as a h
     const server = await serve(loader, 0)
     const dashId = "--k" + "A".repeat(19)
     const send = (key: string, name: string, args: unknown) =>
-      fetch(`${server.address}/agent`, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) })
+      fetch(`${server.address}/mcp`, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) })
     try {
       const found = (await (await send(made.key, "search", { words: "" })).json()).result.structuredContent
       assert.ok(found.tools.some((t: any) => t.name === "notes.list"))
@@ -458,7 +458,7 @@ test("key: a key for a script is tied to one agent link, shown once, kept as a h
     await again.start()
     const s2 = await serve(again, 0)
     try {
-      const r = await fetch(`${s2.address}/agent`, { method: "POST", headers: { authorization: `Bearer ${made.key}`, "content-type": "application/json" }, body: "{}" })
+      const r = await fetch(`${s2.address}/mcp`, { method: "POST", headers: { authorization: `Bearer ${made.key}`, "content-type": "application/json" }, body: "{}" })
       assert.equal(r.status, 401, "revoked: refused at once")
     } finally {
       await s2.close()

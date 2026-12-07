@@ -30,7 +30,7 @@ async function dev(port: number) {
 }
 
 /** Where an agent app learns how to sign in, as it does: the resource's metadata, then its authorization server's. */
-async function discover(address: string, resource = `${address}/agent`) {
+async function discover(address: string, resource = `${address}/mcp`) {
   const prm = await (await fetch(`${new URL(resource).origin}/.well-known/oauth-protected-resource${new URL(resource).pathname}`)).json()
   const issuer = new URL(prm.authorization_servers[0])
   const as = await (await fetch(`${issuer.origin}/.well-known/oauth-authorization-server${issuer.pathname.replace(/\/$/, "")}`)).json()
@@ -45,13 +45,13 @@ async function connect(address: string, browser: Browser, name = "Test app") {
   assert.ok(reg.client_id, JSON.stringify(reg))
   const verifier = randomBytes(32).toString("base64url")
   const challenge = createHash("sha256").update(verifier).digest("base64url")
-  const q = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: "http://127.0.0.1:40001/callback", code_challenge: challenge, code_challenge_method: "S256", state: "xyz", resource: `${address}/agent` })
+  const q = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: "http://127.0.0.1:40001/callback", code_challenge: challenge, code_challenge_method: "S256", state: "xyz", resource: `${address}/mcp` })
   const consent = await walk(browser, `${as.authorization_endpoint}?${q}`)
   assert.equal(consent.status, 200, consent.at.href)
-  assert.equal(consent.at.pathname, "/agent/consent", consent.text.slice(0, 600))
+  assert.equal(consent.at.pathname, "/mcp/consent", consent.text.slice(0, 600))
   assert.match(consent.text, /Allow this connection to use .* as you/)
   assert.doesNotMatch(consent.text, /May build plugins|Only Notes|View only/)
-  const yes = await browser.go("/agent/consent", { oauth_query: consent.at.search.slice(1), answer: "allow" })
+  const yes = await browser.go("/mcp/consent", { oauth_query: consent.at.search.slice(1), answer: "allow" })
   assert.equal(yes.status, 303, yes.text)
   const back = new URL(yes.location)
   assert.equal(back.origin + back.pathname, "http://127.0.0.1:40001/callback", "an app on this computer may come back on another port")
@@ -64,7 +64,7 @@ async function connect(address: string, browser: Browser, name = "Test app") {
   assert.equal((await wrong.json()).error, "invalid_grant")
   // The code was used up by the wrong try: start again, right this time (the person is asked again).
   const again = await walk(browser, `${as.authorization_endpoint}?${q}`)
-  const yes2 = await browser.go("/agent/consent", { oauth_query: again.at.search.slice(1), answer: "allow" })
+  const yes2 = await browser.go("/mcp/consent", { oauth_query: again.at.search.slice(1), answer: "allow" })
   const code2 = new URL(yes2.location).searchParams.get("code")!
   const ok = await token({ grant_type: "authorization_code", code: code2, code_verifier: verifier, redirect_uri: back.origin + back.pathname, client_id: reg.client_id })
   assert.equal(ok.status, 200)
@@ -74,7 +74,7 @@ async function connect(address: string, browser: Browser, name = "Test app") {
 }
 
 const rpc = async (address: string, access: string, method: string, params: unknown = {}, id: number | null = 1) => {
-  const r = await fetch(`${address}/agent`, { method: "POST", headers: { authorization: `Bearer ${access}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", ...(id === null ? {} : { id }), method, params }) })
+  const r = await fetch(`${address}/mcp`, { method: "POST", headers: { authorization: `Bearer ${access}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", ...(id === null ? {} : { id }), method, params }) })
   return { status: r.status, body: r.status === 200 ? await r.json() : undefined, headers: r.headers }
 }
 const tool = async (address: string, access: string, name: string, args: unknown) => (await rpc(address, access, "tools/call", { name, arguments: args })).body.result
@@ -90,9 +90,9 @@ test("an agent app signs in once as its person and uses search, execute and show
   const s = await dev(4750)
   try {
     // Without signing in: told where to sign in, the standard way.
-    const none = await fetch(`${s.address}/agent`, { method: "POST", body: "{}" })
+    const none = await fetch(`${s.address}/mcp`, { method: "POST", body: "{}" })
     assert.equal(none.status, 401)
-    assert.equal(none.headers.get("www-authenticate"), `Bearer resource_metadata="${s.address}/.well-known/oauth-protected-resource/agent"`)
+    assert.equal(none.headers.get("www-authenticate"), `Bearer resource_metadata="${s.address}/.well-known/oauth-protected-resource/mcp"`)
     // The sign-in engine is the authorization server (Better Auth's OAuth provider, in Members).
     const { prm, as } = await discover(s.address)
     assert.deepEqual(prm.authorization_servers, [`${s.address}/sign-in/api`])
@@ -105,7 +105,7 @@ test("an agent app signs in once as its person and uses search, execute and show
     // An app elsewhere that named itself: "Let it in?" says where the sign-in goes back to, with a warning.
     {
       const reg = await (await fetch(as.registration_endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_name: "Claude", redirect_uris: ["https://app.elsewhere.example/cb"], token_endpoint_auth_method: "none" }) })).json()
-      const q = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: "https://app.elsewhere.example/cb", code_challenge: "x".repeat(43), code_challenge_method: "S256", state: "s", resource: `${s.address}/agent` })
+      const q = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: "https://app.elsewhere.example/cb", code_challenge: "x".repeat(43), code_challenge_method: "S256", state: "s", resource: `${s.address}/mcp` })
       const page = await walk(new Browser(s.address), `${as.authorization_endpoint}?${q}`)
       assert.match(page.text, /you go back to app\.elsewhere\.example\. The app gave itself its name/)
     }
@@ -120,11 +120,11 @@ test("an agent app signs in once as its person and uses search, execute and show
     assert.deepEqual(list.body.result.tools.map((x: any) => x.name), ["search", "execute", "show"], "an agent sees three tools")
     // A chat app that says it shows MCP Apps gets the page's own tools too, in its session.
     const connectAs = async (capabilities: unknown) => {
-      const r = await fetch(`${s.address}/agent`, { method: "POST", headers: { authorization: `Bearer ${t.access_token}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities, clientInfo: { name: "x", version: "1" } } }) })
+      const r = await fetch(`${s.address}/mcp`, { method: "POST", headers: { authorization: `Bearer ${t.access_token}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities, clientInfo: { name: "x", version: "1" } } }) })
       return r.headers.get("mcp-session-id")!
     }
     const listIn = async (session: string) => {
-      const r = await fetch(`${s.address}/agent`, { method: "POST", headers: { authorization: `Bearer ${t.access_token}`, "content-type": "application/json", "mcp-session-id": session }, body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }) })
+      const r = await fetch(`${s.address}/mcp`, { method: "POST", headers: { authorization: `Bearer ${t.access_token}`, "content-type": "application/json", "mcp-session-id": session }, body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }) })
       return r.status === 200 ? (await r.json()).result.tools.map((x: any) => x.name) : r.status
     }
     assert.deepEqual(await listIn(await connectAs({ extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } })), ["search", "execute", "show", "call", "screen", "answer", "opened", "next", "embed"])
@@ -277,7 +277,7 @@ test("an admin changes the app settings; demotion ends that authority in the ope
     const change = await run1(s.address, t.access_token, { tool: name, input: { name: "North Shop" } })
     assert.equal(change.isError, false, JSON.stringify(change.structuredContent))
     await s.loader.call("members.set_role", { member: email, role: "Member" }, owner)
-    const stale = await fetch(s.address + "/agent", { method: "POST", headers: { authorization: `Bearer ${t.access_token}`, "content-type": "application/json", "mcp-session-id": session }, body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "search", arguments: { words: name } } }) })
+    const stale = await fetch(s.address + "/mcp", { method: "POST", headers: { authorization: `Bearer ${t.access_token}`, "content-type": "application/json", "mcp-session-id": session }, body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "search", arguments: { words: name } } }) })
     assert.equal(stale.status, 200, "the current role applies inside the existing session")
     assert.ok(!(await stale.json()).result.structuredContent.tools.some((x: any) => x.name === name))
     const found = (await tool(s.address, t.access_token, "search", { words: name })).structuredContent
@@ -291,9 +291,9 @@ async function signIn(address: string, browser: Browser, o: { ticks?: string[]; 
   const { as } = await discover(address, o.resource)
   const reg = await (await fetch(as.registration_endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_name: o.name ?? "App", redirect_uris: ["http://127.0.0.1:33418/callback"], token_endpoint_auth_method: "none" }) })).json()
   const verifier = randomBytes(32).toString("base64url")
-  const q = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: "http://127.0.0.1:33418/callback", code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256", resource: o.resource ?? `${address}/agent` })
+  const q = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: "http://127.0.0.1:33418/callback", code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256", resource: o.resource ?? `${address}/mcp` })
   const page = await walk(browser, `${as.authorization_endpoint}?${q}`)
-  const yes = await browser.go("/agent/consent", { oauth_query: page.at.search.slice(1), ...Object.fromEntries((o.ticks ?? []).map((t) => [t, "yes"])), answer: "allow" })
+  const yes = await browser.go("/mcp/consent", { oauth_query: page.at.search.slice(1), ...Object.fromEntries((o.ticks ?? []).map((t) => [t, "yes"])), answer: "allow" })
   const code = new URL(yes.location).searchParams.get("code")!
   const r = await fetch(as.token_endpoint, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "authorization_code", code, code_verifier: verifier, redirect_uri: "http://127.0.0.1:33418/callback", client_id: reg.client_id }) })
   return { page: page.text, ...((await r.json()) as { access_token: string; refresh_token: string }) }
@@ -312,13 +312,13 @@ test("one consent uses the app as the person, even with old form fields; revokin
   const server = await serve(loader, 4770)
   const at = server.address
   const b = new Browser(at)
-  const execute = async (access: string, code: string, path = "/agent") => {
+  const execute = async (access: string, code: string, path = "/mcp") => {
     const r = await fetch(`${at}${path}`, { method: "POST", headers: { authorization: `Bearer ${access}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "execute", arguments: { code } } }) })
     if (r.status !== 200) return { status: r.status }
     const x = (await r.json()).result
     return x.isError ? x.structuredContent : x.structuredContent.result
   }
-  const names = async (access: string, path = "/agent") => {
+  const names = async (access: string, path = "/mcp") => {
     const r = await fetch(`${at}${path}`, { method: "POST", headers: { authorization: `Bearer ${access}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "search", arguments: { words: "" } } }) })
     const x = (await r.json()).result.structuredContent
     return { tools: x.tools.map((t: any) => t.name).sort(), screens: x.screens.map((s: any) => s.view) }
@@ -335,21 +335,21 @@ test("one consent uses the app as the person, even with old form fields; revokin
     assert.equal(await execute(wide.access_token, `async () => tools.crm.add()`), "added")
     const made = (await b.call("agent.make_link", { name: "Office VM" })) as any
     assert.ok(made.ok, made.message)
-    assert.equal(made.result.address, `${at}/agent/l/${made.result.id}`)
+    assert.equal(made.result.address, `${at}/mcp/l/${made.result.id}`)
     const meta = await fetch(made.result.address, { method: "POST", body: "{}" })
     assert.equal(meta.status, 401)
-    assert.match(meta.headers.get("www-authenticate")!, new RegExp(`/.well-known/oauth-protected-resource/agent/l/${made.result.id}`))
-    const pr = await (await fetch(`${at}/.well-known/oauth-protected-resource/agent/l/${made.result.id}`)).json()
+    assert.match(meta.headers.get("www-authenticate")!, new RegExp(`/.well-known/oauth-protected-resource/mcp/l/${made.result.id}`))
+    const pr = await (await fetch(`${at}/.well-known/oauth-protected-resource/mcp/l/${made.result.id}`)).json()
     assert.equal(pr.resource, made.result.address)
     const office = await signIn(at, b, { resource: made.result.address, name: "Office agent" })
     assert.match(office.page, /Allow this connection/)
     assert.doesNotMatch(office.page, /Only Notes/, "a named link has no choices")
-    const path = `/agent/l/${made.result.id}`
+    const path = `/mcp/l/${made.result.id}`
     assert.deepEqual((await names(office.access_token, path)).tools, all.tools)
     assert.equal(await execute(office.access_token, `async () => tools.crm.count()`, path), 3)
     assert.equal(await execute(office.access_token, `async () => tools.crm.add()`, path), "added")
     // Its token at another link's address: sign in again, there.
-    assert.equal((await execute(office.access_token, `async () => 1`, "/agent/l/l_someoneelse")).status, 401)
+    assert.equal((await execute(office.access_token, `async () => 1`, "/mcp/l/l_someoneelse")).status, 401)
     // The narrow sign-in at the named link's address is refused too.
     assert.equal((await execute(narrow.access_token, `async () => 1`, path)).status, 401)
 
@@ -667,12 +667,12 @@ test("an app may name itself by its client ID document instead of registering; t
     doc = { client_id: id, client_name: "Doc app", redirect_uris: ["http://127.0.0.1:33418/callback"], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] }
     const browser = new Browser(s.address)
     const verifier = randomBytes(32).toString("base64url")
-    const q = new URLSearchParams({ response_type: "code", client_id: id, redirect_uri: "http://127.0.0.1:33418/callback", code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256", state: "s", resource: `${s.address}/agent` })
+    const q = new URLSearchParams({ response_type: "code", client_id: id, redirect_uri: "http://127.0.0.1:33418/callback", code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256", state: "s", resource: `${s.address}/mcp` })
     const consent = await walk(browser, `${as.authorization_endpoint}?${q}`)
     assert.equal(consent.status, 200, consent.text.slice(0, 400))
     assert.match(consent.text, /Doc app \(app\.example\) will act as You/, "named with its host: a document cannot pass for another app")
     assert.ok(reads >= 1, "read through the vault, from the stand-in")
-    const yes = await browser.go("/agent/consent", { oauth_query: consent.at.search.slice(1), answer: "allow" })
+    const yes = await browser.go("/mcp/consent", { oauth_query: consent.at.search.slice(1), answer: "allow" })
     const code = new URL(yes.location).searchParams.get("code")!
     const tokens = await (await fetch(as.token_endpoint, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "authorization_code", code, code_verifier: verifier, redirect_uri: "http://127.0.0.1:33418/callback", client_id: id }) })).json()
     assert.equal(tokens.token_type, "Bearer")

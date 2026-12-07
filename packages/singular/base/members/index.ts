@@ -55,8 +55,6 @@ export type AgentSignInApi = {
   /** Whose an agent app's token, or a script's key, is, and the link it goes through. */
   grantLive: (member: string, id: string, key: boolean) => Promise<boolean>
   grant: (bearer: string) => Promise<AgentGrant | undefined>
-  /** Serve one of the engine's agent addresses (the token, registering) for an address agent apps knew before. */
-  serve: (req: http.IncomingMessage, res: http.ServerResponse, path: "/oauth2/token" | "/oauth2/register") => Promise<boolean>
   /** The engine asks the person to sign in: on to the sign-in (or the second step), then back to the authorization. */
   signInFirst: (req: http.IncomingMessage, res: http.ServerResponse, authorize: string) => Promise<boolean>
   /** The person on the "Let it in?" page, when signed in all the way. */
@@ -246,7 +244,6 @@ export default plugin({
            where a.id = $1 and a."userId" = $2 and a.revoked is null and a."expiresAt" > now()
            and (a."refreshId" is null or (r.id is not null and r.revoked is null))`, [id, member])),
       grant: (bearer) => engine.agentGrant(bearer),
-      serve: (req, res, path) => agentDoor(req, res, path),
       signInFirst: async (req, res, authorize) => {
         const to = backTo(authorize)
         const s = await sessionOf(req)
@@ -294,7 +291,7 @@ export default plugin({
     // Where an agent app finds how to sign in: the engine, as an authorization server (RFC 8414). At the root too, for
     // apps that look there.
     ctx.route("/.well-known/oauth-authorization-server", async (req, res, url) => {
-      if (req.method !== "GET" || !["/.well-known/oauth-authorization-server", "/.well-known/oauth-authorization-server/sign-in/api", "/.well-known/oauth-authorization-server/agent"].includes(url.pathname)) return false
+      if (req.method !== "GET" || !["/.well-known/oauth-authorization-server", "/.well-known/oauth-authorization-server/sign-in/api", "/.well-known/oauth-authorization-server/mcp"].includes(url.pathname)) return false
       return agentDoor(req, res, "/.well-known/oauth-authorization-server")
     })
 
@@ -590,7 +587,7 @@ export default plugin({
           const r = await engine.webAuth(new Request(new URL(req.url ?? path, ctx.address()), { method: "GET", headers }))
           if (r.status >= 400 && /json/.test(r.headers.get("content-type") ?? "")) {
             const e = (await r.json().catch(() => ({}))) as { error?: string; error_description?: string }
-            return redirect(res, `/agent/error?${new URLSearchParams({ error: String(e.error ?? "invalid_request"), error_description: String(e.error_description ?? "") })}`)
+            return redirect(res, `/mcp/error?${new URLSearchParams({ error: String(e.error ?? "invalid_request"), error_description: String(e.error_description ?? "") })}`)
           }
           const out: Record<string, string | string[]> = {}
           r.headers.forEach((v, k) => {

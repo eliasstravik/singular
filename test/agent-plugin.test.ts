@@ -89,8 +89,8 @@ test("the agent plugin is written once in the shared format and repacked for the
   }
   // A team's copy points at its own Singular's address.
   const team = repack(shared, "https://acme.example/") as any
-  assert.deepEqual(team["mcp.json"].mcpServers.singular, { type: "streamable-http", url: "https://acme.example/agent" })
-  assert.deepEqual(team[".mcp.json"].mcpServers.singular, { type: "http", url: "https://acme.example/agent" })
+  assert.deepEqual(team["mcp.json"].mcpServers.singular, { type: "streamable-http", url: "https://acme.example/mcp" })
+  assert.deepEqual(team[".mcp.json"].mcpServers.singular, { type: "http", url: "https://acme.example/mcp" })
 })
 
 test("every file says Singular: the old name is left only in the frozen history and where a doc says it was renamed", () => {

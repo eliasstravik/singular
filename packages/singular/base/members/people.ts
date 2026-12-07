@@ -476,7 +476,7 @@ export class People {
       passkeys: passkeys.map((k: any) => ({ name: k.name || "A passkey", made: new Date(k.createdAt ?? Date.now()).toISOString() })),
       signedIn: sessions.map((s: any) => ({ device: s.device || "A browser", lastSeen: new Date(s.seen_at).toISOString() })),
       agents,
-      agentAddress: `${this.env.address()}/agent`,
+      agentAddress: `${this.env.address()}/mcp`,
     }
   }
 

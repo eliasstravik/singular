@@ -1,5 +1,5 @@
 // The agent connection on the official MCP SDK: its Server answers every message (start, tools, resources, the events
-// extension), its Streamable HTTP transport serves /agent (and dev's local /_singular/mcp), and its stdio transport
+// extension), its Streamable HTTP transport serves /mcp (and dev's local /_singular/mcp), and its stdio transport
 // serves `singular mcp`. What each tool does stays in index.ts; this file is only the protocol.
 import { logActor } from "../../src/logline.ts"
 import type http from "node:http"

@@ -29,18 +29,18 @@ async function setup(port: number) {
 }
 
 const rpc = async (address: string, token: string, method: string, params: unknown = {}, id: number | null = 1) => {
-  const r = await fetch(`${address}/account/agent`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", ...(id === null ? {} : { id }), method, params }) })
+  const r = await fetch(`${address}/account/mcp`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", ...(id === null ? {} : { id }), method, params }) })
   return { status: r.status, body: r.status === 200 ? await r.json() : undefined }
 }
 const execute = async (address: string, token: string, code: string) => (await rpc(address, token, "tools/call", { name: "execute", arguments: { code } })).body.result
 
 /** An agent app signing in as the person in this browser, the way MCP asks: discovery, registration, PKCE, a yes. */
 async function connect(address: string, b: Browser) {
-  const none = await fetch(`${address}/account/agent`, { method: "POST", body: "{}" })
+  const none = await fetch(`${address}/account/mcp`, { method: "POST", body: "{}" })
   assert.equal(none.status, 401)
   const meta = /resource_metadata="([^"]+)"/.exec(none.headers.get("www-authenticate") ?? "")![1]!
   const pr = await (await fetch(meta)).json()
-  assert.equal(pr.resource, `${address}/account/agent`)
+  assert.equal(pr.resource, `${address}/account/mcp`)
   const issuer = pr.authorization_servers[0] as string
   const as = await (await fetch(`${new URL(issuer).origin}/.well-known/oauth-authorization-server${new URL(issuer).pathname}`)).json()
   assert.equal(as.issuer, issuer)
@@ -60,13 +60,13 @@ async function connect(address: string, b: Browser) {
     return x
   }
   let r = await go(`${as.authorization_endpoint.replace(address, "")}?${q}`)
-  for (let i = 0; i < 4 && r.status >= 300 && r.status < 400 && !r.location.includes("/account/agent/consent"); i++) r = await go(r.location.replace(address, ""))
-  assert.match(r.location, /\/account\/agent\/consent\?/, `${r.status} ${r.location} ${r.text.slice(0, 300)}`)
+  for (let i = 0; i < 4 && r.status >= 300 && r.status < 400 && !r.location.includes("/account/mcp/consent"); i++) r = await go(r.location.replace(address, ""))
+  assert.match(r.location, /\/account\/mcp\/consent\?/, `${r.status} ${r.location} ${r.text.slice(0, 300)}`)
   const page = await b.go(r.location.replace(address, ""))
   assert.match(page.text, /Allow this connection to use .* as you/)
   const oauthQuery = /name="oauth_query" value="([^"]+)"/.exec(page.text)?.[1]?.replace(/&amp;/g, "&")
   assert.ok(oauthQuery, page.text.slice(0, 500))
-  const yes = await b.go("/account/agent/consent", { accept: "yes", oauth_query: oauthQuery })
+  const yes = await b.go("/account/mcp/consent", { accept: "yes", oauth_query: oauthQuery })
   assert.equal(yes.status, 302, yes.text.slice(0, 300))
   const back = new URL(yes.location)
   assert.equal(back.searchParams.get("state"), "s1")
@@ -114,7 +114,7 @@ test("a user's own agent signs in as them and sees only the tools opened to user
     await s.loader.call("users.block", { user: "anna@example.com" }, DEV_OWNER)
     assert.equal((await rpc(s.address, t.access_token, "tools/list")).status, 401)
     const other = await connect(s.address, bo)
-    assert.equal((await bo.go("/account/agent/disconnect", { client: other.client })).status, 303)
+    assert.equal((await bo.go("/account/mcp/disconnect", { client: other.client })).status, 303)
     assert.equal((await rpc(s.address, other.access_token, "tools/list")).status, 401)
   } finally {
     await s.close()

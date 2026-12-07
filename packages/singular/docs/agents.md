@@ -32,16 +32,16 @@ Tool servers an account wraps (`wraps/`) are reached with the same SDK's client,
 
 ## The connection
 
-`<address>/agent`, the standard MCP connection (Streamable HTTP; `singular mcp` on standard input and output), built on
+`<address>/mcp`, the standard MCP connection (Streamable HTTP; `singular mcp` on standard input and output), built on
 the official MCP SDK. The agent app registers itself, or names itself by its client ID document (an https address
 whose small JSON page gives its name and return addresses; the sign-in page shows that host beside the name), and its
 person says yes once in the browser (OAuth 2.1 with PKCE);
 the sign-in engine (Better Auth's OAuth provider, the same one Members and Users sign in with) is the authorization
 server at `<address>/sign-in/api` (its metadata also at `<address>/.well-known/oauth-authorization-server`), and
-`/agent` is the protected resource. Tokens are opaque and kept only as hashes; each sign-in's consent names its agent
+`/mcp` is the protected resource. Tokens are opaque and kept only as hashes; each sign-in's consent names its agent
 link, so every token carries what it may reach. A script's key (`tools.agent.make_key`) is the engine's API key, tied
-to one link. The older addresses `/agent/register`, `/agent/authorize` and `/agent/token` still answer, from the engine;
-from then on the agent is that person: same role, shares and approvals. An agent sees three tools, the Code Mode
+to one link.
+From then on the agent is that person: same role, shares and approvals. An agent sees three tools, the Code Mode
 way: `search`, `execute` and `show`. Every other tool is a plugin's, found with `search` (as a typed function:
 `tools.notes.add(input: { text: string })`) and called from a program in `execute`. A send, spend or delete waits for the person's
 yes, every time; no tool answers an approval. The one exception is a standing yes the person gave themselves.
@@ -71,7 +71,7 @@ shared plugins and record permissions apply to searches, calls and screens. Huma
 Old grants keep their existing limits. Code changes go through the team’s GitHub repository.
 
 A named link for a machine can be made with `tools.agent.make_link({ name, days })`. Its address is
-`<address>/agent/l/<id>`. The person using it signs in with their own account.
+`<address>/mcp/l/<id>`. The person using it signs in with their own account.
 
 `tools.agent.connections()` lists each agent app signed in (its link, what it reaches, its last use) and the links
 made ahead; `tools.agent.revoke({ connection })` ends one app's sign-in at once, `tools.agent.revoke({ link })` a link
@@ -233,7 +233,7 @@ one trip (`screen` with `others`), so a move between its tabs asks the chat app 
 A Singular deployed with a real https address (not an IP or a private name) can open its own site inside the
 expanded page instead of drawing the screens itself: the page's resource names the site as the one frame it may hold
 (`_meta.ui.csp.frameDomains`) and asks for Claude's sandbox host for this connection (`_meta.ui.domain`: the first 32
-hex characters of the SHA-256 of `<address>/agent`, then `.claudemcpcontent.com`). The site's pages then let that host
+hex characters of the SHA-256 of `<address>/mcp`, then `.claudemcpcontent.com`). The site's pages then let that host
 and `https://claude.ai`, and only them, frame them (`Content-Security-Policy: frame-ancestors`). On Expand the page asks
 for a one-time sign-in (`embed`, given to the page in `_meta`, never in the agent's text; a minute, used once), frames
 `<address>/_ui/embed` and hands it the sign-in by message to that origin alone; the site trades it for a session of
@@ -245,7 +245,7 @@ a custom connector in an organization where Claude offers sites in views, after 
 conversation. Everywhere else (a computer's dev, other chat apps, a chat app that does not allow it) the frame never
 answers and the page draws the screens itself, as before.
 
-To try it in Claude: on a deployed Singular with a real https address, add `<address>/agent` (exactly so: the sandbox
+To try it in Claude: on a deployed Singular with a real https address, add `<address>/mcp` (exactly so: the sandbox
 host is worked out from it) as a custom connector (claude.ai, Customize, Connectors, Add custom connector; a Team or
 Enterprise owner adds it under Organization settings), sign in once, and ask "show me my approvals". A screen's tools
 need Claude on the web with chat and Cowork in one, and a remote connector. On a computer where a business's repo is,

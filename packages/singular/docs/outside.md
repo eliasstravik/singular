@@ -82,7 +82,7 @@ screens read again by themselves when anyone changes something. Between several 
 
 ## A user's own agent
 
-A user connects their agent app to `https://<site>/account/agent`. The app finds how to sign in by itself
+A user connects their agent app to `https://<site>/account/mcp`. The app finds how to sign in by itself
 (OAuth 2.1 with PKCE, as MCP asks), the user signs in with their code and says yes on a page, and the agent gets the
 same three tools as a member's (`search`, `execute`, `show`) with only the tools opened to users, as that user, on
 their own rows. Blocking or erasing the user ends it at once.

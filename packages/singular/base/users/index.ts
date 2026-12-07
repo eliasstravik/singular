@@ -143,15 +143,15 @@ export default plugin({
           oauthProvider({
             disableJwtPlugin: true,
             storeTokens: "hashed",
-            loginPage: "/account/agent/sign-in",
-            consentPage: "/account/agent/consent",
+            loginPage: "/account/mcp/sign-in",
+            consentPage: "/account/mcp/consent",
             allowDynamicClientRegistration: true,
             allowUnauthenticatedClientRegistration: true,
             scopes: ["openid", "profile", "email", "offline_access"],
-            resources: [`${at}/account/agent`],
+            resources: [`${at}/account/mcp`],
             // Every app that registers may reach this one door: the Site's agent door, nothing else.
-            clientRegistrationDefaultResources: [`${at}/account/agent`],
-            clientRegistrationAllowedResources: [`${at}/account/agent`],
+            clientRegistrationDefaultResources: [`${at}/account/mcp`],
+            clientRegistrationAllowedResources: [`${at}/account/mcp`],
             // An agent app on the person's own computer comes back to 127.0.0.1 or localhost, over http.
             allowInsecureRedirectUri: (u: URL) => ["127.0.0.1", "localhost", "[::1]"].includes(u.hostname),
           } as any),
@@ -335,7 +335,7 @@ export default plugin({
         `select a.id, a."userId", a.resources from "oauthAccessToken" a left join "oauthRefreshToken" r on r.id = a."refreshId"
          where a.token = $1 and a.revoked is null and a."expiresAt" > now()
            and (a."refreshId" is null or (r.id is not null and r.revoked is null))`, [token])
-      const who = grant?.resources?.includes(`${siteAddress()}/account/agent`) ? await person(grant.userId) : undefined
+      const who = grant?.resources?.includes(`${siteAddress()}/account/mcp`) ? await person(grant.userId) : undefined
       return who && grant ? { person: who, id: grant.id } : undefined
 
     }
@@ -353,9 +353,9 @@ export default plugin({
     }
     // Where an agent app finds how to sign in: this Site's door, and the engine that signs people in.
     ctx.route("/.well-known/oauth-protected-resource/account", async (req, res, url) => {
-      if (req.method !== "GET" || url.pathname !== "/.well-known/oauth-protected-resource/account/agent") return false
+      if (req.method !== "GET" || url.pathname !== "/.well-known/oauth-protected-resource/account/mcp") return false
       const at = siteAddress()
-      return sendJson(res, 200, { resource: `${at}/account/agent`, authorization_servers: [`${at}/account/api`], scopes_supported: ["openid", "profile", "email", "offline_access"], bearer_methods_supported: ["header"], resource_name: `${business()}, as you` }, { "access-control-allow-origin": "*" })
+      return sendJson(res, 200, { resource: `${at}/account/mcp`, authorization_servers: [`${at}/account/api`], scopes_supported: ["openid", "profile", "email", "offline_access"], bearer_methods_supported: ["header"], resource_name: `${business()}, as you` }, { "access-control-allow-origin": "*" })
     })
     ctx.route("/.well-known/oauth-authorization-server/account", async (req, res, url) => {
       if (req.method !== "GET" || url.pathname !== "/.well-known/oauth-authorization-server/account/api") return false
@@ -513,7 +513,7 @@ export default plugin({
           title: u.name || serverText("server.users.yourAccount"),
           lead: u.email,
           sections: [
-            ...(agents.length ? [{ title: serverText("users.connectedApps"), rows: agents.map((a) => ({ title: a.name || serverText("users.agentApp"), button: { action: "/account/agent/disconnect", label: serverText("users.disconnect"), hidden: { client: a.id } } })) }] : []),
+            ...(agents.length ? [{ title: serverText("users.connectedApps"), rows: agents.map((a) => ({ title: a.name || serverText("users.agentApp"), button: { action: "/account/mcp/disconnect", label: serverText("users.disconnect"), hidden: { client: a.id } } })) }] : []),
             { title: serverText("server.users.waysToSignIn"), rows: [{ title: serverText("server.users.aCodeByEmail"), sub: u.email }, ...keys.map((k: any) => ({ title: k.name || serverText("server.users.aPasskey"), sub: serverText("server.users.made", { value: f ? f.day(k.createdAt) : new Date(k.createdAt).toISOString().slice(0, 10) }), button: { action: "/account/passkey/remove", label: serverText("server.users.remove"), outline: true, hidden: { id: k.id } } }))], empty: "" },
             { title: serverText("server.users.whereYouAreSignedIn"), rows: sessions.map((x: any) => ({ title: device(x.userAgent), sub: serverText("server.users.lastSeen", { value: f ? f.dateTime(x.updatedAt) : new Date(x.updatedAt).toISOString().slice(0, 16).replace("T", " ") }) })) },
             ...(groups.length ? [{ title: serverText("server.users.yourGroups"), rows: groups.map((g: any) => ({ title: g.name, sub: g.role === "owner" ? serverText("server.users.youLeadIt") : undefined })) }] : []),
@@ -536,7 +536,7 @@ export default plugin({
           link: { href: "/account/data", label: serverText("server.users.yourDataACopyConsentsErasing") },
         })
       }
-      if (p === "/account/agent/disconnect" && req.method === "POST") {
+      if (p === "/account/mcp/disconnect" && req.method === "POST") {
         if (!sameOrigin(req)) return refused(res)
         const s = await signedIn(req, res, "/account")
         if (!s) return true
@@ -632,15 +632,15 @@ export default plugin({
         return show(res, { title: serverText("server.users.yourAccountWillBeErased"), lead: serverText("server.users.onSignInBeforeThenTo", { value: (await dayFor(req))(Date.now() + ERASE_WAIT_DAYS * DAY) }) }, 200, withCookies([`${USER_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`]))
       }
       // ---------- a user's own agent ----------
-      if (p === "/account/agent/sign-in" && req.method === "GET") {
+      if (p === "/account/mcp/sign-in" && req.method === "GET") {
         // The engine asks for a sign-in: after it, back to the same authorization, which then asks for a yes.
         const q = new URLSearchParams(url.search)
         q.delete("sig")
         q.delete("exp")
         return redirect(res, `/account/sign-in?next=${encodeURIComponent(`/account/api/oauth2/authorize?${q.toString()}`)}`)
       }
-      if (p === "/account/agent/consent") {
-        const s = await signedIn(req, res, `/account/agent/consent${url.search}`)
+      if (p === "/account/mcp/consent") {
+        const s = await signedIn(req, res, `/account/mcp/consent${url.search}`)
         if (!s) return true
         if (req.method === "GET") {
           const id = String(url.searchParams.get("client_id") ?? "")
@@ -650,8 +650,8 @@ export default plugin({
             title: serverText("agent.personConsent", { business: business() }),
             lead: serverText("users.agentLead", { business: business(), app: name }),
             buttons: [
-              { action: "/account/agent/consent", label: serverText("server.users.allow"), hidden: { accept: "yes", oauth_query: url.search.slice(1) } },
-              { action: "/account/agent/consent", label: serverText("server.users.deny"), outline: true, hidden: { accept: "no", oauth_query: url.search.slice(1) } },
+              { action: "/account/mcp/consent", label: serverText("server.users.allow"), hidden: { accept: "yes", oauth_query: url.search.slice(1) } },
+              { action: "/account/mcp/consent", label: serverText("server.users.deny"), outline: true, hidden: { accept: "no", oauth_query: url.search.slice(1) } },
             ],
           })
         }
@@ -665,12 +665,12 @@ export default plugin({
         res.end()
         return true
       }
-      if (p === "/account/agent") {
+      if (p === "/account/mcp") {
         // The door a user's agent talks through (MCP): only the tools a plugin opens to users, as that user.
         if (req.headers.origin && !sameOrigin(req)) return sendJson(res, 403, { error: serverText("server.users.thisAddressAnswersAgentAppsNot") })
         const at = siteAddress()
         const who = await bearerUser(req)
-        if (!who) return sendJson(res, 401, { error: "invalid_token", error_description: "Sign in first." }, { "www-authenticate": `Bearer resource_metadata="${at}/.well-known/oauth-protected-resource/account/agent"` })
+        if (!who) return sendJson(res, 401, { error: "invalid_token", error_description: "Sign in first." }, { "www-authenticate": `Bearer resource_metadata="${at}/.well-known/oauth-protected-resource/account/mcp"` })
         const agent = ctx.need<{ serveUser: (req: http.IncomingMessage, res: http.ServerResponse, body: unknown, p: Person, address: string, grantId: string) => Promise<void> }>("user-agent")
         if (!agent) return sendJson(res, 404, { error: "not_found", error_description: "The agent connection is not on here." })
         let body: unknown

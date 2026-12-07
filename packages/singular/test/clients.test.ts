@@ -194,7 +194,7 @@ test("the owner lets each client in; a station pairs with a code, acts as itself
     const tap = await fetch(`${s.address}/api/v1/tools/notes/clear`, { method: "POST", headers: { authorization: `Bearer ${desk.access_token}` } })
     assert.equal(tap.status, 200)
     // An app's token never opens the agent connection, nor admin tools.
-    const mcp = await fetch(`${s.address}/agent`, { method: "POST", headers: { authorization: `Bearer ${desk.access_token}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }) })
+    const mcp = await fetch(`${s.address}/mcp`, { method: "POST", headers: { authorization: `Bearer ${desk.access_token}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }) })
     assert.equal(mcp.status, 401)
     const adm = await fetch(`${s.address}/api/v1/tools/members/list`, { method: "POST", headers: { authorization: `Bearer ${desk.access_token}` } })
     assert.equal(adm.status, 403)
@@ -267,8 +267,8 @@ export async function desktopSignIn(address: string, browser: Browser, client = 
   const back = "http://127.0.0.1:41234/callback"
   const q = new URLSearchParams({ response_type: "code", client_id: client, redirect_uri: back, code_challenge: await oauth.calculatePKCECodeChallenge(verifier), code_challenge_method: "S256", state: "st", scope: "offline_access" })
   const page = await walk(browser, `${as.authorization_endpoint}?${q}`)
-  assert.equal(page.at.pathname, "/agent/consent", page.text.slice(0, 500))
-  const yes = await browser.go("/agent/consent", { oauth_query: page.at.search.slice(1), answer: "allow" })
+  assert.equal(page.at.pathname, "/mcp/consent", page.text.slice(0, 500))
+  const yes = await browser.go("/mcp/consent", { oauth_query: page.at.search.slice(1), answer: "allow" })
   assert.equal(yes.status, 303, yes.text.slice(0, 300))
   const to = new URL(yes.location)
   assert.equal(to.origin + to.pathname, back)

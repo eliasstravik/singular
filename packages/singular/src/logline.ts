@@ -13,7 +13,7 @@ export function logActor(id: string) {
 export function logPath(url: string | undefined) {
   const path = (url ?? "/").split("?")[0]!
   return path
-    .replace(/(\/agent\/(?:file|l)\/)[^/]+/g, "$1:hidden")
+    .replace(/(\/mcp\/(?:file|l)\/)[^/]+/g, "$1:hidden")
     .replace(/(\/(?:_files|_vault)\/)[^?]+/g, "$1:hidden")
     .replace(/(\/sign-in\/(?:owner|invite|reset)\/)[^/]+/g, "$1:hidden")
     .replace(/(\/join\/)[^/]+/g, "$1:hidden")

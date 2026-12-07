@@ -89,7 +89,7 @@ export function ruleColumns(r: TableRule): { owners: string[]; group?: string; m
 }
 
 /** Addresses the frame keeps for itself: no plugin may take one as its name. */
-export const RESERVED = ["approvals", "plugins", "settings", "sign-in", "join", "agent", "p", "screen", "account", "api", "live"]
+export const RESERVED = ["approvals", "plugins", "settings", "sign-in", "join", "agent", "mcp", "p", "screen", "account", "api", "live"]
 
 export const NAME = /^[a-z][a-z0-9-]{0,39}$/
 

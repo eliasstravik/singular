@@ -20,7 +20,7 @@ const read = (f: string) => JSON.parse(fs.readFileSync(path.join(ROOT, f), "utf8
 export function sharedMcp(address?: string) {
   return {
     $schema: `${SPEC}/mcp.schema.json`,
-    mcpServers: { singular: address ? { type: "streamable-http", url: `${address.replace(/\/$/, "")}/agent` } : { type: "stdio", command: "npx", args: ["--no-install", "singular", "mcp"] } },
+    mcpServers: { singular: address ? { type: "streamable-http", url: `${address.replace(/\/$/, "")}/mcp` } : { type: "stdio", command: "npx", args: ["--no-install", "singular", "mcp"] } },
   }
 }
 
