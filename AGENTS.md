@@ -34,8 +34,9 @@ itself.
 - By hand: Actions, release, Run workflow (`dry_run` raises, commits and tags on the runner only and pushes nothing).
 - `.github/workflows/publish.yml` checks the tag matches the version and is on main, then publishes all four with
   npm's trusted publishing (environment `npm`, short-lived credentials, no stored token). Once npm lists the version
-  it sends `singular-released` (with the version) to the app repo, with the `STRAVIK_TECHNOLOGIES_DISPATCH_TOKEN`
-  secret; without it, it warns and goes on.
+  it sends `singular-released` (with the version) to every app in `.github/apps.txt` (`scripts/tell-apps.sh`; a new
+  app is one line there), with the `APPS_DISPATCH_TOKEN` secret (a fine-grained token with Contents: read and write
+  on those repos); without it, it warns and goes on. Each next build sends them `singular-next` the same way.
 - `prepublishOnly` refuses unless `SINGULAR_RELEASE=yes`, which only that workflow sets. The workspace root stays
   `"private": true`. `test/release.test.ts` tries the release script. Never write a client's name, a machine's name or
   a private address into the repo: it is public.
