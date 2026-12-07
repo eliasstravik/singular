@@ -6,6 +6,9 @@ version once, by 0.0.1, and writes each entry from the merged pull requests' tit
 
 ## [Unreleased]
 
+- Several accounts of kind app (five Google accounts) share one app entry: typed once, every other sign-in link goes
+  straight to the service. Signing in again keeps an account's scope and where it signs in.
+
 ## [0.1.25] - 2026-12-07
 
 - The Site: a plugin's own files, a page's own CSP sources, www to the domain (#24)

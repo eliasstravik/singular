@@ -5,7 +5,8 @@
 // - "server": a tool server's own sign-in (the standard sign-in for agents: discovery, a registered client, a code
 //   with a proof key); the vault renews it itself.
 // - "app": the business's own app entry at a service (its client ID and secret, typed on the vault's page), then the
-//   same sign-in.
+//   same sign-in. Several accounts of one kind (five Google accounts) share it: typed once, every other one's link goes
+//   straight to the service's sign-in.
 //
 // And one more, which no plugin may use: "work", the business's own app entry at a work-account service (Google,
 // Microsoft or a company login), so people sign in to Singular with it. The vault keeps its secret, sends people there
@@ -46,6 +47,10 @@ type Kept = {
   /** For an app entry, where the service signs in, when it does not say so itself. */
   authorize?: string
   token?: string
+  /** For an app entry: the other accounts (handles) whose app entry this one may use, so it is typed only once. */
+  clients?: string[]
+  /** For an app entry: its client ID and secret as typed, kept from then on, also before the sign-in finishes. */
+  app?: { clientId: string; clientSecret?: string }
   state: KeyState
   expiresAt?: number
   connectedAt?: number
@@ -89,6 +94,8 @@ export type LinkInput = {
   scope?: string
   authorize?: string
   token?: string
+  /** For an app entry: other accounts of the same kind whose app entry it may use (typed there once already). */
+  clients?: string[]
   mark?: string
   address: string
 }
@@ -296,15 +303,18 @@ export class Keys {
       service: i.service,
       allow,
       header: i.header,
-      scope: i.scope,
-      authorize: i.authorize,
-      token: i.token,
+      // Signing in again names only the account: what it signs in with stays as it was given.
+      scope: i.scope ?? had?.scope,
+      authorize: i.authorize ?? had?.authorize,
+      token: i.token ?? had?.token,
+      ...(i.clients ? { clients: i.clients.filter((h) => h !== i.handle) } : {}),
       state: had?.state === "connected" ? "connected" : had ? "again" : "waiting",
     }
     // Where a key may go is what the person saw when they gave it: a new list, or a new service, needs a new sign-in.
     if (had && (had.service !== i.service || JSON.stringify([...had.allow].sort()) !== JSON.stringify([...allow].sort()))) {
       const k = this.s.keys[i.handle]!
       delete k.secret
+      delete k.app
       k.state = "again"
       k.why = "Where it may be sent changed: sign in again."
     }
@@ -329,6 +339,7 @@ export class Keys {
     const out = Object.values(this.s.keys).map((k) => ({ handle: k.handle, title: k.title, service: k.service, kind: k.kind, had: k.state === "connected" }))
     for (const k of Object.values(this.s.keys)) {
       delete k.secret
+      delete k.app
       k.state = "again"
       k.why = "Wiped by revoke."
     }
@@ -511,6 +522,26 @@ export class Keys {
     return this.show(res, { title: `${k.title} is connected`, mark: l.mark, lead: `Plugins and agents at ${l.mark || "the business"} get to use it, never to see it. You can close this page.` })
   }
 
+  /**
+   * The app entry an app account signs in with, typed already: its own (signing in again), else one of the accounts
+   * it may share with, when that one signs in at the same place.
+   */
+  private appEntry(k: Kept): { clientId: string; clientSecret?: string } | undefined {
+    const of = (x: Kept | undefined) => (x?.secret?.clientId ? { clientId: x.secret.clientId, clientSecret: x.secret.clientSecret } : x?.app)
+    if (k.kind !== "app") return undefined
+    const own = of(k)
+    if (own) return own
+    for (const h of k.clients ?? []) {
+      const x = this.s.keys[h]
+      // The same service, signed in at the same place (an account's own hint, like login_hint, may differ).
+      const at = (a?: string) => a?.split("?")[0]
+      if (!x || x.kind !== "app" || x.service !== k.service || x.token !== k.token || at(x.authorize) !== at(k.authorize)) continue
+      const e = of(x)
+      if (e) return e
+    }
+    return undefined
+  }
+
   private async linkPage(req: http.IncomingMessage, res: http.ServerResponse, token: string): Promise<boolean> {
     const got = this.linkOf(token)
     if (!got && req.method === "POST" && /application\/json/.test(String(req.headers.accept ?? ""))) {
@@ -535,8 +566,12 @@ export class Keys {
       foot: `This link works once, until ${new Date(l.endsAt).toISOString().slice(11, 16)} UTC.`,
     })
     const keyForm = (error?: string) => form([{ name: "key", label: "Key", type: "password", required: true, autocomplete: "off", autofocus: true }], "Keep it", error, `Paste the key from ${host}. Plugins and agents get to use it, never to see it. It goes straight to the vault, not to ${l.mark || "the app"}.`)
+    // An app entry typed once already (for this account, or another of its kind): straight to the service's sign-in.
+    const entry = this.appEntry(k)
     const appForm = (error?: string) =>
-      form(
+      entry
+        ? form([], `Continue to ${host}`, error, `You sign in at ${host} with ${l.mark || "the business"}'s own app entry there, given once already. Plugins and agents get to use it, never to see it.`)
+        : form(
         [
           { name: "client_id", label: "Client ID", required: true, autocomplete: "off", autofocus: true },
           { name: "client_secret", label: "Client secret", type: "password", autocomplete: "off" },
@@ -591,6 +626,7 @@ export class Keys {
     }
     if (req.method === "GET") {
       if (k.kind === "key") return this.show(res, keyForm())
+      if (k.kind === "app" && entry && !others.length) return this.signIn(res, l, k, entry, (why) => appForm(why))
       if (k.kind === "app") return this.show(res, appForm())
       return this.show(res, form([], `Continue to ${host}`, undefined, `You sign in at ${host}. Plugins and agents get to use it, never to see it.`))
     }
@@ -643,15 +679,33 @@ export class Keys {
       this.log(`${k.title}: connected`)
       return this.done(res, l, k)
     }
-    // A sign-in at the service: find where it signs in, have a client, then send the person there.
+    if (k.kind === "app") {
+      const typed = String(body.client_id ?? "").trim()
+      if (!typed && !entry) return this.show(res, appForm("Type the client ID."), 400)
+      if (typed) {
+        // Kept from now on, so the other accounts of its kind sign in with it too, without typing it again.
+        k.app = { clientId: typed, clientSecret: String(body.client_secret ?? "").trim() || undefined }
+        this.save()
+      }
+      return this.signIn(res, l, k, typed ? k.app! : entry!, (why) => appForm(why))
+    }
+    return this.signIn(res, l, k, undefined, (why) => form([], "Try again", why))
+  }
+
+  /**
+   * A sign-in at the service: find where it signs in, have a client (the app entry given, or one the service makes),
+   * then send the person there. A link opened again while its sign-in is under way keeps that one, so a second look at
+   * the link (a preview, a reload) never breaks the first.
+   */
+  private async signIn(res: http.ServerResponse, l: Link, k: Kept, app: { clientId: string; clientSecret?: string } | undefined, again: (why: string) => PageState): Promise<boolean> {
+    const host = hostOf(k.service)
     try {
       let clientId = ""
       let clientSecret: string | undefined
       const meta = await discover(k)
-      if (k.kind === "app") {
-        clientId = String(body.client_id ?? "").trim()
-        clientSecret = String(body.client_secret ?? "").trim() || undefined
-        if (!clientId) return this.show(res, appForm("Type the client ID."), 400)
+      if (app) {
+        clientId = app.clientId
+        clientSecret = app.clientSecret
       } else {
         if (!meta.registration) throw new Error(`${host} does not let a new client sign up by itself. Add it as your app entry instead.`)
         const r = await fetch(meta.registration, {
@@ -665,8 +719,9 @@ export class Keys {
         clientId = c.client_id
         clientSecret = c.client_secret
       }
-      const verifier = randomBytes(32).toString("base64url")
-      const state = randomBytes(18).toString("base64url")
+      const same = l.flow && l.flow.clientId === clientId && l.flow.clientSecret === clientSecret && l.flow.tokenUrl === meta.token && k.kind === "app"
+      const verifier = same ? l.flow!.verifier : randomBytes(32).toString("base64url")
+      const state = same ? l.flow!.state : randomBytes(18).toString("base64url")
       l.flow = { state, verifier, clientId, clientSecret, tokenUrl: meta.token, resource: meta.resource }
       this.save()
       const to = new URL(meta.authorize)
@@ -680,8 +735,7 @@ export class Keys {
       if (meta.resource) to.searchParams.set("resource", meta.resource)
       return redirect(res, to.href)
     } catch (e: any) {
-      const why = String(e?.message ?? e)
-      return this.show(res, k.kind === "app" ? appForm(why) : form([], "Try again", why), 502)
+      return this.show(res, again(String(e?.message ?? e)), 502)
     }
   }
 
