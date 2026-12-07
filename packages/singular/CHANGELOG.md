@@ -6,6 +6,8 @@ once, by 0.0.1.
 
 ## [Unreleased]
 
+## [0.1.19] - 2026-12-07
+
 - Add key: a plugin's screen takes a missing key right where it is missing. The kit's `AddKey` is one button; pressed,
   a password field and Save open in its place (no pop-up). An owner or admin saves it at once, straight to the vault
   (never through a tool, an agent or the chat; only "saved" and its last four come back), and the missing state flips

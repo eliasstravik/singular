@@ -468,7 +468,7 @@ export default tool({ does: "View", about: "Ask the lookup service.", run: async
     // The owner replaces it in the web app (their own click); an agent never replaces a working key.
     const replace = await b.call("accounts.key", { name: "blitz" })
     assert.equal(replace.result.replaces, true)
-    const agent = await loader.call("accounts.key", { name: "blitz" }, (await people.admins())[0], { via: "agent" }).catch((e: any) => e)
+    const agent = await loader.call("accounts.key", { name: "blitz" }, (await people.admins())[0], { via: "agent" }).catch((e: any) => e) as any
     assert.equal(agent.code, "not_allowed")
   } finally {
     await server?.close()
