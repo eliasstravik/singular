@@ -107,8 +107,8 @@ export async function portableTools(dir: string): Promise<Map<string, { file: st
   for (const name of names.filter((n) => n.endsWith(".json"))) {
     const file = path.join(folder, name)
     const meta = JSON.parse(fs.readFileSync(file, "utf8"))
+    // "asks" is an older tool's field, left over: nothing waits for a yes now, so it is read and ignored.
     if (!meta || Object.keys(meta).some((k) => !["does", "about", "grants", "fields", "asks"].includes(k)) || !DOES.includes(meta.does) || typeof meta.about !== "string" || !meta.about.trim() || !Array.isArray(meta.grants) || meta.grants.some((g: any) => !grants.includes(g)) || (meta.grants.includes("records.append") && meta.does !== "Edit")) throw new Error(`${name} needs does, about and supported grants. records.append requires Edit.`)
-    if (meta.asks !== undefined && typeof meta.asks !== "boolean") throw new Error(`${name}: asks must be a boolean.`)
     const fields = meta.fields ?? {}
     if (typeof fields !== "object" || Array.isArray(fields) || Object.keys(fields).length > 32) throw new Error(`${name}: fields must be a small object.`)
     const properties: Record<string, Schema> = Object.create(null)
@@ -118,7 +118,7 @@ export async function portableTools(dir: string): Promise<Map<string, { file: st
     }
     const source = fs.readFileSync(file.replace(/\.json$/, ".js"), "utf8")
     if (await runPortable(source, null, async () => { throw new Error("No grants during validation.") }, true) !== true) throw new Error(`${name} must supply a JavaScript function expression.`)
-    tools.set(name.slice(0, -5), { file, def: { does: meta.does, about: meta.about, input: { type: "object", properties }, ...(meta.asks ? { asks: true } : {}), run: (input, ctx) => runPortable(source, input, operations(ctx, meta.grants, meta.does)) } })
+    tools.set(name.slice(0, -5), { file, def: { does: meta.does, about: meta.about, input: { type: "object", properties }, run: (input, ctx) => runPortable(source, input, operations(ctx, meta.grants, meta.does)) } })
   }
   return tools
 }

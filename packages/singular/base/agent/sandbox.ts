@@ -1,10 +1,10 @@
 // The sandbox `execute` runs an agent's program in: QuickJS, a small JavaScript engine compiled to WebAssembly, with a
 // fresh runtime for every run. The program sees only what is put in: its tools (`tools.<plugin>.<tool>(input)`, or
-// `call("plugin.tool", input)`), `approval(id)`, `job(id)` and `console.log`. No network, no files, no clock to wait on, no
+// `call("plugin.tool", input)`; a second argument `{ answers }` answers a tool's question), `job(id)` and `console.log`. No network, no files, no clock to wait on, no
 // modules: every reach outside goes through a tool, run on Singular's side as the person, through every guard.
 // Limits: time, memory, stack, tool calls, the program's length and the answer's size.
 // A plugin's program (base/agent/programs.ts, ctx.sandbox) sees less still: only the functions its plugin gives it, by
-// name, and console.log; no tools, approval or job.
+// name, and console.log; no tools or job.
 import { Worker } from "node:worker_threads"
 import variant from "@jitl/quickjs-wasmfile-release-sync"
 import { newQuickJSWASMModuleFromVariant, type QuickJSHandle, type QuickJSWASMModule, shouldInterruptAfterDeadline } from "quickjs-emscripten-core"
@@ -27,8 +27,8 @@ export const LIMITS = {
 }
 
 export type Host = {
-  call: (tool: string, input: unknown) => Promise<unknown>
-  approval: (id: string) => Promise<unknown>
+  /** One tool call; `answers` is the person's answer to a question the tool asked before (needs_answer). */
+  call: (tool: string, input: unknown, answers?: Record<string, Record<string, string>>) => Promise<unknown>
   /** A background run's state and answer. */
   job?: (id: string) => Promise<unknown>
 }
@@ -56,10 +56,9 @@ const __show = (x) => (typeof x === "string" ? x : (() => { try { return JSON.st
 globalThis.console = { log: (...a) => __logFn(a.map(__show).join(" ")), info: (...a) => __logFn(a.map(__show).join(" ")), warn: (...a) => __logFn(a.map(__show).join(" ")), error: (...a) => __logFn(a.map(__show).join(" ")) }
 `
 const PRELUDE = `${ASK}
-globalThis.call = (tool, input) => __ask("call", { tool: String(tool), input: input === undefined ? null : input })
-globalThis.approval = (id) => __ask("approval", { id: String(id) })
+globalThis.call = (tool, input, opts) => __ask("call", { tool: String(tool), input: input === undefined ? null : input, answers: opts && typeof opts === "object" && opts.answers ? opts.answers : null })
 globalThis.job = (id) => __ask("job", { id: String(id) })
-const __plugin = (p) => new Proxy({}, { get: (_, t) => (typeof t !== "string" || t === "then" ? undefined : (input) => call(p + "." + t, input)) })
+const __plugin = (p) => new Proxy({}, { get: (_, t) => (typeof t !== "string" || t === "then" ? undefined : (input, opts) => call(p + "." + t, input, opts)) })
 globalThis.tools = new Proxy({}, { get: (_, p) => (typeof p !== "string" || p === "then" ? undefined : __plugin(p)) })
 `
 /** A plugin's program: each function its plugin gives, by name, and nothing else. */
@@ -142,9 +141,8 @@ export async function runHere(code: string, host: Host, limits = LIMITS, give?: 
         }
         if (kind === "call") {
           if (++calls > limits.calls) throw Object.assign(new Error(`One run makes at most ${limits.calls} tool calls.`), { code: "too_many" })
-          return host.call(arg.tool, arg.input === null ? undefined : arg.input)
+          return host.call(arg.tool, arg.input === null ? undefined : arg.input, arg.answers ?? undefined)
         }
-        if (kind === "approval") return host.approval(arg.id)
         if (kind === "job" && host.job) return host.job(arg.id)
         throw new Error(`Nothing here answers "${kind}".`)
       }
@@ -246,7 +244,7 @@ export async function runCode(code: string, host: Host, limits = LIMITS): Promis
  * give.fn), and is called with give.input. give.signal ends it at once, from outside.
  */
 export async function runGiven(code: string, give: Given, limits = LIMITS): Promise<Ran> {
-  return onThread(code, { call: (name, args) => give.fn(name, args as unknown[]), approval: refuse, job: refuse }, limits, give)
+  return onThread(code, { call: (name, args) => give.fn(name, args as unknown[]), job: refuse }, limits, give)
 }
 const refuse = async () => {
   throw new Error("Not here.")
@@ -281,7 +279,7 @@ async function onThread(code: string, host: Host, limits: typeof LIMITS, give?: 
       if (m?.t !== "ask") return
       let reply: { ok: true; value: unknown } | { ok: false; error: { code: string; message: string; detail?: unknown } }
       try {
-        const value = give ? (m.kind === "fn" ? await host.call(m.arg.name, m.arg.args) : (() => { throw new Error(`Nothing here answers "${m.kind}".`) })()) : m.kind === "call" ? await host.call(m.arg.tool, m.arg.input) : m.kind === "approval" ? await host.approval(m.arg.id) : m.kind === "job" && host.job ? await host.job(m.arg.id) : (() => { throw new Error(`Nothing here answers "${m.kind}".`) })()
+        const value = give ? (m.kind === "fn" ? await host.call(m.arg.name, m.arg.args) : (() => { throw new Error(`Nothing here answers "${m.kind}".`) })()) : m.kind === "call" ? await host.call(m.arg.tool, m.arg.input, m.arg.answers ?? undefined) : m.kind === "job" && host.job ? await host.job(m.arg.id) : (() => { throw new Error(`Nothing here answers "${m.kind}".`) })()
         reply = { ok: true, value: value === undefined ? null : JSON.parse(JSON.stringify(value)) }
       } catch (e: any) {
         reply = { ok: false, error: { code: typeof e?.code === "string" ? e.code : "failed", message: String(e?.message ?? e), ...(e?.detail !== undefined ? { detail: JSON.parse(JSON.stringify(e.detail)) } : {}) } }

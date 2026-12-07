@@ -1,8 +1,7 @@
 import { serverText } from "../../src/i18n.ts"
 // Clients: everything that uses this Singular from outside. Each is one file, clients/<name>/client.json (a desktop
 // app, a phone app, a station, a connector, an agent plugin, a widget, another system), that reaches the real one only
-// as a merged pull request, and then waits for the owner's yes on Approvals (again on any change to who signs in, what
-// it reaches, its powers or where its sign-in comes back to). Every client is the same four things: who (a member, a
+// as a merged pull request: that merge is the yes, and from then on people sign in through it. Every client is the same four things: who (a member, a
 // user, a device, or nobody), reach (a ceiling over that person's own rights), sign-in (the system's browser, a code
 // shown on the device, or a key: all from the sign-in engine Members runs) and how its calls travel (the HTTP door here,
 // or the agent connection for a connector; news over Live). A station is a device: its own actor, with a name and a
@@ -12,7 +11,7 @@ import fs from "node:fs"
 import type http from "node:http"
 import path from "node:path"
 import { brand } from "../../src/brand.ts"
-import { clientDirs, type ClientFile, guardHash, powerWords, reachWords, readClients, signsInBy } from "../../src/clients.ts"
+import { clientDirs, type ClientFile, guardHash, reachWords, readClients, signsInBy } from "../../src/clients.ts"
 import { readConfig } from "../../src/config.ts"
 import { type Db, type Person, plugin, type PluginInfo, Refusal } from "../../src/index.ts"
 import { readManifest } from "../../src/manifest.ts"
@@ -20,7 +19,6 @@ import { baseOf, ipOf, type PageState, type PagesApi, readBody, redirect, sameOr
 import type { ClientsApi, ConnectionApi, } from "../agent/index.ts"
 import type { Scope } from "../agent/scope.ts"
 import type { ActivityApi } from "../activity/index.ts"
-import type { ApprovalsApi } from "../approvals/index.ts"
 import type { LiveApi } from "../live/index.ts"
 import type { AgentSignInApi, PeopleApi } from "../members/index.ts"
 import { clientTypes } from "../../src/client-types.ts"
@@ -66,7 +64,6 @@ export default plugin({
     const db = () => (dbv ??= ctx.from<Db>("db"))
     const people = () => ctx.need<PeopleApi>("people")
     const signIns = () => ctx.need<AgentSignInApi>("agent-sign-in")
-    const approvals = () => ctx.need<ApprovalsApi>("approvals")
     const live = () => ctx.need<LiveApi>("live")
     const pages = () => ctx.need<PagesApi>("pages")
     const title = () => {
@@ -98,10 +95,10 @@ export default plugin({
     }
     const byName = (name: string) => (name === COMMAND_LINE.name ? COMMAND_LINE : files().clients.find((c) => c.name === name))
 
-    // ---------- the owner's yes, and the sign-in engine kept in step ----------
+    // ---------- the sign-in engine kept in step with the files ----------
     let synced: string | undefined
     let syncing: Promise<void> | undefined
-    /** Bring the database and the engine in step with the files: new or changed clients wait for the owner's yes. */
+    /** Bring the database and the engine in step with the files: a client in the repo is let in. */
     const sync = () =>
       (syncing ??= (async () => {
         const f = files()
@@ -109,67 +106,24 @@ export default plugin({
         const s = signIns()
         if (s) await s.clients.register({ name: COMMAND_LINE.name, title: COMMAND_LINE.title, returns: [], browser: false, code: true, dpop: false })
         const rows = new Map((await db().query<Row>("select * from clients")).map((r) => [r.name, r]))
-        let allAsked = true
         for (const c of f.clients) {
           const hash = guardHash(c)
-          const had = rows.get(c.name)
           await db().query("insert into clients (name, kind, title, hash) values ($1, $2, $3, $4) on conflict (name) do update set kind = excluded.kind, title = excluded.title, hash = excluded.hash, seen_at = now()", [c.name, c.kind, c.title, hash])
           const by = signsInBy(c)
           if (s && (by === "browser" || by === "code"))
             await s.clients.register({ name: c.name, title: c.title, returns: c.returns ?? [], browser: by === "browser", code: by === "code" || c.kind === "tv", dpop: c.for === "device" })
-          if (had?.approved_hash !== hash && had?.asked_hash !== hash && !(await ask(c, hash, had))) allAsked = false
         }
         // A client whose folder went: nobody signs in through it any more, and its devices go.
-        for (const [name, r] of rows) {
+        for (const name of rows.keys()) {
           if (f.clients.some((c) => c.name === name) || f.problems.some((p) => p.name === name)) continue
-          if (r.asking) await approvals()?.withdraw(r.asking).catch(() => {})
           await s?.clients.unregister(name)
           await s?.clients.endReference(`client:${name}`)
           await s?.clients.endReference(`connector:${name}`)
           for (const d of await db().query<{ id: string }>("delete from devices where client = $1 returning id", [name])) await s?.clients.endReference(`device:${d.id}`)
           await db().query("delete from clients where name = $1", [name])
         }
-        // The first start can see client files before anyone has set up the owner.
-        if (allAsked) synced = f.sig
+        synced = f.sig
       })().finally(() => (syncing = undefined)))
-    const owner = async () => (await people()?.admins())?.find((a) => a.role === "Owner")
-    const ask = async (c: ClientFile, hash: string, had?: Row) => {
-      const ap = approvals()
-      if (!ap) return true
-      const who = await owner()
-      if (!who) return false
-      if (had?.asking) await ap.withdraw(had.asking).catch(() => {})
-      const by = signsInBy(c)
-      const lines = [
-        `${c.title} (clients/${c.name}/, a ${kindWord(c.kind)})${c.about ? `: ${c.about}` : ""}.`,
-        `${c.for === "device" ? "Devices on site sign in through it with a code an owner or admin types on /pair, and act as themselves" : "Your team signs in through it"}${by === "browser" ? ", in the system’s own browser" : by === "code" ? ", with a code shown on the device" : by === "key" ? ", with a key" : ""}.`,
-        `It reaches ${reachWords(c)}: a ceiling over each person's own rights, never more. Never members, accounts or the system.`,
-        ...((c.offers ?? []).length ? [`Plugins may use its device powers (each still asks you): ${c.offers!.map(powerWords).join("; ")}.`] : []),
-        ...((c.returns ?? []).length ? [`Its sign-in comes back only to ${c.returns!.join(", ")}.`] : []),
-        ...((c.unattended ?? []).length ? [`It runs ${c.unattended!.join(", ")} without asking each time.`] : []),
-        ...((c.origins ?? []).length ? [`Pages on ${c.origins!.join(", ")} may use it.`] : []),
-        ...(had?.approved_hash ? ["It changed since your yes: until you say yes again, nobody signs in through it."] : []),
-      ]
-      const id = await ap.ask({
-        tool: "clients.permit",
-        input: { name: c.name, hash },
-        person: who,
-        answeredBy: "self",
-        via: "person",
-        kind: "Client",
-        title: serverText("server.clients.letTheConnect", { value: kindWord(c.kind), title: c.title }),
-        about: lines.join(" "),
-      })
-      await db().query("update clients set asking = $2, asked_hash = $3 where name = $1", [c.name, id, hash])
-      return true
-    }
-    /** Is this client let in, as its file says now? */
-    const approved = async (c: ClientFile) => {
-      if (c === COMMAND_LINE) return true
-      await sync()
-      const r = await db().one<Row>("select * from clients where name = $1", [c.name])
-      return !!r && r.approved_hash === guardHash(c)
-    }
     if (!process.env.SINGULAR_CANDIDATE) ctx.onStarted(() => void sync().catch((e) => ctx.log(`clients: ${e?.message ?? e}`)))
     // In dev a client folder may come or change while it runs: looked at every few seconds (a few stats).
     if (timer) clearInterval(timer)
@@ -194,7 +148,7 @@ export default plugin({
       if (ref.startsWith("device:")) {
         const d = await db().one<DeviceRow>("select * from devices where id = $1", [ref.slice(7)])
         const c = d ? byName(d.client) : undefined
-        if (!d || !c || g.client !== c.name || !(await approved(c))) return undefined
+        if (!d || !c || g.client !== c.name) return undefined
         // A station's token is tied to its own key: the request carries a proof made with it, for this very request.
         if (c.for === "device") {
           const why = await signIns()?.clients.checkDpop(req, at ?? `${baseOf(req, ctx.address(), ctx.mode)}${new URL(req.url ?? "/", "http://x").pathname}`, g.confirmation)
@@ -210,7 +164,7 @@ export default plugin({
       const asPerson = ref.startsWith("connector:")
       if (!asPerson && !ref.startsWith("client:")) return undefined
       const c = byName(ref.slice(ref.indexOf(":") + 1))
-      if (!c || !(await approved(c))) return undefined
+      if (!c) return undefined
       if (asPerson && c.kind !== "connector") return undefined
       // A connector is any agent app through its address; a system, a key; an app, its own client id only.
       if (c.kind === "system" ? !g.key : c.kind !== "connector" && g.client !== c.name) return undefined
@@ -223,13 +177,13 @@ export default plugin({
       resolve,
       connector: async (name) => {
         const c = byName(name)
-        if (!c || c.kind !== "connector" || !(await approved(c))) return undefined
+        if (!c || c.kind !== "connector") return undefined
         return { name: c.name, title: c.title, ...(c.words ? { words: c.words } : {}), ...(c.skills ? { skills: c.skills } : {}), scope: scopeOf(c) }
       },
       known: async (id) => {
         const c = byName(id)
         if (!c || !["browser", "code"].includes(signsInBy(c))) return undefined
-        return { name: c.name, title: c.title, kind: kindWord(c.kind), reaches: reachWords(c, "you"), approved: await approved(c) }
+        return { name: c.name, title: c.title, kind: kindWord(c.kind), reaches: reachWords(c, "you") }
       },
     } satisfies ClientsApi)
     // A station's row rule reads its place.
@@ -250,7 +204,7 @@ export default plugin({
         const d = await findDevice(named)
         if (!d) throw new Refusal("bad_input", serverText("server.clients.thereIsNoDeviceAStation", { named }))
         const c = byName(d.client)
-        if (!c || !(await approved(c))) throw new Refusal("not_running", serverText("server.clients.sClientIsNotLetIn", { name: d.name }))
+        if (!c) throw new Refusal("not_running", serverText("server.clients.sClientIsNotLetIn", { name: d.name }))
         if (!(c.offers ?? []).includes(power)) throw new Refusal("not_allowed", serverText("server.clients.doesNotOfferItOffersIts", { title: c.title, power, value: (c.offers ?? []).join(", ") || "nothing" }))
         const ms = within(opts?.within)
         const id = "o_" + randomBytes(12).toString("base64url")
@@ -305,9 +259,7 @@ export default plugin({
 
     // ---------- what an agent or the owner sees and does ----------
     const view = async (c: ClientFile) => {
-      const r = await db().one<Row>("select * from clients where name = $1", [c.name])
-      const state = r?.approved_hash === guardHash(c) ? "let in" : r?.approved_hash ? "changed: waits for the owner's yes again" : "waits for the owner's yes"
-      return { name: c.name, title: c.title, kind: c.kind, for: c.for, signsInBy: signsInBy(c), reaches: reachWords(c), offers: c.offers ?? [], state, ...(r?.asking && state !== "let in" ? { approval: r.asking } : {}), folder: `clients/${c.name}/` }
+      return { name: c.name, title: c.title, kind: c.kind, for: c.for, signsInBy: signsInBy(c), reaches: reachWords(c), offers: c.offers ?? [], state: "let in", folder: `clients/${c.name}/` }
     }
     const mayManage = (p: Person) => {
       if ((p.kind ?? "member") !== "member" || p.role === "Guest") throw new Refusal("not_allowed", serverText("server.clients.clientsAreTheTeamS"))
@@ -397,32 +349,15 @@ export default plugin({
         throw new Refusal("bad_input", serverText("server.clients.thereIsNoDeviceOrSign", { id }))
       },
     })
-    ctx.tool("permit", {
-      does: "Edit",
-      about: "The owner's yes to a client: who signs in through it, what it reaches, its powers and where its sign-in comes back to. Given on the Approvals page, not by a tool.",
-      input: { type: "object", properties: { name: { type: "string" }, hash: { type: "string" } }, required: ["name", "hash"] },
-      activity: (i: any) => serverText("server.clients.letTheClientConnect", { name: byName(i.name)?.title ?? i.name }),
-      run: async (i: any, c) => {
-        if (!c.approved) throw new Refusal("not_allowed", serverText("server.clients.aClientIsLetInBy"))
-        if (c.person.role !== "Owner") throw new Refusal("not_allowed", serverText("server.clients.onlyTheOwnerLetsAClient"))
-        const x = byName(String(i.name))
-        if (!x) throw new Refusal("bad_input", serverText("server.clients.thereIsNoClientAnyMore", { name: i.name }))
-        if (guardHash(x) !== i.hash) throw new Refusal("declined", serverText("server.clients.changedAgainSinceThisWasAsked", { title: x.title }))
-        await db().query("update clients set approved_hash = $2, approved_by = $3, approved_at = now(), asking = null where name = $1", [x.name, i.hash, c.person.id])
-        return { client: x.name, message: serverText("server.clients.mayConnectNow", { title: x.title }) }
-      },
-    })
     ctx.tool("make_key", {
       does: "Edit",
       about: "A key for a system client (another program, a script, CI): it acts as you, within what the client reaches. Shown once, kept only as a hash, ends after days (90 unless set, at most 365).",
       input: { type: "object", properties: { client: { type: "string" }, name: { type: "string" }, days: { type: "integer" } }, required: ["client", "name"] },
-      asks: true,
       activity: (i: any) => serverText("server.clients.madeTheKeyFor", { name: i.name, client: i.client }),
       run: async (i: any, c) => {
         mayManage(c.person)
         const x = byName(String(i.client))
         if (!x || x.kind !== "system") throw new Refusal("bad_input", serverText("server.clients.aKeyIsForASystem", { client: i.client }))
-        if (!(await approved(x))) throw new Refusal("not_allowed", serverText("server.clients.waitsForTheOwnerSYes", { title: x.title }))
         const days = i.days === undefined ? 90 : Number(i.days)
         if (!(days >= 1 && days <= 365)) throw new Refusal("bad_input", serverText("server.clients.aKeyLastsToDays"))
         const name = String(i.name ?? "").trim().slice(0, 60)
@@ -470,7 +405,6 @@ export default plugin({
         await wrong(req)
         return ask("That code is not known, or its ten minutes are over. Check the device and try again.", 400)
       }
-      if (!(await approved(c))) return show({ title: serverText("server.clients.isWaitingForTheOwnerS", { title: c.title }), lead: serverText("server.clients.theOwnerLetsEachClientIn") }, 403)
       const station = c.for === "device"
       if (station && !admin(person)) return show({ title: serverText("server.clients.askTheOwnerOrAnAdmin"), lead: serverText("server.clients.isAStationItActsOn", { title: c.title }) }, 403)
       const places = station ? ((await ctx.need<{ all: () => Promise<{ id: string; name: string }[]> }>("places")?.all()) ?? []) : []
@@ -546,8 +480,8 @@ export default plugin({
 
     // ---------- the HTTP door and builds ----------
     const conn = () => ctx.need<ConnectionApi>("connection")
-    httpDoor(ctx, { byName, all: () => files().clients, conn, approvals, title })
-    releasesPart(ctx, { db, byName, approved, mayManage, files, title, pages })
+    httpDoor(ctx, { byName, all: () => files().clients, conn, title })
+    releasesPart(ctx, { db, byName, mayManage, files, title, pages })
 
     // ---------- the check ----------
     ctx.onCheck((p) => {

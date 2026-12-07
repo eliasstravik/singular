@@ -1,11 +1,9 @@
-import { snapshot } from "../../src/runtime.ts"
 import { serverText } from "../../src/i18n.ts"
 // Plugins: what this Singular has and where each plugin came from. Add one made outside from its repo, pinned to the
 // exact commit in the lock file; Browse the public repos that carry the topic tag; switch one off or remove it; and
 // build one through the agent connection: each person writes a draft, and plugins.save checks it, commits it to the
 // repo under their name and loads it. Every change to the code goes through the repo.
 import { execFile } from "node:child_process"
-import { createHash } from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -13,11 +11,10 @@ import { promisify } from "node:util"
 import { brand } from "../../src/brand.ts"
 import { BASE_DIR, configPath, readConfig } from "../../src/config.ts"
 import { copyDir, fetchRepo, HostError, parseSpec, pluginsIn, shown, type Spec } from "../../src/host.ts"
-import { checkRepo, checkStatic } from "../../src/inspect.ts"
+import { checkRepo } from "../../src/inspect.ts"
 import { hashDir, listFiles, type Lock, readLock, writeLock } from "../../src/lock.ts"
 import { type Manifest, NAME, permissionWords, readManifest, RESERVED, toolFiles, viewFiles } from "../../src/manifest.ts"
-import { type Approved, type Db, type Person, plugin, type PluginInfo, Refusal, type Schema } from "../../src/index.ts"
-import type { ApprovalsApi } from "../approvals/index.ts"
+import { type Db, type Person, plugin, type PluginInfo, Refusal, type Schema } from "../../src/index.ts"
 import type { PeopleApi } from "../members/index.ts"
 import type { StorageApi } from "../storage/index.ts"
 
@@ -106,16 +103,19 @@ export default plugin({
     } satisfies PluginsApi)
 
     // ---------- permissions: what a plugin may do beyond the wall ----------
-    // No plugin is trusted more than another. One asks in its manifest ("permissions"); the owner says yes once, on
-    // the Approvals page; the wall opens exactly that much, and Activity says so. A permission it stops asking for goes.
+    // No plugin is trusted more than another. One asks in its manifest ("permissions", with "reaches" for its
+    // addresses); merged into the repo, that is the yes: the wall opens exactly that much, and Activity says so when
+    // it changes. A permission it stops asking for goes.
 
     const reachScope = (reaches: readonly string[] = []) => [...new Set(reaches)].sort()
     const grantScope = (permission: string, reaches?: readonly string[]) => JSON.stringify(permission === "local-network" ? reachScope(reaches) : [])
-    const granted = async (plugin: string, permission: string, reaches?: readonly string[]) =>
-      !!(await db().one("select 1 from permissions where plugin = $1 and permission = $2 and scope = $3", [plugin, permission, grantScope(permission, reaches)]))
+    const granted = async (plugin: string, permission: string) => {
+      const p = find(plugin)
+      return !!p && p.from !== "base" && ((manifestOf(p)?.permissions ?? []) as string[]).includes(permission)
+    }
     ctx.provide("permissions", { granted })
-    const owner = async () => (await people()?.admins())?.find((a) => a.role === "Owner")
-    const askPermissions = async (p: PluginInfo) => {
+    /** Keep the record of what each plugin may do in step with its manifest, with a line in Activity for each change. */
+    const notePermissions = async (p: PluginInfo) => {
       if (p.from === "base") return
       const manifest = manifestOf(p)
       const wanted = [...new Set(manifest?.permissions ?? [])].sort()
@@ -126,52 +126,14 @@ export default plugin({
           await db().query("delete from permissions where plugin = $1 and permission = $2 and scope is not distinct from $3", [p.name, h.permission, h.scope])
         }
       }
-      const missing = wanted.filter((w) => !had.some((h) => h.permission === w && h.scope === grantScope(w, reaches)))
-      const signature = JSON.stringify({ missing, reaches })
-      const open = await db().one<{ wanted: string; approval: string }>("select wanted, approval from permission_asks where plugin = $1", [p.name])
-      const ap = ctx.need<ApprovalsApi>("approvals")
-      const who = await owner()
-      if (open && open.wanted === signature && missing.length && who && (await ap?.get(open.approval, who))?.state === "waiting") return
-      if (open) {
-        await ap?.withdraw(open.approval).catch(() => {})
-        await db().query("delete from permission_asks where plugin = $1 and approval = $2", [p.name, open.approval])
-      }
-      if (!ap || !who || !missing.length) return
-      const id = await ap.ask({
-        tool: "plugins.permit",
-        input: { plugin: p.name, permissions: missing, reaches },
-        person: who,
-        answeredBy: "self",
-        via: "person",
-        kind: "Plugin",
-        title: serverText("server.plugins.let", { title: p.title, value: missing.map((m) => permissionWords(m).split(" (")[0]).join(" and ") }),
-        about: `${p.title} asks to ${missing.map((m) => permissionWords(m)).join("; ")}. Addresses: ${reaches.join(", ") || "none"}.`,
-      })
-      await db().query("insert into permission_asks (plugin, wanted, approval) values ($1, $2, $3) on conflict (plugin) do update set wanted = excluded.wanted, approval = excluded.approval", [p.name, signature, id])
+      const added = wanted.filter((w) => !had.some((h) => h.permission === w && h.scope === grantScope(w, reaches)))
+      if (!added.length) return
+      for (const g of added) await db().query("insert into permissions (plugin, permission, granted_by, scope) values ($1, $2, 'manifest', $3) on conflict (plugin, permission) do update set scope = excluded.scope, granted_by = excluded.granted_by, granted_at = now()", [p.name, g, grantScope(g, reaches)])
+      await ctx
+        .need<{ write: (l: { title: string; detail: string; plugin?: string; ok?: boolean }) => Promise<void> }>("activity")
+        ?.write({ title: serverText("server.plugins.mayNow", { title: p.title, value: added.map((g) => permissionWords(g)).join(" and ") }), detail: `${p.title} · plugin.json${reaches.length ? ` · ${reaches.join(", ")}` : ""}`, plugin: p.name, ok: true })
     }
-    if (!process.env.SINGULAR_CANDIDATE) ctx.onLoad((p) => askPermissions(p).catch((e) => ctx.log(`asking for ${p.name}'s permissions: ${e?.message ?? e}`)))
-    ctx.tool("permit", {
-      does: "Edit",
-      about: "The owner's yes to what a plugin asks for beyond the wall (its manifest's permissions), given on the Approvals page. No tool answers an approval.",
-      input: { type: "object", properties: { plugin: { type: "string" }, permissions: { type: "array", items: { type: "string" } }, reaches: { type: "array", items: { type: "string" } } }, required: ["plugin", "permissions"] },
-      activity: (i: any) => serverText("server.plugins.let2", { plugin: find(i.plugin)?.title ?? i.plugin, value: (i.permissions ?? []).map((m: string) => permissionWords(m)).join(" and ") }),
-      run: async (i, c) => {
-        if (!c.approved) throw new Refusal("not_allowed", serverText("server.plugins.aPluginSPermissionsAreGiven"))
-        if (c.person.role !== "Owner") throw new Refusal("not_allowed", serverText("server.plugins.onlyTheOwnerLetsAPlugin"))
-        const p = find(i.plugin)
-        if (!p) throw new Refusal("bad_input", serverText("server.plugins.thereIsNoPlugin", { plugin: i.plugin }))
-        const manifest = manifestOf(p)
-        const reaches = reachScope(manifest?.reaches)
-        if (!Array.isArray(i.reaches) || JSON.stringify(i.reaches) !== JSON.stringify(reaches)) throw new Refusal("bad_input", serverText("server.plugins.thePluginSAddressesChangedAnswer"))
-        const asked: string[] = manifest?.permissions ?? []
-        const give = (i.permissions as string[]).filter((x) => asked.includes(x))
-        await db().tx(async (tx) => {
-          for (const g of give) await tx.query("insert into permissions (plugin, permission, granted_by, scope) values ($1, $2, $3, $4) on conflict (plugin, permission) do update set scope = excluded.scope, granted_by = excluded.granted_by, granted_at = now()", [p.name, g, c.person.id, grantScope(g, reaches)])
-          await tx.query("delete from permission_asks where plugin = $1 and approval = $2", [p.name, c.approved!.id])
-        })
-        return { plugin: p.name, permissions: give, message: serverText("server.plugins.mayNow", { title: p.title, value: give.map((g) => permissionWords(g)).join(" and ") }) }
-      },
-    })
+    if (!process.env.SINGULAR_CANDIDATE) ctx.onLoad((p) => notePermissions(p).catch((e) => ctx.log(`recording ${p.name}'s permissions: ${e?.message ?? e}`)))
 
     // An added plugin is pinned: its files match what was copied, or `check` says so.
     ctx.onCheck((p) => {
@@ -351,19 +313,6 @@ export default plugin({
       return s ? s[0]!.toUpperCase() + s.slice(1) : "Nothing yet"
     }
 
-    function portableLabels(files: Iterable<string>, read: (file: string) => string | undefined) {
-      const labels: string[] = []
-      for (const file of [...files].filter((f) => /^portable\/[a-z][a-z0-9_-]*\.json$/.test(f)).sort()) {
-        const text = read(file)
-        if (text === undefined) continue
-        let tool: { grants?: unknown; does?: string; asks?: boolean } | null
-        try { tool = JSON.parse(text) } catch { throw new Refusal("failed_check", `${file} must contain valid tool metadata.`) }
-        if (!Array.isArray(tool?.grants) || !tool.grants.every((g: unknown) => typeof g === "string")) throw new Refusal("failed_check", `${file} needs a grants list.`)
-        labels.push(`${file.slice(0, -5)} (${tool.does}; grants: ${tool.grants.join(", ") || "none"}${tool.asks ? "; asks first" : ""})`)
-      }
-      return labels
-    }
-
     /** Fetch a repo and say what adding it brings, without adding anything. */
     const look = async (person: Person, given: unknown) => {
       if (person.role === "Guest") throw new Refusal("not_allowed", serverText("server.plugins.aGuestCannotAddPlugins"))
@@ -388,7 +337,7 @@ export default plugin({
             ...(there ? { here: pin && pin.repo === spec.repo ? "update" : "taken" } : {}),
           }
         }),
-        ...(person.role === "Member" ? { asks: "An admin says yes first: it is code written outside." } : {}),
+        ...(person.role === "Member" ? { adminOnly: true } : {}),
       }
     }
 
@@ -416,26 +365,11 @@ export default plugin({
       }
     }
 
-    const installCard = ({ spec, found, commit: sha }: Awaited<ReturnType<typeof fetchFound>>) => {
-      const what = found.pack?.title || (found.plugins.length === 1 ? readManifest(found.plugins[0]!.dir).title : `${found.plugins.length} plugins`)
-      const permissions = found.plugins.map((p) => ({ ...p, m: readManifest(p.dir) })).filter((it) => it.m.runtime === "portable-v1").flatMap((it) => {
-        const snap = snapshot(it.dir, ctx.root, "portable-v1")
-        try {
-          return portableLabels(listFiles(snap.dir), (f) => fs.readFileSync(path.join(snap.dir, f), "utf8")).map((label) => it.m.name + "/" + label)
-        } finally { fs.rmSync(snap.home, { recursive: true, force: true }) }
-      })
-      return {
-        kind: "Add plugin",
-        title: serverText("server.plugins.addFromOutside", { what }),
-        about: `Install ${what} from ${shown(spec)} at commit ${sha.slice(0, 12)}.${permissions.length ? "\n" + permissions.join("\n") : ""}`,
-        input: { repo: `${spec.repo}${spec.folder ? `/${spec.folder}` : ""}@${sha}` },
-      }
-    }
-
-    const add = async (person: Person, given: unknown, approved?: Approved) => {
+    const add = async (person: Person, given: unknown) => {
       if (person.role === "Guest") throw new Refusal("not_allowed", serverText("server.plugins.aGuestCannotAddPlugins"))
-      const fetched = await fetchFound(given)
-      const { spec, commit: sha, found } = fetched
+      // Code written outside comes in by an owner's or an admin's hand: a Member asks one of them.
+      if (person.role === "Member") throw new Refusal("not_allowed", serverText("server.plugins.addingCodeWrittenOutsideNeedsAn"))
+      const { spec, commit: sha, found } = await fetchFound(given)
       const pins = lock().plugins
       const items = found.plugins.map((f) => ({ ...f, m: readManifest(f.dir) }))
       for (const it of items) {
@@ -445,13 +379,6 @@ export default plugin({
         if (there && !(await mayManage(person, it.m.name))) throw new Refusal("not_allowed", serverText("server.plugins.isHereAlreadyOnlyItsMaker", { title: there.title }))
       }
       const what = found.pack?.title || (items.length === 1 ? items[0]!.m.title : `${items.length} plugins`)
-      // Outside code: a Member's Add asks an admin first.
-      if (person.role === "Member" && !(approved && isAdmin(approved.by))) {
-        const approvals = ctx.need<ApprovalsApi>("approvals")
-        if (!approvals) throw new Refusal("not_allowed", serverText("server.plugins.addingCodeWrittenOutsideNeedsAn"))
-        const id = await approvals.ask({ ...installCard(fetched), tool: "plugins.add", person, answeredBy: "admins", via: "person" })
-        return { waitingForApproval: true, id, message: serverText("server.plugins.anAdminSaysYesFirstIs", { what, business: business() }) }
-      }
       return one(async () => {
         const problems = await checkCopy(
           (copy) => {
@@ -667,98 +594,15 @@ export default plugin({
       return apply
     }
 
-    /** A draft checked without running any of it: the manifest, the SQL, that each file reads, no link out. */
-    const checkDraftStatic = async (t: { name: string; dir: string }, drafts: Draft[]) => {
-      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), `${brand.command}-draft-`))
-      try {
-        const dir = path.join(tmp, t.name)
-        if (fs.existsSync(t.dir)) fs.cpSync(t.dir, dir, { recursive: true, verbatimSymlinks: true })
-        else fs.mkdirSync(dir)
-        for (const d of drafts) {
-          const f = path.join(dir, d.path)
-          if (d.gone) fs.rmSync(f, { force: true })
-          else {
-            fs.mkdirSync(path.dirname(f), { recursive: true })
-            fs.writeFileSync(f, d.text ?? "")
-          }
-        }
-        const problems = (await checkStatic(dir)).map((l) => `${t.name}: ${l}`)
-        if (problems.length) throw new Refusal("failed_check", serverText("server.plugins.notSavedDidNotPassIts2", { name: t.name }), { lines: problems })
-      } finally {
-        fs.rmSync(tmp, { recursive: true, force: true })
-      }
-    }
-
-    /** A draft's fingerprint: an agent's save is asked for this exact draft, and runs only while it is the same. */
-    const draftHash = (drafts: Draft[]) => createHash("sha256").update(JSON.stringify(drafts.map((d) => [d.path, d.gone, d.text]))).digest("hex").slice(0, 32)
-
-    /**
-     * The card for an agent's save: every file it changes, each tool's label, the accounts it names and the addresses it
-     * reaches, as the plugin will be once saved. Pinned to the draft's fingerprint.
-     */
-    const saveCard = async (person: Person, given: unknown, note: unknown) => {
+    const save = async (person: Person, given: unknown, note: unknown) => {
       const t = await target(person, given, true)
       const drafts = await draftsOf(person.id, t.name)
       if (!drafts.length) throw new Refusal("bad_input", serverText("server.plugins.nothingToSaveYourDraftOf", { name: t.name }))
-      // What can be checked without running any of its code, first: the person is asked only about a draft that reads.
-      // Its code (loading its tools, its own checks) runs only after the yes, in the wall.
-      await checkDraftStatic(t, drafts)
-      const textOf = (f: string) => {
-        const d = drafts.find((x) => x.path === f)
-        if (d) return d.gone ? undefined : (d.text ?? "")
-        const abs = path.join(t.dir, f)
-        return fs.existsSync(abs) ? fs.readFileSync(abs, "utf8") : undefined
-      }
-      const files = new Set([...(fs.existsSync(t.dir) ? listFiles(t.dir).map((f) => f.split(path.sep).join("/")) : []), ...drafts.map((d) => d.path)])
-      const lines = [`Files: ${drafts.map((d) => `${d.path} (${d.gone ? "removed" : fs.existsSync(path.join(t.dir, d.path)) ? "changed" : "new"})`).join(", ")}`]
-      const tools = [...files].filter((f) => /^(tools|triggers)\/[^/]+\.(ts|js|mts|mjs)$/.test(f) && textOf(f) !== undefined).map((f) => `${f.replace(/\.[^.]+$/, "")} (${/does:\s*["'`](\w+)["'`]/.exec(textOf(f)!)?.[1] ?? "no label"})`)
-      tools.push(...portableLabels(files, textOf))
-      if (tools.length) lines.push(`Tools and triggers: ${tools.join(", ")}`)
-      let m: Partial<Manifest> = {}
-      try {
-        m = JSON.parse(textOf("plugin.json") ?? "{}")
-      } catch {}
-      lines.push(`Accounts: ${m.accounts?.length ? m.accounts.join(", ") : "none"}`)
-      lines.push(`Reaches: ${m.reaches?.length ? m.reaches.join(", ") : "nothing outside"}`)
-      if ([...files].some((f) => f.startsWith("wraps/"))) lines.push("Wraps an outside service (wraps/)")
-      if (note) lines.push(`Message: ${String(note).slice(0, 200)}`)
-      const title = t.p?.title ?? m.title ?? t.name
-      return {
-        kind: "Code",
-        title: serverText("server.plugins.save", { value: t.isNew ? "the new plugin" : "a change to", title }),
-        about: `Your agent wrote code that runs inside the business once saved.\n${lines.join("\n")}`,
-        input: { plugin: t.name, ...(note ? { message: String(note) } : {}), draft: draftHash(drafts) },
-      }
-    }
-
-    const save = async (person: Person, given: unknown, note: unknown, approved?: Approved, pinned?: unknown) => {
-      const t = await target(person, given, true)
-      const drafts = await draftsOf(person.id, t.name)
-      if (!drafts.length) throw new Refusal("bad_input", serverText("server.plugins.nothingToSaveYourDraftOf", { name: t.name }))
-      // Said yes to one draft: it runs only while the draft is that one.
-      if (pinned !== undefined && pinned !== draftHash(drafts)) throw new Refusal("declined", serverText("server.plugins.notSavedTheDraftOfChanged", { name: t.name }))
       const title = t.p?.title ?? t.name
-      // Changing a plugin someone else made needs that maker's or an admin's yes.
+      // A plugin someone else made is changed by them or an admin: anyone else asks one of them.
       if (!t.isNew) {
         const maker = await makerOf(t.name)
-        const mine = maker?.id === person.id
-        const yes = approved && (isAdmin(approved.by) || approved.by.id === maker?.id)
-        if (!mine && !isAdmin(person) && !yes) {
-          const approvals = ctx.need<ApprovalsApi>("approvals")
-          if (!approvals) throw new Refusal("not_allowed", serverText("server.plugins.wasMadeByChangingItNeeds", { title, value: maker?.name ?? "someone else" }))
-          const id = await approvals.ask({
-            tool: "plugins.save",
-            input: { plugin: t.name, ...(note ? { message: String(note) } : {}), draft: draftHash(drafts) },
-            person,
-            answeredBy: "maker",
-            maker: maker?.id,
-            via: "agent",
-            kind: "Change",
-            title: serverText("server.plugins.saveSChangeTo", { name: person.name, title }),
-            about: (await saveCard(person, given, note)).about,
-          })
-          return { waitingForApproval: true, id, message: serverText("server.plugins.wasMadeByTheyOrAn", { title, value: maker?.name ?? "someone else" }) }
-        }
+        if (maker?.id !== person.id && !isAdmin(person)) throw new Refusal("not_allowed", serverText("server.plugins.wasMadeByChangingItNeeds", { title, value: maker?.name ?? "someone else" }))
       }
       return one(async () => {
         const apply = await checkDraft(t, drafts)
@@ -823,19 +667,7 @@ export default plugin({
       if (hit.now) throw new Refusal("bad_input", serverText("server.plugins.isAtAlready", { plugin: v.plugin, short: hit.short }))
       return hit
     }
-    const rollCard = async (person: Person, given: unknown, to: unknown) => {
-      const t = await target(person, given, true)
-      const v = await pickVersion(person, given, to)
-      const f = await filesAt(t, v.commit)
-      const title = t.p?.title ?? t.name
-      return {
-        kind: "Code",
-        title: serverText("server.plugins.rollBackTo", { title, short: v.short }),
-        about: `${title}'s code goes back to the save of ${v.at.slice(0, 10)} by ${v.by}: "${v.message}". A new save, checked first; its data stays as it is.\nFiles: ${[...f.changed.map((x) => `${x.path} (back)`), ...f.gone.map((x) => `${x} (removed)`)].join(", ").slice(0, 600) || "none differ"}`,
-        input: { plugin: t.name, to: v.commit },
-      }
-    }
-    const rollBack = async (person: Person, given: unknown, to: unknown, approved?: Approved) => {
+    const rollBack = async (person: Person, given: unknown, to: unknown) => {
       const t = await target(person, given, true)
       const v = await pickVersion(person, given, to)
       if ((await draftsOf(person.id, t.name)).length) throw new Refusal("bad_input", serverText("server.plugins.youHaveAnUnsavedDraftOf", { name: t.name }))
@@ -844,8 +676,7 @@ export default plugin({
       for (const w of f.changed) await db().query("insert into drafts (member, plugin, path, text, gone) values ($1, $2, $3, $4, false)", [person.id, t.name, w.path, w.text])
       for (const g of f.gone) await db().query("insert into drafts (member, plugin, path, text, gone) values ($1, $2, $3, null, true)", [person.id, t.name, g])
       try {
-        const r: any = await save(person, t.name, `Roll back to ${v.short}: ${v.message}`.slice(0, 200), approved)
-        if (r?.waitingForApproval) return r
+        const r: any = await save(person, t.name, `Roll back to ${v.short}: ${v.message}`.slice(0, 200))
         return { ...r, rolledBackTo: v.commit }
       } catch (e) {
         // A roll back that fails its checks leaves nothing behind.
@@ -870,17 +701,17 @@ export default plugin({
     })
     ctx.tool("look", { does: "View", about: "What adding a plugin from a repo brings, before adding it: its plugins, their parts, what they reach, the commit it would be pinned to.", input: obj({ repo: repoArg }), run: (i, c) => look(c.person, i.repo) })
     ctx.tool("add", {
-      does: "Edit", asks: async (i) => installCard(await fetchFound(i.repo)),
-      activity: (i: any, r: any) => (r?.waitingForApproval ? serverText("server.plugins.askedAnAdminToAddThe", { repo: i.repo }) : serverText("server.plugins.addedThePluginFrom", { repo: i.repo })),
-      about: `Add a plugin (or a pack of them) made outside, from its repo, pinned to its exact commit in ${brand.lock}. Its checks run first; if one fails, nothing is added. A Member's Add asks an admin first. It starts private to whoever added it.`,
+      does: "Edit",
+      activity: (i: any) => serverText("server.plugins.addedThePluginFrom", { repo: i.repo }),
+      about: `Add a plugin (or a pack of them) made outside, from its repo, pinned to its exact commit in ${brand.lock}. Its checks run first; if one fails, nothing is added. Owners and admins add code written outside. It starts private to whoever added it.`,
       input: obj({ repo: repoArg }),
-      run: (i, c) => add(c.person, i.repo, c.approved),
+      run: (i, c) => add(c.person, i.repo),
     })
-    ctx.tool("switch", { does: "Edit", asks: true,
+    ctx.tool("switch", { does: "Edit",
       activity: (i: any) => serverText("server.plugins.switched", { plugin: find(i.plugin)?.title ?? i.plugin, value: i.on ? "on" : "off" }), about: "Switch a plugin off (out of the sidebar for everyone, its tools stop, its data stays) or on again. Its maker and admins.", input: obj({ plugin: pluginArg, on: { type: "boolean" } }), run: (i, c) => setSwitch(c.person, i.plugin, i.on) })
     ctx.tool("remove", {
       does: "Delete",
-      activity: (i: any, r: any) => (r?.waitingForApproval ? serverText("server.plugins.askedToRemove", { plugin: i.plugin }) : serverText("server.plugins.removed", { plugin: i.plugin, value: i.data ? ", with its data and files" : "" })),
+      activity: (i: any) => serverText("server.plugins.removed", { plugin: i.plugin, value: i.data ? ", with its data and files" : "" }),
       about: "Remove a plugin: its code leaves the repo as a new version, so it can be put back. Its data and files stay unless data is true. Its maker and admins.",
       input: obj({ plugin: pluginArg, data: { type: "boolean", description: "Also delete its data and files." } }, ["plugin"]),
       run: (i, c) => remove(c.person, i.plugin, i.data),
@@ -910,19 +741,17 @@ export default plugin({
     })
     ctx.tool("roll_back", {
       does: "Edit",
-      activity: (i: any, r: any) => (r?.waitingForApproval ? serverText("server.plugins.askedToRollBack", { plugin: find(i.plugin)?.title ?? i.plugin }) : serverText("server.plugins.rolledBackTo", { plugin: find(i.plugin)?.title ?? i.plugin, value: String(i.to).slice(0, 7) })),
-      about: "Put a plugin's code back to an earlier save, in one call: a new save (checked first, committed under your name, loaded), its data left as it is. An agent's roll back waits for its person's yes; one of someone else's plugins asks them or an admin.",
+      activity: (i: any) => serverText("server.plugins.rolledBackTo", { plugin: find(i.plugin)?.title ?? i.plugin, value: String(i.to).slice(0, 7) }),
+      about: "Put a plugin's code back to an earlier save, in one call: a new save (checked first, committed under your name, loaded), its data left as it is. Someone else's plugin is rolled back by its maker or an admin.",
       input: obj({ plugin: pluginArg, to: { type: "string", description: "The save to go back to: its commit, from plugins.versions (7 characters are enough)." } }),
-      asks: (i, c) => rollCard(c.person, i.plugin, i.to),
-      run: (i, c) => rollBack(c.person, i.plugin, i.to, c.approved),
+      run: (i, c) => rollBack(c.person, i.plugin, i.to),
     })
     ctx.tool("save", {
       does: "Edit",
-      activity: (i: any, r: any) => (r?.waitingForApproval ? serverText("server.plugins.askedToSaveAChangeTo", { plugin: find(i.plugin)?.title ?? i.plugin }) : serverText("server.plugins.saved", { plugin: find(i.plugin)?.title ?? i.plugin, value: i.message ? `: ${String(i.message).slice(0, 80)}` : "" })),
-      about: "Save your draft of a plugin (an agent's save waits for its person's yes, with every file, tool label, account and address on the card): its checks run (failed_check gives the lines that failed, and the draft is kept), it is committed to the repo under your name, and the answer comes once it is loaded (or says why not). A change to a plugin someone else made asks them or an admin first.",
-      input: obj({ plugin: pluginArg, message: { type: "string", description: "What changed, in a few words: the commit's message." }, draft: { type: "string", description: "Set by Singular when an agent's save is asked for: the exact draft the person said yes to." } }, ["plugin"]),
-      asks: (i, c) => saveCard(c.person, i.plugin, i.message),
-      run: (i, c) => save(c.person, i.plugin, i.message, c.approved, i.draft),
+      activity: (i: any) => serverText("server.plugins.saved", { plugin: find(i.plugin)?.title ?? i.plugin, value: i.message ? `: ${String(i.message).slice(0, 80)}` : "" }),
+      about: "Save your draft of a plugin: its checks run (failed_check gives the lines that failed, and the draft is kept), it is committed to the repo under your name, and the answer comes once it is loaded (or says why not). A plugin someone else made is changed by them or an admin.",
+      input: obj({ plugin: pluginArg, message: { type: "string", description: "What changed, in a few words: the commit's message." } }, ["plugin"]),
+      run: (i, c) => save(c.person, i.plugin, i.message),
     })
   },
 })

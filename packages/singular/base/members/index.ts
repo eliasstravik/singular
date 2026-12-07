@@ -13,7 +13,7 @@ import { type Db, type Person, plugin, type PluginCtx, Refusal, type Schema, typ
 import { passkeyScript, withIp } from "../../src/auth-setup.ts"
 import { cookies, ipOf, type PageState, type PagesApi, readBody, redirect, safeNext, sameOrigin, sendState } from "../../src/page.ts"
 import { type AgentConnection, type AgentGrant, device, membersEngine, type MemberSession } from "./auth.ts"
-import { DEV_OWNER_ID, GENERAL_WORDS, type Member, People, personOf, setupSecret } from "./people.ts"
+import { DEV_OWNER_ID, type Member, People, personOf, setupSecret } from "./people.ts"
 import { Limiter, newId, otpauth, passwordProblem } from "./secrets.ts"
 
 /** What Members offers the other plugins' code, as need("people"). */
@@ -382,7 +382,7 @@ export default plugin({
     })
     ctx.tool("work_setup", {
       roles: ["Owner"],
-      does: "Edit", asks: true, activity: (i: any) => serverText("server.members.setUpSignInWith", { value: i.service ?? i.kind ?? "a work account" }),
+      does: "Edit", activity: (i: any) => serverText("server.members.setUpSignInWith", { value: i.service ?? i.kind ?? "a work account" }),
       about:
         "Switch on a work account (owner only): gives a link, single use for 30 minutes, to open in the browser and type the business's own app entry there (it goes to the vault). service: google, microsoft (with directory: the directory's own ID) or company (with issuer: the company login's address, and a title).",
       input: obj({ service: { type: "string", enum: Object.keys(WORK) }, directory: { type: "string" }, issuer: { type: "string" }, title: { type: "string" } }, ["service"]),
@@ -791,16 +791,6 @@ const obj = (properties: Record<string, Schema>, required: string[] = Object.key
 const member: Schema = { type: "string", description: "The member's email or id (members.list has them)." }
 const pluginName: Schema = { type: "string", description: "The plugin's name, as in singular.json." }
 
-/** An agent's call that changes who gets in asks its person first, but only when the role may do it at all. */
-const adminAsks = (_i: unknown, c: { person: Person }) => {
-  if (c.person.role !== "Owner" && c.person.role !== "Admin") throw new Refusal("not_allowed", serverText("server.members.onlyTheOwnerAndAdminsCan"))
-  return {}
-}
-const ownerAsks = (_i: unknown, c: { person: Person }) => {
-  if (c.person.role !== "Owner") throw new Refusal("not_allowed", serverText("server.members.onlyTheOwnerCanChangeThis"))
-  return {}
-}
-
 const groupArg: Schema = { type: "string", description: "The group's name or id, from members.groups." }
 
 function tools(p: People): Record<string, ToolDef> {
@@ -809,48 +799,48 @@ function tools(p: People): Record<string, ToolDef> {
     me: { does: "View", about: "You: your name, email, role, second step, where you are signed in and your agent's address.", run: (_i, c) => p.me(c.person) },
     rename: { does: "Edit", activity: (i: any) => serverText("server.members.changedTheirNameTo", { name: i.name }), about: "Change your own name.", input: obj({ name: { type: "string" } }), run: (i, c) => p.rename(c.person, i.name) },
     invite: { roles: ["Owner", "Admin"],
-      does: "Edit", asks: adminAsks, activity: (i: any, r: any) => serverText("server.members.invitedAs", { email: i.email, role: r?.role ?? i.role }),
+      does: "Edit", activity: (i: any, r: any) => serverText("server.members.invitedAs", { email: i.email, role: r?.role ?? i.role }),
       about: "Invite someone: mailed to them through Mail when a sending service is set up, and the link given to send yourself too. It works once, for 7 days. Owners and admins; only the owner invites an admin.",
       input: obj({ email: { type: "string" }, role: { type: "string", enum: ["Admin", "Member", "Guest"] } }, ["email", "role"]),
       run: (i, c) => p.invite(c.person, i.email, i.role),
     },
-    invite_link: { roles: ["Owner", "Admin"], does: "Edit", asks: adminAsks, activity: (i: any) => serverText("server.members.madeANewInvitationLinkFor", { email: i.email }), about: "A new link for an open invitation; the old link stops working.", input: obj({ email: { type: "string" } }), run: (i, c) => p.inviteLink(c.person, i.email) },
+    invite_link: { roles: ["Owner", "Admin"], does: "Edit", activity: (i: any) => serverText("server.members.madeANewInvitationLinkFor", { email: i.email }), about: "A new link for an open invitation; the old link stops working.", input: obj({ email: { type: "string" } }), run: (i, c) => p.inviteLink(c.person, i.email) },
     withdraw: { roles: ["Owner", "Admin"], does: "Edit", activity: (i: any) => serverText("server.members.withdrewTheInvitationFor", { email: i.email }), about: "Withdraw an open invitation.", input: obj({ email: { type: "string" } }), run: (i, c) => p.withdraw(c.person, i.email) },
-    set_role: { roles: ["Owner", "Admin"], does: "Edit", asks: adminAsks, activity: (i: any, r: any) => serverText("server.members.made", { member: r?.name || i.member, value: an(r?.role ?? i.role) }), about: "Make a member an Admin, Member or Guest. Only the owner makes or changes an admin.", input: obj({ member, role: { type: "string", enum: ["Admin", "Member", "Guest"] } }), run: (i, c) => p.setRole(c.person, i.member, i.role) },
-    set_email: { roles: ["Owner", "Admin"], does: "Edit", asks: adminAsks, activity: (i: any) => serverText("server.members.changedSEmailTo", { member: i.member, email: i.email }), about: "Change a member's email; the owner changes their own from their own row.", input: obj({ member, email: { type: "string" } }), run: (i, c) => p.setEmail(c.person, i.member, i.email) },
-    reset_link: { roles: ["Owner", "Admin"], does: "Edit", asks: adminAsks, activity: (i: any) => serverText("server.members.madeAPasswordResetLinkFor", { member: i.member }), about: "A password reset link for a member: mailed to them through Mail when a sending service is set up, and given to send yourself too. It works once, for 30 minutes.", input: obj({ member }), run: (i, c) => p.resetLink(c.person, i.member) },
-    reset_second_step: { roles: ["Owner", "Admin"], does: "Edit", asks: adminAsks, activity: (i: any) => serverText("server.members.resetSSecondStep", { member: i.member }), about: "Reset a member's second step: they set it up again at their next sign-in.", input: obj({ member }), run: (i, c) => p.resetSecond(c.person, i.member) },
+    set_role: { roles: ["Owner", "Admin"], does: "Edit", activity: (i: any, r: any) => serverText("server.members.made", { member: r?.name || i.member, value: an(r?.role ?? i.role) }), about: "Make a member an Admin, Member or Guest. Only the owner makes or changes an admin.", input: obj({ member, role: { type: "string", enum: ["Admin", "Member", "Guest"] } }), run: (i, c) => p.setRole(c.person, i.member, i.role) },
+    set_email: { roles: ["Owner", "Admin"], does: "Edit", activity: (i: any) => serverText("server.members.changedSEmailTo", { member: i.member, email: i.email }), about: "Change a member's email; the owner changes their own from their own row.", input: obj({ member, email: { type: "string" } }), run: (i, c) => p.setEmail(c.person, i.member, i.email) },
+    reset_link: { roles: ["Owner", "Admin"], does: "Edit", activity: (i: any) => serverText("server.members.madeAPasswordResetLinkFor", { member: i.member }), about: "A password reset link for a member: mailed to them through Mail when a sending service is set up, and given to send yourself too. It works once, for 30 minutes.", input: obj({ member }), run: (i, c) => p.resetLink(c.person, i.member) },
+    reset_second_step: { roles: ["Owner", "Admin"], does: "Edit", activity: (i: any) => serverText("server.members.resetSSecondStep", { member: i.member }), about: "Reset a member's second step: they set it up again at their next sign-in.", input: obj({ member }), run: (i, c) => p.resetSecond(c.person, i.member) },
     remove: { roles: ["Owner", "Admin"], does: "Delete", activity: (i: any, r: any) => serverText("server.members.removedFromTheBusiness", { member: r?.removed ?? i.member }), about: "Remove a member: signs them out everywhere, ends their agents' connections and passes their plugins to the owner.", input: obj({ member }), run: (i, c) => p.remove(c.person, i.member) },
-    hand_over: { roles: ["Owner"], does: "Edit", asks: ownerAsks, activity: (_i: any, r: any) => serverText("server.members.handedTheOwnerRoleTo", { owner: r?.owner }), about: "Hand over the owner role (owner only). You become an admin.", input: obj({ member }), run: (i, c) => p.handOver(c.person, i.member) },
+    hand_over: { roles: ["Owner"], does: "Edit", activity: (_i: any, r: any) => serverText("server.members.handedTheOwnerRoleTo", { owner: r?.owner }), about: "Hand over the owner role (owner only). You become an admin.", input: obj({ member }), run: (i, c) => p.handOver(c.person, i.member) },
     sign_out_everywhere: { does: "Edit", activity: () => serverText("server.members.signedOutEverywhere"), about: "Sign yourself out in every browser and end your agents' connections.", run: (_i, c) => p.signOutEverywhere(c.person) },
     share: { does: "View", about: "A plugin's Share: its maker, the people with access, and General access.", input: obj({ plugin: pluginName }), run: (i, c) => p.shareView(c.person, i.plugin) },
-    share_add: { does: "Edit", asks: true, activity: (i: any, r: any) => serverText("server.members.gaveAccessTo", { member: r?.people?.find((x: any) => x.id === i.member)?.name ?? i.member, plugin: r?.title ?? i.plugin }), about: "Give a member or guest access to a plugin, by name.", input: obj({ plugin: pluginName, member }), run: (i, c) => p.shareAdd(c.person, i.plugin, i.member) },
-    share_remove: { does: "Edit", asks: true, activity: (i: any, r: any) => serverText("server.members.tookSAccessToAway", { member: i.member, plugin: r?.title ?? i.plugin }), about: "Take a person's named access to a plugin away. The maker always keeps it.", input: obj({ plugin: pluginName, member }), run: (i, c) => p.shareRemove(c.person, i.plugin, i.member) },
+    share_add: { does: "Edit", activity: (i: any, r: any) => serverText("server.members.gaveAccessTo", { member: r?.people?.find((x: any) => x.id === i.member)?.name ?? i.member, plugin: r?.title ?? i.plugin }), about: "Give a member or guest access to a plugin, by name.", input: obj({ plugin: pluginName, member }), run: (i, c) => p.shareAdd(c.person, i.plugin, i.member) },
+    share_remove: { does: "Edit", activity: (i: any, r: any) => serverText("server.members.tookSAccessToAway", { member: i.member, plugin: r?.title ?? i.plugin }), about: "Take a person's named access to a plugin away. The maker always keeps it.", input: obj({ plugin: pluginName, member }), run: (i, c) => p.shareRemove(c.person, i.plugin, i.member) },
     share_general: {
-      does: "Edit", asks: true, activity: (i: any, r: any) => (r?.waitingForApproval ? serverText("server.members.askedAnAdminToShareWith", { plugin: i.plugin, general: GENERAL_WORDS[i.general as keyof typeof GENERAL_WORDS]?.toLowerCase() ?? i.general }) : serverText("server.members.setTo", { plugin: r?.title ?? i.plugin, general: r?.generalWords ?? i.general })),
-      about: 'Move a plugin\'s General access: "invited" (Only people invited), "business" (Anyone at the business: members, never guests) or "link" (Anyone with the link, and its public pages open to anyone). A Member going wider asks an admin first, once per step.',
+      does: "Edit", activity: (i: any, r: any) => serverText("server.members.setTo", { plugin: r?.title ?? i.plugin, general: r?.generalWords ?? i.general }),
+      about: 'Move a plugin\'s General access: "invited" (Only people invited), "business" (Anyone at the business: members, never guests) or "link" (Anyone with the link, and its public pages open to anyone). A Member goes wider only to a step an owner or admin opened for it before.',
       input: obj({ plugin: pluginName, general: { type: "string", enum: ["invited", "business", "link"] } }),
-      run: (i, c) => p.shareGeneral(c.person, i.plugin, i.general, c.approved),
+      run: (i, c) => p.shareGeneral(c.person, i.plugin, i.general),
     },
     groups: { does: "View", about: "The groups (like Sales): each with its members and the plugins shared with it.", run: (_i, c) => p.groups(c.person) },
     group_make: { roles: ["Owner", "Admin"],
-      does: "Edit", asks: true, activity: (i: any) => serverText("server.members.madeTheGroup", { name: i.name }),
+      does: "Edit", activity: (i: any) => serverText("server.members.madeTheGroup", { name: i.name }),
       about: "Make a group (owners and admins), with members by email or id. Share a plugin with it with share_group.",
       input: obj({ name: { type: "string" }, members: { type: "array", items: { type: "string" }, description: "Members' emails or ids." }, place: { type: "boolean", description: "A place (a shop, an office): tables with \"members\": \"place\" show a member only their places' rows." } }, ["name"]),
       run: (i, c) => p.groupMake(c.person, i.name, i.members, i.place === true),
     },
-    group_add: { roles: ["Owner", "Admin"], does: "Edit", asks: true, activity: (i: any) => serverText("server.members.putInTheGroup", { member: i.member, group: i.group }), about: "Put a member in a group (owners and admins): they get every plugin shared with it.", input: obj({ group: groupArg, member }), run: (i, c) => p.groupMember(c.person, i.group, i.member, true) },
-    group_remove: { roles: ["Owner", "Admin"], does: "Edit", asks: true, activity: (i: any) => serverText("server.members.tookOutOfTheGroup", { member: i.member, group: i.group }), about: "Take a member out of a group (owners and admins).", input: obj({ group: groupArg, member }), run: (i, c) => p.groupMember(c.person, i.group, i.member, false) },
-    group_rename: { roles: ["Owner", "Admin"], does: "Edit", asks: true, activity: (i: any) => serverText("server.members.renamedTheGroupTo", { group: i.group, name: i.name }), about: "Rename a group (owners and admins).", input: obj({ group: groupArg, name: { type: "string" } }), run: (i, c) => p.groupRename(c.person, i.group, i.name) },
-    group_place: { roles: ["Owner", "Admin"], does: "Edit", asks: true, activity: (i: any) => serverText("server.members.theGroupAsAPlace", { value: i.on === false ? "unmarked" : "marked", group: i.group }), about: 'Mark a group as a place (a shop, an office), or not (on: false): owners and admins. A table with "members": "place" shows a member only the rows of their places.', input: obj({ group: groupArg, on: { type: "boolean", description: "false: not a place. Default: true." } }, ["group"]), run: (i, c) => p.groupPlace(c.person, i.group, i.on !== false) },
+    group_add: { roles: ["Owner", "Admin"], does: "Edit", activity: (i: any) => serverText("server.members.putInTheGroup", { member: i.member, group: i.group }), about: "Put a member in a group (owners and admins): they get every plugin shared with it.", input: obj({ group: groupArg, member }), run: (i, c) => p.groupMember(c.person, i.group, i.member, true) },
+    group_remove: { roles: ["Owner", "Admin"], does: "Edit", activity: (i: any) => serverText("server.members.tookOutOfTheGroup", { member: i.member, group: i.group }), about: "Take a member out of a group (owners and admins).", input: obj({ group: groupArg, member }), run: (i, c) => p.groupMember(c.person, i.group, i.member, false) },
+    group_rename: { roles: ["Owner", "Admin"], does: "Edit", activity: (i: any) => serverText("server.members.renamedTheGroupTo", { group: i.group, name: i.name }), about: "Rename a group (owners and admins).", input: obj({ group: groupArg, name: { type: "string" } }), run: (i, c) => p.groupRename(c.person, i.group, i.name) },
+    group_place: { roles: ["Owner", "Admin"], does: "Edit", activity: (i: any) => serverText("server.members.theGroupAsAPlace", { value: i.on === false ? "unmarked" : "marked", group: i.group }), about: 'Mark a group as a place (a shop, an office), or not (on: false): owners and admins. A table with "members": "place" shows a member only the rows of their places.', input: obj({ group: groupArg, on: { type: "boolean", description: "false: not a place. Default: true." } }, ["group"]), run: (i, c) => p.groupPlace(c.person, i.group, i.on !== false) },
     group_delete: { roles: ["Owner", "Admin"], does: "Delete", activity: (i: any) => serverText("server.members.deletedTheGroup", { group: i.group }), about: "Delete a group (owners and admins): plugins shared with it are no longer shared with its members through it.", input: obj({ group: groupArg }), run: (i, c) => p.groupDelete(c.person, i.group) },
     share_group: {
-      does: "Edit", asks: true, activity: (i: any, r: any) => serverText("server.members.withTheGroup", { value: i.on === false ? "stopped sharing" : "shared", plugin: r?.title ?? i.plugin, group: i.group }),
+      does: "Edit", activity: (i: any, r: any) => serverText("server.members.withTheGroup", { value: i.on === false ? "stopped sharing" : "shared", plugin: r?.title ?? i.plugin, group: i.group }),
       about: "Share a plugin with a group, or stop (on: false): its maker and admins. Every member of the group can use it.",
       input: obj({ plugin: pluginName, group: groupArg, on: { type: "boolean", description: "false stops sharing. Default: true." } }, ["plugin", "group"]),
       run: (i, c) => p.shareGroup(c.person, i.plugin, i.group, i.on !== false),
     },
-    sharing_outside: { roles: ["Owner"], does: "Edit", asks: ownerAsks, activity: (i: any) => (i.on ? serverText("server.members.switchedSharingOutsideOn") : serverText("server.members.switchedSharingOutsideOff")), about: "Sharing outside (owner only): off greys out Anyone with the link everywhere and closes every public page.", input: obj({ on: { type: "boolean" } }), run: (i, c) => p.setSharingOutside(c.person, i.on) },
+    sharing_outside: { roles: ["Owner"], does: "Edit", activity: (i: any) => (i.on ? serverText("server.members.switchedSharingOutsideOn") : serverText("server.members.switchedSharingOutsideOff")), about: "Sharing outside (owner only): off greys out Anyone with the link everywhere and closes every public page.", input: obj({ on: { type: "boolean" } }), run: (i, c) => p.setSharingOutside(c.person, i.on) },
   }
 }
 

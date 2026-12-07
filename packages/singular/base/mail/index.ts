@@ -171,8 +171,7 @@ export default plugin({
       (await db().query("select id, to_address, subject, text, made_at from outbox where state = 'caught' and ($1::text is null or lower(to_address) = lower($1)) order by made_at desc, id desc limit 200", [to ?? null])).map((r) => ({ id: r.id, to: r.to_address, subject: r.subject, text: r.text, at: new Date(r.made_at).toISOString() }))
 
     ctx.provide("mail", { send, caught, sending: async () => ((await live()) ? "sent" : "caught") } satisfies MailApi)
-    // A plugin's mail: only from a tool that says Send (so an agent's call asks its person first) or a trigger its
-    // maker said yes to, and at most SINGULAR_MAIL_HOURLY (200) an hour per plugin. The base's own mails (codes,
+    // A plugin's mail: only from a tool that says Send (so Activity names it a send) or a trigger, and at most SINGULAR_MAIL_HOURLY (200) an hour per plugin. The base's own mails (codes,
     // invitations, alerts) go through need("mail") and are not counted.
     const hourly = () => Math.max(1, Number(process.env.SINGULAR_MAIL_HOURLY) || 200)
     ctx.give("mail", (p, call) => ({
@@ -204,10 +203,6 @@ export default plugin({
     ctx.tool("set", {
       roles: ["Owner", "Admin"],
       does: "Edit",
-      asks: (_i, c) => {
-        adminsOnly(c.person)
-        return {}
-      },
       activity: () => serverText("server.mail.changedHowMailIsSent"),
       about: `Set how mail is sent (owner and admins): sender (the service by name: ${Object.values(SENDERS).map((s) => `"${s.id}" ${s.title}`).join(", ")}; it shapes each mail the way that service takes it and fills in its address), from (the address mails come from, like "Acme <hello@acme.com>") and api (the service's address; for "json", one that takes a mail as JSON: from, to, subject, text, html, headers). Its key is the account named mail (accounts.add, with the header mail.status names for the sender).`,
       input: obj({ sender: { type: "string", enum: Object.keys(SENDERS) }, from: { type: "string" }, api: { type: "string" } }),
@@ -282,7 +277,6 @@ export default plugin({
     ctx.tool("events_secret", {
       roles: ["Owner", "Admin"],
       does: "Edit",
-      asks: true,
       activity: () => serverText("server.mail.madeTheSigningSecretForMail"),
       about: "The signing secret the sending service signs bounces and complaints with (owner and admins): a link to the vault's page that shows it once. The service sends them to <address>/_mail/events, the Standard Webhooks way.",
       run: async (_i, c) => {

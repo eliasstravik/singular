@@ -105,7 +105,7 @@ export async function startDev(root: string, opts: { port?: number; safe?: boole
     vault?.stop()
     throw e
   }
-  // Links Singular hands out (approvals, screens, invitations) use the outside address when its person gave one.
+  // Links Singular hands out (screens, invitations) use the outside address when its person gave one.
   const address = outsideAddress(root) ?? `http://127.0.0.1:${port}`
   loader.address = address
   fs.writeFileSync(runningFile(root), JSON.stringify({ port, pid: process.pid, key, by: opts.by ?? "dev", address } satisfies Running), { mode: 0o600 })
@@ -517,13 +517,11 @@ async function readAll(req: http.IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString("utf8")
 }
 
-type Approvals = { waiting: (p?: typeof DEV_OWNER) => Promise<unknown[]>; answerOnMachine: (id: string, yes: boolean) => Promise<unknown> }
-
 /**
- * What the command asks for, run here as the person on the machine: a tool, the list, an approval's answer, or one
+ * What the command asks for, run here as the person on the machine: a tool, the list, or one
  * of the machine's own jobs (a new owner link, a backup now, a look at the repo now).
  */
-export async function commandCall(loader: Loader, body: { tool?: string; input?: unknown; dryRun?: boolean; list?: boolean; answer?: { id: string; yes: boolean }; machine?: "owner-link" | "backup" | "backup-before-update" | "backup-check" | "revoke" | "audit" | "vault-rotate" }) {
+export async function commandCall(loader: Loader, body: { tool?: string; input?: unknown; dryRun?: boolean; list?: boolean; machine?: "owner-link" | "backup" | "backup-before-update" | "backup-check" | "revoke" | "audit" | "vault-rotate" }) {
   if (body.machine === "vault-rotate") {
     const { vaultClient } = await import("./vault.ts")
     const v = vaultClient()
@@ -552,12 +550,7 @@ export async function commandCall(loader: Loader, body: { tool?: string; input?:
     if (body.machine !== "backup" && body.machine !== "backup-check") return { ok: false, error: "bad_input", message: `"${body.machine}" is not something the machine asks for.` }
     return { ok: true, result: body.machine === "backup" ? await hosting.backup("the command") : await hosting.checkBackup("the command") }
   }
-  const approvals = loader.need<Approvals>("approvals")
-  if (body.answer) {
-    if (!approvals) return { ok: false, error: "no_such_tool", message: `Nothing here holds approvals: add base:approvals to ${brand.config}.` }
-    return { ok: true, result: await approvals.answerOnMachine(String(body.answer.id), !!body.answer.yes) }
-  }
-  if (body.list) return { ok: true, tools: loader.tools(), waiting: approvals ? await approvals.waiting() : [] }
+  if (body.list) return { ok: true, tools: loader.tools() }
   const tool = String(body.tool ?? "")
   let person = DEV_OWNER
   if (loader.mode === "real" && ["agent.make_key", "agent.connections", "agent.revoke"].includes(tool)) {

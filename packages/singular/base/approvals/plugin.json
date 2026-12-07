@@ -1,6 +1,0 @@
-{
-  "name": "approvals",
-  "title": "Approvals",
-  "about": "What waits for a person's yes: a send, spend or delete an agent, a schedule or a trigger asks for, a change to someone else's plugin, code added from outside. Each one is a record holding the exact call, answered once (on the Approvals page, on the page it is about, in the chat or on the machine), then run by Singular itself.",
-  "main": "index.ts"
-}

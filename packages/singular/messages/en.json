@@ -1053,7 +1053,7 @@
   "server.plugins.isNamedWhichKeepsForItself": "{title} is named \"{name}\", which {name1} keeps for itself.",
   "server.plugins.hasAPluginNamedAlreadyRemove": "{business} has a plugin named \"{name}\" already. Remove or rename it first.",
   "server.plugins.isHereAlreadyOnlyItsMaker": "{title} is here already; only its maker and admins can update it.",
-  "server.plugins.addingCodeWrittenOutsideNeedsAn": "Adding code written outside needs an admin's yes, and nothing here can ask one: ask an admin to add it.",
+  "server.plugins.addingCodeWrittenOutsideNeedsAn": "Owners and admins add code written outside: ask an admin to add it.",
   "server.plugins.addFromOutside": "Add {what} from outside?",
   "server.plugins.anAdminSaysYesFirstIs": "An admin says yes first: {what} is code written outside {business}. It waits on their Approvals page.",
   "server.plugins.nothingWasAddedDidNotPass": "Nothing was added: {what} did not pass its checks.",
@@ -1086,7 +1086,7 @@
   "server.plugins.nothingToSaveYourDraftOf": "Nothing to save: your draft of {name} is empty. Write files with plugins.write_file first.",
   "server.plugins.save": "Save {value} {title}?",
   "server.plugins.notSavedTheDraftOfChanged": "Not saved: the draft of {name} changed after the yes. Save again, and the person is asked about the new one.",
-  "server.plugins.wasMadeByChangingItNeeds": "{title} was made by {value}: changing it needs their or an admin's yes, and nothing here can ask.",
+  "server.plugins.wasMadeByChangingItNeeds": "{title} was made by {value}: only they or an admin change it, so ask one of them.",
   "server.plugins.saveSChangeTo": "Save {name}'s change to {title}?",
   "server.plugins.wasMadeByTheyOrAn": "{title} was made by {value}: they or an admin say yes first. It waits on their Approvals page.",
   "server.plugins.isSavedAndLoaded": "{title} is saved{value} and loaded.{value1}",
@@ -1396,5 +1396,6 @@
   "page.accounts.key": "Add key",
   "accounts.keyTitle": "Add the {title} key",
   "accounts.missing": "Keys plugins need",
-  "accounts.missingLine": "Missing · used by {plugins}"
+  "accounts.missingLine": "Missing · used by {plugins}",
+  "server.agent.asksAQuestion": "{tool} asks your person: {question} Ask them, then call it again with their answer in the second argument's answers, under \"{key}\", by field (detail.question.fields)."
 }

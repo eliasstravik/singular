@@ -6,7 +6,7 @@
 //
 // Tools are read when the plugin loads (and kept, so they stay while the service does not answer). Each is View, Edit,
 // Send, Spend or Delete: a GET or a read-only hint is View, a DELETE or a destructive hint Delete, and everything else
-// Send, so it asks the person first; "labels" in the same file sets one, and check lists the ones nobody set. Every call goes through the vault, as the person calling.
+// Send, so a read-only agent link never reaches it; "labels" in the same file sets one, and check lists the ones nobody set. Every call goes through the vault, as the person calling.
 import { createHash } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
@@ -94,7 +94,7 @@ const toolName = (s: string) =>
 
 /**
  * What a tool does: the file's own label wins; else only what is clearly a read is View (a GET, or a tool server's
- * read-only hint) and clearly a delete is Delete. Everything else is Send, so it asks the person first, until the wraps
+ * read-only hint) and clearly a delete is Delete. Everything else is Send (a read-only link never reaches it), until the wraps
  * file labels it ("not destructive" is not taken to mean safe). `guessed` marks a label nobody set: check lists them.
  */
 export function label(w: WrapFile, name: string, hint: { readOnly?: boolean; destructive?: boolean; method?: string }): { does: Does; guessed?: true } {

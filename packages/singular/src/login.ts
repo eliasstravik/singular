@@ -1,6 +1,6 @@
 // The command from any computer: singular login <address> signs this computer in with a code (typed on <address>/pair
-// by the person), then singular call --at <address> <plugin.tool> runs a tool as them, as an agent does: a send, spend
-// or delete waits for their yes, admin tools never. The sign-in is a file only this user reads (as npm's), whose
+// by the person), then singular call --at <address> <plugin.tool> runs a tool as them, as an agent does (admin tools
+// never). The sign-in is a file only this user reads (as npm's), whose
 // token turns and can be ended (logout, or key revoke on the Singular). No keychain library.
 import fs from "node:fs"
 import os from "node:os"

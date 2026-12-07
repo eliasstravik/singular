@@ -53,7 +53,7 @@ export default plugin({
       const trigger = c.trigger ? (ctx.need<{ title: (id: string) => string | undefined }>("triggers")?.title(c.trigger) ?? c.trigger) : undefined
       const who = trigger ? `${trigger}, ${whose(c.person.name)} trigger,` : c.via === "agent" ? `${whose(c.person.name).replace(/^your$/, "Your")} agent` : c.person.name
       const title = o.ok && o.line ? `${who} ${o.line}` : `${who.replace(/,$/, "")}: ${plainWords(c.about)}`
-      const how = !o.ok ? `failed: ${o.error.message}` : c.approved ? `approved by ${c.approved.by.id === c.person.id ? c.person.name : c.approved.by.name}` : "done"
+      const how = !o.ok ? `failed: ${o.error.message}` : "done"
       await write({ title, detail: [titleOf(c.plugin.name), c.does, how].join(" · "), plugin: c.plugin.name, member: c.person.id, does: c.does, ok: o.ok })
     })
 

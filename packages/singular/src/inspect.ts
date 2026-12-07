@@ -48,7 +48,7 @@ export async function checkRepo(root: string, only: string[] = []): Promise<Chec
     for (const p of loader.plugins()) {
       if (only.length && !only.includes(p.name)) continue
       const problems: string[] = []
-      const notes = tools.filter((t) => t.plugin === p.name && t.guessed).map((t) => `${t.name} is ${t.does} by default (nobody labelled it, so it asks first): set its label in its wraps file, "labels": { "${t.name.slice(p.name.length + 1)}": "View" }.`)
+      const notes = tools.filter((t) => t.plugin === p.name && t.guessed).map((t) => `${t.name} is ${t.does} by default (nobody labelled it, so a read-only link never reaches it): set its label in its wraps file, "labels": { "${t.name.slice(p.name.length + 1)}": "View" }.`)
       if (p.state !== "running") problems.push(p.problem ?? "It did not load.")
       if (p.dir && fs.existsSync(p.dir)) {
         try {

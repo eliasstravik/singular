@@ -21,7 +21,7 @@ const VERSION = /^\d+\.\d+\.\d+([.+-][0-9A-Za-z.-]+)?$/
 
 export function releasesPart(
   ctx: PluginCtx,
-  o: { db: () => Db; byName: (n: string) => ClientFile | undefined; approved: (c: ClientFile) => Promise<boolean>; mayManage: (p: Person) => void; files: () => { clients: ClientFile[] }; title: () => string; pages: () => PagesApi | undefined },
+  o: { db: () => Db; byName: (n: string) => ClientFile | undefined; mayManage: (p: Person) => void; files: () => { clients: ClientFile[] }; title: () => string; pages: () => PagesApi | undefined },
 ) {
   const filesOf = (person: Person) => (ctx.toolCtx("clients", person) as any).files as import("../../src/types.ts").Files
   const admin = (p: Person) => p.role === "Owner" || p.role === "Admin"
@@ -105,7 +105,7 @@ export function releasesPart(
     // A download button on the page posts its small form: GET and POST both download.
     if (!m || (req.method !== "GET" && req.method !== "POST")) return false
     const c = o.byName(m[1]!)
-    if (!c || !(await o.approved(c))) return false
+    if (!c) return false
     const as = await mayGet(req)
     if (!as) {
       res.writeHead(303, { location: `/sign-in?next=${encodeURIComponent(url.pathname)}` })

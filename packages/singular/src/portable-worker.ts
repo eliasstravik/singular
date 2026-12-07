@@ -26,7 +26,6 @@ async function main() {
         busy = false
       }
     },
-    approval: async () => { throw new Error("Unknown portable operation.") },
   }
   const json = JSON.stringify(JSON.stringify(input ?? null))
   const code = probe ? `async () => typeof (\n${source}\n) === "function"` : `async () => (\n${source}\n)(JSON.parse(${json}), call)`

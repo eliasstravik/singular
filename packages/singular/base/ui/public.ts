@@ -1,12 +1,11 @@
 import { serverText } from "../../src/i18n.ts"
 // Public and installed: a plugin's public pages (/p/<plugin>/…) and private links, the installable web app (the whole
-// Singular, or one plugin's page as its own app) with its icons and its worker, and the nudge.
+// Singular, or one plugin's page as its own app) with its icons and its worker.
 import { createHash, randomBytes } from "node:crypto"
 import type http from "node:http"
 import { type Db, type Person, type PluginCtx, type PluginInfo, Refusal } from "../../src/index.ts"
 import type { Manifest } from "../../src/manifest.ts"
 import { BodyTooLarge, ipOf, type PagesApi, readBody, sameOrigin, sendJson } from "../../src/page.ts"
-import { vaultClient } from "../../src/vault.ts"
 import { Limiter } from "../members/secrets.ts"
 import { buildView, publicPages, screenFiles, viewsCss } from "./compile.ts"
 import { colourOf, iconPng, iconSvg, letterOf, MAIN } from "./icon.ts"
@@ -254,7 +253,7 @@ export function startPublic(ctx: PluginCtx, h: Helpers) {
     return true
   })
 
-  // The app's worker: it shows the nudge, and opens Approvals when it is tapped. It keeps no copy of any page.
+  // The app's worker: it makes the app installable, and does nothing else. It keeps no copy of any page.
   ctx.route("/_ui/sw.js", async (req, res) => {
     if (req.method !== "GET") return false
     res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache", "service-worker-allowed": "/", "x-content-type-options": "nosniff" })
@@ -262,89 +261,13 @@ export function startPublic(ctx: PluginCtx, h: Helpers) {
     return true
   })
 
-  // ---------- the nudge ----------
-
-  const contact = () => (ctx.address().startsWith("https:") ? ctx.address() : "mailto:nobody@invalid")
-  ctx.provide("nudge", {
-    /** Nudge these members' installed apps: "Something is waiting for you". At most one a minute per member. */
-    async send(ids: string[]) {
-      const v = vaultClient()
-      if (!v) return
-      for (const id of ids) {
-        if (!(await nudgeWindow(h.db(), "member", id, 60))) continue
-        for (const r of await h.db().query<{ endpoint: string }>("select endpoint from nudges where member = $1", [id])) {
-          const a = await v.push(r.endpoint, contact()).catch((e: any): { ok: boolean; status?: number; gone?: boolean; message?: string } => ({ ok: false, gone: false, message: String(e?.message ?? e) }))
-          if (a.gone) await h.db().query("delete from nudges where endpoint = $1", [r.endpoint])
-          else if (a.ok) await h.db().query("update nudges set nudged_at = now() where endpoint = $1", [r.endpoint])
-          else ctx.log(`a nudge did not go out: ${a.message ?? a.status}`)
-        }
-      }
-    },
-  })
-
-  const endpointOf = (x: unknown) => {
-    const e = String(x ?? "")
-    try {
-      const u = new URL(e)
-      if ((u.protocol === "https:" || u.protocol === "http:") && e.length <= 1000) return e
-    } catch {}
-    throw new Refusal("bad_input", serverText("server.ui.public.thatIsNotABrowserS"))
-  }
-  ctx.tool("nudges", {
-    does: "View",
-    about: "Nudges: whether this browser (by its push address) nudges you when an approval waits for your yes, how many of your devices do, and the sender key a browser subscribes with.",
-    input: { type: "object", properties: { endpoint: { type: "string" } } },
-    run: async (i: { endpoint?: string }, c) => {
-      const v = vaultClient()
-      const rows = await h.db().query<{ endpoint: string }>("select endpoint from nudges where member = $1", [c.person.id])
-      return { key: v ? await v.pushKey().catch(() => null) : null, devices: rows.length, here: !!i.endpoint && rows.some((r) => r.endpoint === i.endpoint) }
-    },
-  })
-  ctx.tool("nudge_on", {
-    does: "Edit",
-    activity: false,
-    about: 'Let this browser nudge you: it shows only "Something is waiting for you" when an approval waits for your yes, never what it is.',
-    input: { type: "object", properties: { endpoint: { type: "string" }, device: { type: "string" } }, required: ["endpoint"] },
-    run: async (i: { endpoint: string; device?: string }, c) => {
-      const e = endpointOf(i.endpoint)
-      await h.db().query("insert into nudges (endpoint, member, device) values ($1, $2, $3) on conflict (endpoint) do update set member = $2, device = $3, made_at = now()", [e, c.person.id, String(i.device ?? "").slice(0, 120)])
-      return { here: true }
-    },
-  })
-  ctx.tool("nudge_off", {
-    does: "Edit",
-    activity: false,
-    about: "Stop this browser nudging you.",
-    input: { type: "object", properties: { endpoint: { type: "string" } }, required: ["endpoint"] },
-    run: async (i: { endpoint: string }, c) => {
-      await h.db().query("delete from nudges where endpoint = $1 and member = $2", [String(i.endpoint ?? ""), c.person.id])
-      return { here: false }
-    },
-  })
-
   return { front, headFor, iconHead, publicOf, appView, open, readLink, find, limit, icons, manifest, tooMany, STRANGER, NOT_AVAILABLE, GONE }
 }
 
-/** The installed app's worker. A push carries nothing: it always says the same words. */
-const WORKER = `// Singular's worker: the nudge, and nothing else.
+/** The installed app's worker: it only makes the app installable. */
+const WORKER = `// Singular's worker: it makes the app installable, and nothing else.
 self.addEventListener("install", () => self.skipWaiting())
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()))
-self.addEventListener("push", (e) => {
-  e.waitUntil((async () => {
-    const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true })
-    for (const c of open) c.postMessage({ singular: "waiting" })
-    if (self.navigator.setAppBadge) self.navigator.setAppBadge().catch(() => {})
-    await self.registration.showNotification("Something is waiting for you", { tag: "waiting", renotify: false, icon: "/_ui/icon/app-192.png", badge: "/_ui/icon/app-192.png", data: { url: "/approvals" } })
-  })())
-})
-self.addEventListener("notificationclick", (e) => {
-  e.notification.close()
-  e.waitUntil((async () => {
-    const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true })
-    for (const c of open) if ("focus" in c) { c.navigate ? c.navigate("/approvals").catch(() => {}) : null; return c.focus() }
-    return self.clients.openWindow("/approvals")
-  })())
-})
 `
 
 

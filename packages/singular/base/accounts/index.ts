@@ -373,23 +373,8 @@ export default plugin({
       },
     })
 
-    /** The card for an agent's add or new sign-in: what it is, who it is for and every address its key may go to. */
-    const addCard = (i: any, tc: { person: Person }) => {
-      let host = String(i?.address ?? "")
-      try {
-        host = hostOf(new URL(host).href)
-      } catch {}
-      const allow = Array.isArray(i?.addresses) && i.addresses.length ? i.addresses.map((a: unknown) => String(a).toLowerCase().trim()) : [host]
-      const forMe = i?.for === "me" || (!i?.for && !isAdmin(tc.person))
-      return {
-        kind: "Account",
-        title: `Add the account ${String(i?.title ?? "").slice(0, 60)}?`,
-        about: `Your agent asks to add ${String(i?.title ?? "an account")} (${i?.kind ?? "key"}) for ${forMe ? "you" : "everyone at the business"}. You then type the key or sign in on the vault's own page; your agent never sees it.\nService: ${String(i?.address ?? "")}\nIts key may go to: ${allow.join(", ")}`,
-      }
-    }
     ctx.tool("add", {
       does: "Edit",
-      asks: (i, tc) => addCard(i, tc),
       activity: (i: any, r: any) => `added the account ${r?.title ?? i.title}${i.for === "me" ? " for themselves" : ""}`,
       about:
         "Add an account and get its sign-in link, for the person to open in the browser (single use, 30 minutes): never ask for a key in the chat. kind: key (a pasted key), server (a tool server's own sign-in), app (the business's own app entry at a service). name is what plugins call it in plugin.json. Only owners and admins add one for everyone.",
@@ -458,11 +443,11 @@ export default plugin({
 
     // A plugin's screen takes a key in place (the kit's AddKey): an owner or admin gets a one-time form address, and
     // the screen posts the key there, straight to the vault. Where the key may go is what the plugin's plugin.json
-    // says, never the caller. A member asks the admins first; an admin then adds it the same way.
+    // says, never the caller. Only owners and admins add one: a member asks one of them.
     ctx.tool("key", {
       does: "Edit",
-      activity: (_i: any, r: any) => (r?.waitingForApproval ? `asked an admin for the ${r.title} key` : r?.asked ? `was let to ask for the ${r.title} key` : `started adding the ${r?.title ?? "an account's"} key`),
-      about: "Start adding the key of an account a plugin names with its plugin.json's keys, for everyone: an owner or admin gets a one-time form address (30 minutes) that their own screen posts the key to, straight to the vault; a member's call asks the admins first. Never put a key in the chat: the screen's Add key takes it.",
+      activity: (_i: any, r: any) => `started adding the ${r?.title ?? "an account's"} key`,
+      about: "Start adding the key of an account a plugin names with its plugin.json's keys, for everyone: an owner or admin gets a one-time form address (30 minutes) that their own screen posts the key to, straight to the vault; a member asks an owner or admin to. Never put a key in the chat: the screen's Add key takes it.",
       input: obj({ name: { type: "string", description: "The account's name, as the plugin's plugin.json names it: blitz." } }),
       run: async (i: any, tc) => {
         may(tc.person)
@@ -474,12 +459,7 @@ export default plugin({
         const service = new URL(d.address)
         const allow = d.addresses?.length ? d.addresses.map((a) => a.toLowerCase()) : [hostOf(service.href)]
         const admin = isAdmin(tc.person)
-        if (!admin && !(tc.approved && isAdmin(tc.approved.by))) {
-          const approvals = ctx.need<{ ask: (a: any) => Promise<string> }>("approvals")
-          if (!approvals) throw new Refusal("not_allowed", `An owner or admin adds the ${title} key.`)
-          const id = await approvals.ask({ tool: "accounts.key", input: { name }, person: tc.person, answeredBy: "admins", via: tc.via, kind: "Account", title: `Add the ${title} key?`, about: `${tc.person.name} asks for the ${title} key, for everyone. Say yes, then press Add key where it is missing and type it there.\nIts key may go to: ${allow.join(", ")}` })
-          return { waitingForApproval: true, id, title, message: `An admin adds the ${title} key: they are asked now.` }
-        }
+        if (!admin) throw new Refusal("not_allowed", `An owner or admin adds the ${title} key: ask one of them.`)
         let r = await db().one<Row>("select * from accounts where name = $1 and for_member = '' and label = ''", [name])
         if (!r) {
           const id = "acct_" + randomBytes(12).toString("base64url")
@@ -489,8 +469,6 @@ export default plugin({
         } else if (r.kind !== "key") throw new Refusal("bad_input", `The account "${name}" here is a ${r.kind}, not a pasted key: sign in to it in Settings, Accounts.`)
         // Through an agent (a chat app's view is one) a missing key is added, never a working one replaced.
         if (r.state === "connected" && tc.via !== "person") throw new Refusal("not_allowed", `${title} has a key already. Replace it in ${business()}'s own web app.`)
-        // A member's ask, said yes to: the admin adds the key on the screen.
-        if (!admin) return { asked: true, id: r.id, title, message: `Now press Add key where ${title} is missing, and type it there.` }
         const link = await vault().link({ handle: r.id, kind: "key", title, service: service.href, allow, header: d.header, mark: business(), address: ctx.address() })
         if (r.title !== title || r.service !== service.href || JSON.stringify(r.allow) !== JSON.stringify(allow)) await db().query("update accounts set title = $2, service = $3, allow = $4::jsonb where id = $1", [r.id, title, service.href, JSON.stringify(allow)])
         return { id: r.id, title, form: link.link, endsAt: link.endsAt, host: hostOf(service.href), hosts: allow, ...(d.from ? { from: d.from } : {}), replaces: r.state === "connected" }
@@ -499,10 +477,6 @@ export default plugin({
 
     ctx.tool("again", {
       does: "Edit",
-      asks: async (i: any) => {
-        const r = await row(i?.id)
-        return { kind: "Account", title: `Sign in to ${r?.title ?? "an account"} again?`, about: `Your agent asks for a new sign-in link for ${r?.title ?? "an account"}. You sign in on the vault's own page; your agent never sees the key.${r ? `\nIts key may go to: ${r.allow.join(", ")}` : ""}` }
-      },
       activity: () => "made a new sign-in link for an account",
       about: "A new sign-in link for an account that needs sign-in again (or was never signed in): single use, 30 minutes, opened in the browser.",
       input: obj({ id: { type: "string" } }),

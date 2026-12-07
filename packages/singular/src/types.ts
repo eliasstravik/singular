@@ -1,6 +1,6 @@
 // The words a plugin is written in. Everything here is plain data or a plain function.
 
-/** What a tool does, said by the tool itself. A Send, Spend or Delete asks the person first when their agent calls it. */
+/** What a tool does, said by the tool itself: Activity names it, and a read-only or narrowed agent link reaches only some. */
 export const DOES = ["View", "Edit", "Send", "Spend", "Delete"] as const
 export type Does = (typeof DOES)[number]
 
@@ -38,9 +38,6 @@ export type Via = "person" | "agent" | "public"
 
 /** A private link a public page was opened with: the page it is for, and what the plugin kept with it. */
 export type PrivateLink = { page: string; data: unknown; endsAt?: string }
-
-/** A call that has the yes it needed: the approval record it ran from, and who said yes. */
-export type Approved = { id: string; by: Person }
 
 /** One field of a question a tool asks its person mid-call. */
 export type QuestionField = { name: string; label: string; kind?: "text" | "choice" | "number"; options?: string[]; required?: boolean }
@@ -89,8 +86,6 @@ export type ToolCtx = {
   mode: Mode
   /** How the call came in: the person, or their agent. */
   via: Via
-  /** Set when the call runs from an approval: it already has its yes. */
-  approved?: Approved
   /** Set when a trigger's job made the call (plugin.trigger): on the maker's one yes, as the member who started the job from a tool, else as its maker. */
   trigger?: string
   /** Set when someone outside called from a public page opened with a private link: what the plugin kept with it. */
@@ -103,8 +98,9 @@ export type ToolCtx = {
   files: Files
   /**
    * Ask the person something small and go on with the answer: { field: value }. The first time, the call stops here
-   * and waits (an agent hears waitingForAnswer; the person answers on the card or on Approvals); then Singular runs
-   * the call again from the start with the answer, so do nothing that cannot run twice before asking.
+   * with a needs_answer refusal that carries the question (the web app shows it as a form, a chat asks it, an agent
+   * asks its person); then the call runs again from the start with the answer, so do nothing that cannot run twice
+   * before asking.
    */
   ask: (q: Question) => Promise<Record<string, string>>
   /** From Triggers: tell this plugin's event triggers (and other plugins' that listen) that something happened. */
@@ -161,22 +157,9 @@ export type ToolDef<I = any, O = any> = {
    * gets a line, by default the tool's own words; false only for a change to the person's own view (marking read).
    */
   activity?: false | ((input: I, result: O) => string)
-  /**
-   * Ask the person first when their agent calls it, whatever it does: a change to code, to who gets in, to where it
-   * runs. true asks with the tool's own words; a function says what the card shows, and may pin the exact input (a
-   * draft's hash, say) so nothing can change between the yes and the run. A person's own click is never asked.
-   */
-  asks?: true | ((input: I, ctx: ToolCtx) => Ask | Promise<Ask>)
   /** Its label was guessed, not set (a wrapped tool nobody labelled): check lists it, so its maker sets it once. */
   guessed?: true
 }
-
-/**
- * What an approval card for a tool that asks shows: its title, what changes (lines), and the exact input it runs with.
- * `spend`: the most this call may spend, in US dollars (a paid run's cap). The person may then say yes once for this
- * tool up to an amount a run and a month (a standing yes): a later call inside both runs without asking.
- */
-export type Ask = { title?: string; about?: string; kind?: string; input?: unknown; spend?: number }
 
 /** One plugin's corner of the database. Every statement runs as the plugin's own role, in its own schema. */
 // ---------- the sandbox, for plugins (base/agent/programs.ts) ----------
@@ -311,8 +294,6 @@ export type PluginCtx = {
   draw: (plugin: string, key: string, code: () => Promise<string>, args: unknown) => Promise<any>
   /** Answer web requests under an address ("/sign-in", "/mcp"). The longest matching address wins. */
   route: (prefix: string, handler: Handler) => void
-  /** What the card shows when this tool asks its person first (asks in its definition), or undefined when it does not ask. */
-  asking: (tool: string, input: unknown, person: Person) => Promise<Ask | undefined>
   /** Run any tool as a person, through every guard. */
   call: (tool: string, input: unknown, person: Person, opts?: CallOpts) => Promise<unknown>
   tools: (person?: Person) => ToolInfo[]
@@ -325,18 +306,18 @@ export type PluginCtx = {
 }
 
 /** `trigger`: the trigger whose job made the call (its plugin.name), which runs as its starter or its maker. */
-export type CallOpts = { dryRun?: boolean; via?: Via; approved?: Approved; trigger?: string; link?: PrivateLink; as?: RunsAs; answers?: Answers }
+export type CallOpts = { dryRun?: boolean; via?: Via; trigger?: string; link?: PrivateLink; as?: RunsAs; answers?: Answers }
 
 /** Which labelled account of a kind a call runs as, by the name plugins use: { google: "work" } (an agent link's). */
 export type RunsAs = Record<string, string>
 
 /** A call about to run, as a guard sees it. */
-export type CallInfo = { tool: string; plugin: PluginInfo; does: Does; about: string; person: Person; via: Via; approved?: Approved; trigger?: string; link?: PrivateLink; input: unknown }
+export type CallInfo = { tool: string; plugin: PluginInfo; does: Does; about: string; person: Person; via: Via; trigger?: string; link?: PrivateLink; input: unknown }
 
 /** How a call that ran went, as an after-hook sees it: its answer, or why it failed. */
 export type CallOutcome = { ok: true; result: unknown; line?: string } | { ok: false; error: Refusal }
 
-export type ToolInfo = { name: string; plugin: string; does: Does; about: string; input?: Schema; output?: Schema; asks?: boolean; guessed?: boolean }
+export type ToolInfo = { name: string; plugin: string; does: Does; about: string; input?: Schema; output?: Schema; guessed?: boolean }
 
 /** A web request handler. It answers and returns true, or returns false to let the next one try. */
 export type Handler = (req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse, url: URL) => Promise<boolean | void> | boolean | void
@@ -391,8 +372,6 @@ export type Job<I = any> = {
   step: <T>(name: string, fn: () => T | Promise<T>) => Promise<T>
   /** Wait for a time: "10 minutes", "2 hours", "1 day", milliseconds, or a date. Nothing runs meanwhile. */
   wait: (name: string, howLong: string | number | Date) => Promise<void>
-  /** Wait for a person's yes, asked on their Approvals page: the trigger's maker, or with from "admins" the owner and admins. True for yes. */
-  waitForYes: (name: string, ask: { title: string; about?: string; from?: "maker" | "admins" }) => Promise<boolean>
   /**
    * Work through something big, slice by slice: fn gets where the last slice stopped (null the first time), does one
    * slice (keep it under a minute) and answers where the next one starts, or null when there is no more. Each slice's
