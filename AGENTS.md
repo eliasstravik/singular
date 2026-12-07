@@ -26,8 +26,8 @@ The repo is public and the four packages are on the public npm registry (`publis
 itself.
 
 - `.github/workflows/release.yml` owns every release. A push to main that changes what ships (the four packages
-  outside their `test/` and the changelog, or `plugin.json`) starts it; it waits until main has been still for 10 minutes, so merges close
-  together ship as one version. Then `scripts/release.ts` raises the version by 0.0.1 everywhere (never more) and
+  outside their `test/` and the changelog, or `plugin.json`) starts it; it waits until main has been still for 10
+  minutes, so merges close together ship as one version. Then `scripts/release.ts` raises the version by 0.0.1 everywhere (never more) and
   writes the version's changelog entry: the merged pull requests' titles, then any notes under Unreleased. It pushes
   `Release <version>` and the tag `v<version>` to main together and starts `publish.yml` on the tag. One run at a
   time (concurrency group `release`); a run that finds nothing new since the last tag does nothing.
