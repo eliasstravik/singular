@@ -6,6 +6,15 @@ once, by 0.0.1.
 
 ## [Unreleased]
 
+## [0.1.21] - 2026-12-07
+
+- Keys are added in Settings, Accounts: a plugin's Add key leads to the key's own page there
+  (`/settings/accounts/key?name=…`), with the field and Save and a way back; Accounts lists every key a plugin needs
+  and nobody added yet. A key is one account, for every plugin that names it. In a chat, Add key on a screen's card
+  opens the whole Singular on that page.
+- Screens in a chat no longer break after an update ("useAddKey is not a function"): the chat's page has an address
+  of its own for each build, so a chat app never keeps an old one beside new screens.
+
 ## [0.1.20] - 2026-12-07
 
 - The agent connection moves to `<address>/mcp`, the one MCP address of every Singular: its protected-resource
