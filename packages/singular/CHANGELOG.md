@@ -6,6 +6,9 @@ version once, by 0.0.1, and writes each entry from the merged pull requests' tit
 
 ## [Unreleased]
 
+- A pass for an exe.dev VM in one step (Settings, You; `singular key vm <vm>`; `agent.make_pass`): a link and a key
+  named after the VM, kept in an exe.dev integration so the VM never holds it. New docs page: Connect an exe.dev VM.
+
 ## [0.1.26] - 2026-12-07
 
 - AGENTS.md: CI stays on GitHub's runners (#25)

@@ -29,6 +29,7 @@ npx {{command}} revoke                      wipe every stored sign-in from the v
 npx {{command}} enable users|live           add Users (with Live) or Live: both are off in a new repo
 npx {{command}} audit                       who and what can reach what, and what is worth a second look
 npx {{command}} key new <link> --name <n>   a key for a script, tied to one agent link (key list, key revoke)
+npx {{command}} key vm <vm>                 a pass for one exe.dev VM, kept in exe.dev, never on the VM (docs/exe-dev)
 ```
 
 The real one runs one box (the `Dockerfile`) built from the repo's main branch. A merge to main is the deploy: CI runs
