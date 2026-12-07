@@ -78,7 +78,9 @@ test("merges close together ship as one version, every copy raised, the titles i
   for (const p of ["singular", "client", "create-singular-app", "create-singular"]) assert.equal(lock.packages[`packages/${p}`].version, next)
   assert.equal(lock.packages["packages/create-singular"].dependencies["@eliasstravik/singular"], next)
   const log = fs.readFileSync(path.join(dir, "packages/singular/CHANGELOG.md"), "utf8")
-  assert.ok(log.includes(`## [Unreleased]\n\n## [${next}] - 2026-12-08\n\n- Fix the sign-in page (#16)\n- Faster pairing (#17)\n\n## [${v}]`), log.slice(0, 600))
+  assert.ok(log.includes(`## [Unreleased]\n\n## [${next}] - 2026-12-08\n\n- Fix the sign-in page (#16)\n- Faster pairing (#17)\n`), log.slice(0, 600))
+  // A note that waited under Unreleased (this repo's own, copied in) goes in the same entry, before the version below.
+  assert.ok(log.indexOf(`## [${next}]`) < log.indexOf(`## [${v}]`), log.slice(0, 600))
   // Only the version lines changed, nothing else in those files (create-singular also names the framework's version).
   for (const line of git("diff", "--numstat").split("\n")) {
     if (line.endsWith("CHANGELOG.md")) continue
