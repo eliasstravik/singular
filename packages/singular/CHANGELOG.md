@@ -6,6 +6,10 @@ version once, by 0.0.1, and writes each entry from the merged pull requests' tit
 
 ## [Unreleased]
 
+## [0.1.25] - 2026-12-07
+
+- The Site: a plugin's own files, a page's own CSP sources, www to the domain (#24)
+
 - The Site: files beside the pages in public/ answer at their own address; a page may widen the policy with its own https sources (`export const csp`); www.<domain> goes on to the domain.
 
 ## [0.1.24] - 2026-12-07
