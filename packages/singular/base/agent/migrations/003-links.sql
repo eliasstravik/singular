@@ -1,5 +1,5 @@
 -- An agent link: what an agent signed in through it may reach. Made at the "Let it in?" page from the person's
--- choices, or ahead of time with a name ("Office VM"), its address /mcp/l/<id>. No link reaches members, accounts or
+-- choices, or ahead of time with a name ("Office VM"), its address /agent/l/<id>. No link reaches members, accounts or
 -- the system: those are for the person's own browser.
 create table links (
   id text primary key,

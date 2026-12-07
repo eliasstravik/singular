@@ -293,6 +293,8 @@ export async function startReal(root: string, opts: { dataDir: string; port?: nu
     await loader.stop()
     throw new Error(storage.problem ?? "Storage could not start.")
   }
+  // A plugin that failed keeps the box from being ready: say which and why, so a host's log shows it.
+  for (const p of loader.plugins()) if (p.state === "failed") log(`${p.name} did not start: ${p.problem ?? "no reason given"}`, "error")
   const server = liveLine(http.createServer(answer(loader, "", { command: false })), loader)
   const port = await listen(server, opts.port ?? 3000, opts.listen ?? "127.0.0.1", 0)
   if (!opts.address) loader.address = `http://127.0.0.1:${port}`
