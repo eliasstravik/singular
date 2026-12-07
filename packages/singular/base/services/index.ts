@@ -9,6 +9,7 @@ import { type Db, type Does, DOES, type Person, plugin, type PluginInfo, Refusal
 import { hostOf, type Kind, KINDS, LINK_MINUTES } from "../../src/keys.ts"
 import type { AccountsApi } from "../accounts/index.ts"
 import { callApi, type Listed, readApi, ToolServer, toolsOfSpec } from "../accounts/wraps.ts"
+import { vaultClient } from "../../src/vault.ts"
 import { CATALOG, type CatalogEntry, entry, familyOf } from "./catalog.ts"
 
 type Row = { name: string; title: string; catalog: string; way: "server" | "api"; address: string; api: string | null; labels: Record<string, Does>; tools: { base: string; tools: Listed[] } | null; listed_at: string | null; problem: string | null; made_by: string }
@@ -224,47 +225,16 @@ export default plugin({
       if (p.role === "Guest" || p.kind === "user") throw new Refusal("not_allowed", "Guests add no services here. Ask an admin.")
     }
 
-    /** How a tool server signs in: its own sign-in (a client it registers), else the business's app entry, else a key. */
+    /** How a tool server signs in (its own sign-in, the business's app entry, or a key), asked of the vault: the box's only way out. */
     const probe = async (address: string): Promise<{ kind: Kind; why: string }> => {
-      const u = new URL(address)
-      const get = async (at: string) => {
-        const r = await fetch(at, { headers: { accept: "application/json" }, redirect: "manual", signal: AbortSignal.timeout(8000) }).catch(() => undefined)
-        return r?.ok ? ((await r.json().catch(() => undefined)) as any) : undefined
-      }
-      let issuer = u.origin
-      for (const at of [`${u.origin}/.well-known/oauth-protected-resource${u.pathname === "/" ? "" : u.pathname}`, `${u.origin}/.well-known/oauth-protected-resource`]) {
-        const j = await get(at)
-        if (j?.authorization_servers?.[0]) {
-          issuer = String(j.authorization_servers[0]).replace(/\/$/, "")
-          break
-        }
-      }
-      const iu = new URL(issuer)
-      const tail = iu.pathname === "/" ? "" : iu.pathname
-      for (const at of [`${iu.origin}/.well-known/oauth-authorization-server${tail}`, `${iu.origin}/.well-known/openid-configuration${tail}`]) {
-        const j = await get(at)
-        if (j?.authorization_endpoint && j?.token_endpoint) return j.registration_endpoint ? { kind: "server", why: `${hostOf(address)} has its own sign-in.` } : { kind: "app", why: `${hostOf(address)} signs in with an app entry you make there.` }
-      }
-      return { kind: "key", why: `${hostOf(address)} names no sign-in: it takes a key.` }
+      const v = vaultClient()
+      const p = v ? await v.probe(address).catch(() => undefined) : undefined
+      const kind = p?.kind ?? "key"
+      const host = hostOf(address)
+      return { kind, why: kind === "server" ? `${host} has its own sign-in.` : kind === "app" ? `${host} signs in with an app entry the business makes there.` : `${host} names no sign-in: it takes a key.` }
     }
-
-    /**
-     * The hosts an API's key may go to: its description's own, and the address its calls go to when the description
-     * says (read without a key; one that needs a key keeps only its own host until it is added again).
-     */
-    const apiHosts = async (u: URL): Promise<string[]> => {
-      const out = [hostOf(u.href)]
-      try {
-        const r = await fetch(u.href, { headers: { accept: "application/json" }, redirect: "manual", signal: AbortSignal.timeout(8000) })
-        const j: any = r.ok ? await r.json() : undefined
-        const server = j?.servers?.[0]?.url
-        if (typeof server === "string") {
-          const h = hostOf(new URL(server, u.href).href)
-          if (!out.includes(h)) out.push(h)
-        }
-      } catch {}
-      return out
-    }
+    /** The hosts an API's key may go to: its description's own, and where its calls go when the description says. */
+    const apiHosts = async (u: URL): Promise<string[]> => (await vaultClient()?.probe(u.href, true).catch(() => undefined))?.hosts ?? [hostOf(u.href)]
 
     const view = (s: Row, recs: Awaited<ReturnType<AccountsApi["records"]>>, p: Person) => {
       const own = recs.filter((r) => r.name === s.name && (r.forMember === "" || r.forMember === p.id || isAdmin(p)))

@@ -781,6 +781,54 @@ function splitHeader(h: string): [string, string] {
   return i > 0 ? [h.slice(0, i).trim(), h.slice(i + 1).trim()] : ["Authorization", `Bearer {key}`]
 }
 
+/**
+ * How a tool server signs in, from its own public description of itself (no key is sent): its own sign-in when it lets
+ * a client sign up by itself ("server"), the business's own app entry when it signs in but takes no new client
+ * ("app"), else a key. An API description's address: the hosts its calls go to as well. Services asks it when someone
+ * adds a service by its address; the vault reads it, as Singular's box has no other way out.
+ */
+export async function probe(address: string, api = false): Promise<{ kind: "server" | "app" | "key"; hosts: string[] }> {
+  const u = new URL(address)
+  if (!/^https?:$/.test(u.protocol)) throw new Error("An address starts with https://.")
+  const get = async (at: string) => {
+    const r = await fetch(at, { headers: { accept: "application/json" }, redirect: "manual", signal: AbortSignal.timeout(8000) }).catch(() => undefined)
+    if (!r?.ok) return undefined
+    const text = await r.text().catch(() => "")
+    if (text.length > 2_000_000) return undefined
+    try {
+      return JSON.parse(text) as any
+    } catch {
+      return undefined
+    }
+  }
+  const hosts = [hostOf(u.href)]
+  if (api) {
+    const server = (await get(u.href))?.servers?.[0]?.url
+    if (typeof server === "string") {
+      try {
+        const h = hostOf(new URL(server, u.href).href)
+        if (!hosts.includes(h)) hosts.push(h)
+      } catch {}
+    }
+    return { kind: "key", hosts }
+  }
+  let issuer = u.origin
+  for (const at of [`${u.origin}/.well-known/oauth-protected-resource${u.pathname === "/" ? "" : u.pathname}`, `${u.origin}/.well-known/oauth-protected-resource`]) {
+    const j = await get(at)
+    if (j?.authorization_servers?.[0]) {
+      issuer = String(j.authorization_servers[0]).replace(/\/$/, "")
+      break
+    }
+  }
+  const iu = new URL(issuer)
+  const tail = iu.pathname === "/" ? "" : iu.pathname
+  for (const at of [`${iu.origin}/.well-known/oauth-authorization-server${tail}`, `${iu.origin}/.well-known/openid-configuration${tail}`]) {
+    const j = await get(at)
+    if (j?.authorization_endpoint && j?.token_endpoint) return { kind: j.registration_endpoint ? "server" : "app", hosts }
+  }
+  return { kind: "key", hosts }
+}
+
 /** Where a service signs people in: its own description of itself, else the addresses given when it was added. */
 async function discover(k: Kept): Promise<{ authorize: string; token: string; registration?: string; resource?: string }> {
   const svc = new URL(k.service)
