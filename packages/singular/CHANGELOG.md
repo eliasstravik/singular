@@ -6,22 +6,25 @@ version once, by 0.0.1, and writes each entry from the merged pull requests' tit
 
 ## [Unreleased]
 
-- A pass for an exe.dev VM in one step (Settings, You; `singular key vm <vm>`; `agent.make_pass`): a link and a key
-  named after the VM, kept in an exe.dev integration so the VM never holds it. New docs page: Connect an exe.dev VM.
-- Member login controls: a service can take only each member's own login; one switch cuts off a service, or a member's logins and agent passes at once; Your logins shows each member their own logins and the agents that used them; Activity names whose login, which label and which pass each use took.
-- Services (`base:services`): add an outside service at runtime, with no file in the repo, from Settings, Services or
-  `services.add`: a catalog pick (Gmail, Google Calendar, Google Drive, Slack, GitHub, Linear, Notion, Stripe, Apify,
-  Brave Search), a tool server by its address (its own sign-in, the business's app entry or a key, found by asking it),
-  or an API description with a key. Its tools are `services.<name>_<tool>` for the people who hold one of its
-  accounts, labelled when several. On in a new repo; `singular enable services` adds it to an older one.
-- Skills (`singular enable skills`): the business's own skills for agents, kept in the app. Settings, Skills lists,
-  adds, changes and removes them (owner and admins; their agents too, through `tools.skills.save` and
-  `tools.skills.remove`). Every member's agent finds them through search and read, as MCP resources and in the skills
-  extension, beside the plugins' skills.
-- Skill sources: skills from GitHub repos (a folder, a branch or tag, a github account for a private one), read every
-  hour and with Sync now, beside the app's own; one repo can feed every Singular.
-- `singular skills sync [--at <address>] [--to ~/.claude/skills]`: one small pointer skill per skill a Singular serves,
-  so an agent app starts them by themselves; run again to refresh. `singular skills read <name>` prints one whole.
+This version makes Singular the one door your agents go through to reach the business's tools, logins and skills.
+
+- An exe.dev VM gets its own pass in one step (Settings, You; `singular key vm <vm>`; `agent.make_pass`): a link and
+  a key named after the VM, kept in an exe.dev integration so the VM itself never holds the key. New docs page:
+  Connect an exe.dev VM.
+- Member login controls: a service can be set to use only each member's own login. One switch turns a service off,
+  or cuts off a member's logins and agent passes at once. Your logins shows each member their own logins and which
+  agents used them, and Activity names whose login, which label and which pass each use took.
+- Add a service without writing code (`base:services`), from Settings, Services or `services.add`: pick one from the
+  list (Gmail, Google Calendar, Google Drive, Slack, GitHub, Linear, Notion, Stripe, Apify, Brave Search), give a
+  tool server's address (it says how to sign in), or give an API description with a key. Its tools show up for the
+  people who hold one of its accounts. On in a new repo; `singular enable services` adds it to an older one.
+- Skills for agents (`singular enable skills`): the business keeps its own skills in the app. Owners and admins
+  (and their agents) add, change and remove them in Settings, Skills; every member's agent finds them beside the
+  plugins' skills.
+- Skills can also come from GitHub repos (a folder, a branch or tag, a GitHub account for a private repo), read
+  again every hour or with Sync now, so one repo can feed every Singular.
+- `singular skills sync [--at <address>] [--to ~/.claude/skills]` puts one small pointer skill per skill on a machine,
+  so an agent app starts them by itself; `singular skills read <name>` prints one whole.
 
 ## [0.1.26] - 2026-12-07
 
