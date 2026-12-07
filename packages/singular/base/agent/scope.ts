@@ -31,9 +31,10 @@ const SHARING = ["members.groups", "members.group_make", "members.group_add", "m
 /**
  * Accounts through an agent: it may see which exist and start adding one (or a new sign-in for one), each waiting for
  * the person's yes; the person then types the key or signs in on the vault's own page, which lists every address it
- * may go to. The agent never sees a key, and never removes an account.
+ * may go to. The agent never sees a key, and never removes an account. accounts.key is a screen's Add key (a chat
+ * app's view calls through the agent link too): it adds only a missing key, to where the plugin's plugin.json says.
  */
-const ACCOUNTS = ["accounts.list", "accounts.check", "accounts.add", "accounts.again"]
+const ACCOUNTS = ["accounts.list", "accounts.check", "accounts.add", "accounts.again", "accounts.key"]
 const ADMIN_TOOLS = ["activity.delete", "triggers.set_secret", "triggers.secret_page", "ui.business", "agent.event_hosts"]
 /** Building: changing a plugin's code, or which plugins run. */
 const BUILD = ["hosting.update", "plugins.browse", "plugins.look", "plugins.read_file", "plugins.versions", "plugins.write_file", "plugins.remove_file", "plugins.discard", "plugins.save", "plugins.add", "plugins.switch", "plugins.remove", "plugins.roll_back"]

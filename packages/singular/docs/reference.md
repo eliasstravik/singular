@@ -31,6 +31,27 @@ The second argument of a tool's `run(input, ctx)`, and of a trigger's `run(job, 
 
 Other plugins of the base pack may give more fields; each is said in its own docs.
 
+## A key people type in place
+
+A plugin that needs a pasted key says how it is added, beside its name in `accounts`:
+
+```json
+"accounts": ["blitz"],
+"keys": { "blitz": { "title": "BlitzAPI", "address": "https://api.blitz-api.ai", "header": "x-api-key: {key}", "from": "https://blitz-api.ai/dashboard" } }
+```
+
+`header` is where the key goes (`Authorization: Bearer {key}` when left out), `addresses` the hosts it may go to (the
+address's own host when left out), `from` the service's page where a key is made. Its screen then shows the kit's
+`AddKey` where the key is missing: one button, and pressed, a password field and Save right there (no pop-up).
+
+- An owner or admin saves it at once: the field posts straight to the vault's one-time form (30 minutes), never
+  through a tool, an agent or the chat, and the screen hears only "saved" and the key's last four.
+- A member's press asks the admins (an approval); an admin then adds it the same way.
+- Where the key may go is what `plugin.json` says, never the caller. Through an agent (a chat app's view is one) a
+  missing key is added, never a working one replaced: that is the web app.
+- In a chat app that lets the view reach the site (a deployed Singular with a real https name), the field posts there;
+  else the vault's own page opens through the chat app, and Done reads the screen again.
+
 ## Shared rate limits
 
 An outside service allows so many calls a second or a minute. Name that in `plugin.json`, once per service:

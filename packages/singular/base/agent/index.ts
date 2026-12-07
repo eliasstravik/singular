@@ -1021,7 +1021,9 @@ export default plugin({
       const site = embedOrigin(ctx.mode, ctx.address())
       // Files in object storage: the screen fetches pictures, video and sound from there, and sends uploads there.
       const files = filesOrigin()
-      const csp = { ...(site ? { frameDomains: [site] } : {}), ...(files ? { resourceDomains: [files], connectDomains: [files] } : {}) }
+      // Its own site too: a screen's Add key posts the key straight to the vault's form there.
+      const connect = [...(files ? [files] : []), ...(site ? [site] : [])]
+      const csp = { ...(site ? { frameDomains: [site] } : {}), ...(files ? { resourceDomains: [files] } : {}), ...(connect.length ? { connectDomains: connect } : {}) }
       return { prefersBorder: true, ...(site ? { domain: claudeDomain(ctx.address()) } : {}), ...(Object.keys(csp).length ? { csp } : {}) }
     }
 

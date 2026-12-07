@@ -66,6 +66,7 @@ tools with `call(…)`, so a send, spend or delete still waits for the person's 
 | Showing | `Badge` (`variant`: default, secondary, outline, destructive, success, warning), `Avatar`, `AvatarImage`, `AvatarFallback`, `Alert`, `AlertTitle`, `AlertDescription`, `AlertAction`, `Separator`, `Skeleton`, `Spinner` |
 | Nothing yet | `Empty`, `EmptyHeader`, `EmptyMedia`, `EmptyTitle`, `EmptyDescription`, `EmptyContent` |
 | The rest | `toast` (`toast.success`, `toast.error`, `toast("…")`), `cn` (joins class names), `icons` (the frame's set of Lucide icons by name, `icons.Plus`, `icons.Play`), `Link` and `useNav` (move between pages), `call`, `useTool`, `useChannel`, `useScreen`, `useAppTool`, `useHost`, `inAChat`, `CallError` |
+| Keys and links | `AddKey` (`account`, `onSaved`: a missing key typed right where it is missing, straight to the vault; see [reference.md](reference.md), "A key people type in place"), `useAddKey` (its `button` and `panel` apart: the button in a page's actions, the field in its body), `openLink(url)` (a page outside: a new tab, or in a chat app through the chat app). Every `<a>` that opens a new tab or leaves the site goes through the chat app by itself. |
 
 ## No pop-ups: a page of its own
 

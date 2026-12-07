@@ -46,6 +46,8 @@ export * from "./components/ui/textarea"
 export * from "./components/ui/tooltip"
 export { Tabs, TabsList, TabsTrigger, TabsContent, ViewTabs, Segmented } from "./components/ui/tabs"
 export { toast, cn, Link, useNav, useScreen, CallError, icons }
+/** Add key: a missing key typed right where it is missing, straight to the vault. openLink: a page outside, in a chat too. */
+export { AddKey, useAddKey, openLink } from "./components/add-key"
 /** Hear a live channel: useChannel("bookings.table.7", (event, data) => …) → { present, refused }. */
 export { useChannel } from "./lib/live"
 export { useFormat, usePluginFormat, useLanguages, langName } from "./lib/format"
