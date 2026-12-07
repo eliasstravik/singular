@@ -6,6 +6,14 @@ once, by 0.0.1.
 
 ## [Unreleased]
 
+## [0.1.17] - 2026-12-07
+
+- Screens play video and sound kept in object storage: its address joins the app's content security policy for
+  pictures, media and uploads, and a chat app is told it too (`resourceDomains`, `connectDomains`).
+- Files on the disk answer a byte range (206), so a player can seek in a video or a sound.
+- The kit's icons add a media set: `Clapperboard`, `Film`, `Mic`, `Pause`, `Play`, `Smartphone`, `Undo2`, `Video`,
+  `Volume2`, `VolumeX`. The kit's docs no longer say every Lucide icon is there.
+
 ## [0.1.16] - 2026-12-06
 
 - Screens in a chat: a plugin's words come with its screen's code, so a tab or a heading never shows a message's id

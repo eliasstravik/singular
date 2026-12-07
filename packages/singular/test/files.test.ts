@@ -5,7 +5,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { test } from "node:test"
-import { diskStore, s3PlaceFromEnv, s3Store } from "../src/filestore.ts"
+import { diskStore, filesOrigin, s3PlaceFromEnv, s3Store } from "../src/filestore.ts"
 import { s3Env, startS3 } from "./s3.ts"
 
 test("the file store: disk and object storage answer the same, and signed addresses work only as signed", async () => {
@@ -124,6 +124,16 @@ for (const where of ["disk", "object storage"] as const) {
         assert.equal(got.status, 200)
         assert.equal(await got.text(), "PNG-BYTES")
         assert.match(got.headers.get("content-disposition")!, /Kvitto\.png/)
+        // A player seeks: one byte range answers 206 with just those bytes (object storage answers ranges itself).
+        if (where === "disk") {
+          const part = await fetch(link, { headers: { range: "bytes=4-6" } })
+          assert.equal(part.status, 206)
+          assert.equal(await part.text(), "BYT")
+          assert.equal(part.headers.get("content-range"), "bytes 4-6/9")
+          assert.equal(got.headers.get("accept-ranges"), "bytes")
+          assert.equal(await (await fetch(link, { headers: { range: "bytes=-3" } })).text(), "TES")
+          assert.equal((await fetch(link, { headers: { range: "bytes=20-" } })).status, 416)
+        }
         const changed = link.slice(0, -5) + (link.at(-5) === "a" ? "b" : "a") + link.slice(-4)
         assert.equal((await fetch(changed)).status, 403, "a changed address")
         assert.equal(await call("link", { handle: "f_nothere00000000000000000" }), null)
@@ -156,3 +166,10 @@ for (const where of ["disk", "object storage"] as const) {
     }
   })
 }
+
+test("the files' origin, for the screens' security policy: object storage's endpoint, nothing for the disk", () => {
+  assert.equal(filesOrigin({}), undefined)
+  assert.equal(filesOrigin({ SINGULAR_FILES_S3: "s3://media/acme?endpoint=https://storage.example.com:9000/x&region=auto" }), "https://storage.example.com:9000")
+  assert.equal(filesOrigin({ SINGULAR_FILES_S3: "s3://media" }), "https://s3.amazonaws.com")
+  assert.equal(filesOrigin({ SINGULAR_FILES_S3: "s3://media?endpoint=javascript:alert(1)" }), undefined)
+})

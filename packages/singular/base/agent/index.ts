@@ -32,6 +32,7 @@ import { Screens } from "./screens.ts"
 import { type Answers, ErrorCode, type Elicit, McpError, once, server as mcpServer, Sessions, type SkillEntry } from "./mcp.ts"
 import { logActor } from "../../src/logline.ts"
 import { claudeDomain, embedOrigin } from "../../src/embed.ts"
+import { filesOrigin } from "../../src/filestore.ts"
 import type { QueueApi } from "../../src/queue.ts"
 /** The shared queue's names for background runs and event notices. */
 const RUNS = "agent-runs"
@@ -1018,7 +1019,10 @@ export default plugin({
      */
     const appMeta = () => {
       const site = embedOrigin(ctx.mode, ctx.address())
-      return { prefersBorder: true, ...(site ? { domain: claudeDomain(ctx.address()), csp: { frameDomains: [site] } } : {}) }
+      // Files in object storage: the screen fetches pictures, video and sound from there, and sends uploads there.
+      const files = filesOrigin()
+      const csp = { ...(site ? { frameDomains: [site] } : {}), ...(files ? { resourceDomains: [files], connectDomains: [files] } : {}) }
+      return { prefersBorder: true, ...(site ? { domain: claudeDomain(ctx.address()) } : {}), ...(Object.keys(csp).length ? { csp } : {}) }
     }
 
     /**
