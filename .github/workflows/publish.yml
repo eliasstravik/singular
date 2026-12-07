@@ -1,18 +1,22 @@
-# Publishes a tagged Singular release to the public npm registry, with provenance. See AGENTS.md, Versions.
+# Publishes a tagged Singular release to the public npm registry, with provenance. See AGENTS.md, Releases.
 # A tag v<version> on main publishes the four packages at that version. npm's trusted publishing gives this workflow
-# short-lived credentials: no token is stored anywhere.
+# short-lived credentials: no token is stored anywhere. release.yml starts it on the tag it pushed (workflow_dispatch
+# with --ref v<version>: a tag pushed with a workflow's own token starts nothing by itself).
 name: publish
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  workflow_dispatch:
 permissions:
   contents: read
-  id-token: write # npm provenance, and npm's trusted publishing
 jobs:
   publish:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: npm
+    permissions:
+      contents: read
+      id-token: write # npm provenance, and npm's trusted publishing
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,6 +26,7 @@ jobs:
           registry-url: https://registry.npmjs.org
       - name: The tag is the version
         run: |
+          [ "$GITHUB_REF_TYPE" = tag ] || { echo "::error::Run this on a tag v<version>, not $GITHUB_REF_NAME."; exit 1; }
           v=$(node -p 'require("./packages/singular/package.json").version')
           [ "$GITHUB_REF_NAME" = "v$v" ] || { echo "::error::The tag is $GITHUB_REF_NAME but the packages say $v."; exit 1; }
       - name: The tag is on main
@@ -42,3 +47,35 @@ jobs:
             if npm view "$name@$v" version >/dev/null 2>&1; then echo "$name@$v is published already."; continue; fi
             npm publish -w "packages/$p" --provenance --access public
           done
+
+  # Once npm lists the version, the app repo hears of it (its workflow takes the new Singular). The token is a
+  # fine-grained one that reaches only that repo, with Contents: read and write (what repository_dispatch asks).
+  notify:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Wait until npm lists the version
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          for i in $(seq 1 60); do
+            ok=1
+            for name in @eliasstravik/singular @eliasstravik/singular-client @eliasstravik/create-singular-app @eliasstravik/create-singular; do
+              [ "$(npm view "$name@$v" version 2>/dev/null)" = "$v" ] || { ok=0; break; }
+            done
+            [ $ok = 1 ] && { echo "npm lists $v"; exit 0; }
+            sleep 15
+          done
+          echo "::error::npm still does not list $v"; exit 1
+      - name: Tell the app repo
+        env:
+          TOKEN: ${{ secrets.STRAVIK_TECHNOLOGIES_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::warning::No STRAVIK_TECHNOLOGIES_DISPATCH_TOKEN secret: the app repo was not told of ${GITHUB_REF_NAME}."
+            exit 0
+          fi
+          curl -fsS -X POST https://api.github.com/repos/eliasstravik/stravik-technologies/dispatches \
+            -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" \
+            -d "{\"event_type\":\"singular-released\",\"client_payload\":{\"version\":\"${GITHUB_REF_NAME#v}\"}}"
+          echo "told eliasstravik/stravik-technologies: singular-released ${GITHUB_REF_NAME#v}"

@@ -1,0 +1,122 @@
+# Every Singular release comes from here: no task raises the version, tags or publishes by hand. See AGENTS.md, Releases.
+#
+# A push to main that changes what ships (the four packages, the agent plugin's plugin.json) starts it. It waits for a
+# quiet spell on main, so merges close together ship as one version, then raises the version by 0.0.1 everywhere
+# (scripts/release.ts), writes the changelog's entry from the merged pull requests' titles, pushes that commit and the
+# tag v<version> to main, and starts publish.yml on the tag (npm's trusted publishing, environment npm). publish.yml
+# tells the app repo once npm lists the version.
+#
+# One run at a time: a push while a run waits or releases queues one more run (GitHub keeps only the newest waiting
+# one), which finds nothing left to ship when the run before took its merges along.
+#
+# By hand: Actions, release, Run workflow. A dry run raises, commits and tags on the runner only and pushes nothing.
+name: release
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/singular/**"
+      - "packages/client/**"
+      - "packages/create-singular-app/**"
+      - "packages/create-singular/**"
+      - "!packages/*/test/**"
+      - "plugin.json"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Raise, commit and tag on the runner only; push and publish nothing
+        type: boolean
+        default: false
+      quiet_minutes:
+        description: Minutes main must stay still before the release
+        type: string
+        default: "10"
+
+permissions:
+  contents: write # the release commit and the tag
+  actions: write # start publish.yml on the tag
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+      QUIET_MINUTES: ${{ inputs.quiet_minutes || '10' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Wait for a quiet spell on main
+        run: |
+          # Main must keep the same newest commit for QUIET_MINUTES; each new merge starts the wait again, for an hour at most.
+          head() { git ls-remote origin refs/heads/main | cut -f1; }
+          seen=$(head); start=$(date +%s)
+          while :; do
+            sleep $(( QUIET_MINUTES * 60 ))
+            now=$(head)
+            [ "$now" = "$seen" ] && break
+            echo "main moved to $now: waiting again"; seen=$now
+            [ $(( $(date +%s) - start )) -ge 3600 ] && { echo "main kept moving for an hour: releasing what is there"; break; }
+          done
+
+      - run: npm ci
+
+      - name: Raise the version, commit and tag
+        id: bump
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            # The newest main, with every merge of the quiet spell (a dry run keeps the commit it was started on).
+            if [ "$DRY_RUN" != 1 ]; then git fetch --tags origin main && git checkout -B main FETCH_HEAD; fi
+            plan=$(node scripts/release.ts next)
+            echo "$plan"
+            field() { node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>console.log(JSON.parse(s)[process.argv[1]]))' "$1" <<<"$plan"; }
+            if [ "$(field ships)" != true ]; then
+              echo "::notice::Nothing that ships changed since $(field since): no release."
+              exit 0
+            fi
+            node scripts/release.ts bump
+            v=$(node -p 'require("./packages/singular/package.json").version')
+            npm run agent-plugin
+            node --import ./packages/singular/src/register.js --test test/agent-plugin.test.ts
+            git add -A
+            git commit -q -m "Release $v"
+            git tag "v$v"
+            git show --stat HEAD
+            if [ "$DRY_RUN" = 1 ]; then
+              echo "::notice::Dry run: would push Release $v and the tag v$v to main, then publish."
+              echo "version=$v" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            # Main and the tag together, or neither: a merge that came in meanwhile means raising again on top of it.
+            if git push --atomic origin HEAD:refs/heads/main "refs/tags/v$v"; then
+              echo "version=$v" >> "$GITHUB_OUTPUT"; echo "publish=1" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            echo "main moved while releasing: again on the newest"
+            git tag -d "v$v"
+          done
+          echo "::error::Main kept moving: no release."; exit 1
+
+      # A tag pushed with this run's token starts no workflow; asking for a run of publish.yml on it does.
+      - name: Publish the tag
+        if: steps.bump.outputs.publish == '1'
+        env:
+          V: ${{ steps.bump.outputs.version }}
+        run: |
+          gh workflow run publish.yml --ref "v$V"
+          for i in $(seq 1 30); do
+            id=$(gh run list --workflow publish.yml --branch "v$V" --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId')
+            [ -n "$id" ] && break; sleep 10
+          done
+          [ -n "$id" ] || { echo "::error::publish.yml never started for v$V"; exit 1; }
+          echo "publish run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id"
+          gh run watch "$id" --exit-status --interval 30
