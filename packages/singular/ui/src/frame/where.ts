@@ -36,6 +36,10 @@ export const SETTINGS_PAGES: Record<string, Record<string, string>> = {
     "remove": "page.accounts.remove",
     "cut": "page.accounts.cut"
   },
+  "services": {
+    "add": "page.services.add",
+    "remove": "page.services.remove"
+  },
   "users": {
     "user": "page.users.user",
     "erase": "page.users.erase"

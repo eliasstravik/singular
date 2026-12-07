@@ -437,13 +437,13 @@ export default plugin({
       does: "Delete",
       activity: (i: any, r: any) => `removed ${r?.removed ?? i.name}`,
       about: "Remove a service's account (by its label when there are several) and its key in the vault; the service and its tools go with its last account. Your own, or for owners and admins any.",
-      input: { type: "object", properties: { name: { type: "string" }, label: { type: "string", description: "Which one, when there are several." }, all: { type: "boolean", description: "Every account of it you may remove, and the service itself (owners and admins)." } }, required: ["name"] },
+      input: { type: "object", properties: { name: { type: "string" }, label: { type: "string", description: "Which one, when there are several." }, account: { type: "string", description: "Which one, by its account's id (services.list)." }, all: { type: "boolean", description: "Every account of it you may remove, and the service itself (owners and admins)." } }, required: ["name"] },
       run: async (i: any, tc) => {
         may(tc.person)
         const s = await row(String(i.name))
         if (!s) throw new Refusal("bad_input", `There is no service "${i.name}".`)
         const recs = (await accounts().records()).filter((r) => r.name === s.name && (r.forMember === tc.person.id || isAdmin(tc.person)))
-        const gone = i.all ? recs : recs.filter((r) => i.label === undefined || r.label === String(i.label))
+        const gone = i.all ? recs : recs.filter((r) => (i.account === undefined || r.id === String(i.account)) && (i.label === undefined || r.label === String(i.label)))
         if (i.all && !isAdmin(tc.person)) throw new Refusal("not_allowed", "Only owners and admins remove a service for everyone.")
         if (!gone.length) throw new Refusal("bad_input", `You have no ${s.title} account${i.label ? ` labelled "${i.label}"` : ""} to remove.`)
         if (!i.all && gone.length > 1) throw new Refusal("bad_input", `There are several ${s.title} accounts: say which by its label (${gone.map((r) => r.label || "no label").join(", ")}).`)
