@@ -36,9 +36,9 @@
     "typecheck:tsc": "tsc -p tsconfig.json"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.9",
-    "@types/node": "24.19.4",
+    "@biomejs/biome": "2.6.10",
+    "@types/node": "26.6.11",
     "@typescript/native-preview": "7.0.0-dev.20260707.2",
-    "typescript": "6.0.3"
+    "typescript": "7.0.2"
   }
 }
