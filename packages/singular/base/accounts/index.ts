@@ -64,7 +64,7 @@ export type AccountsApi = {
   /** The record a person's call uses (their own of that name, else everyone's; by label when several): refused with the way to sign in when it is missing or not signed in. */
   pick: (name: string, person: Person | undefined, label?: string) => Promise<{ id: string; title: string }>
   /** One request with a record's key, through the vault, written down as one use of that plugin. */
-  send: (handle: string, url: string, init: { method?: string; headers?: Record<string, string>; body?: string }, by: { plugin: PluginInfo; person?: Person; via?: Via; trigger?: string }) => Promise<Response>
+  send: (handle: string, url: string, init: { method?: string; headers?: Record<string, string>; body?: string }, by: { plugin: PluginInfo; person?: Person; via?: Via; trigger?: string; pass?: Pass }) => Promise<Response>
   /** Run when the records change (added, removed, signed in, signed out): the account names it touched, or all. One per plugin. */
   onChanged: (plugin: string, fn: (names?: string[]) => Promise<void> | void) => void
   /** Another base plugin uses these accounts too (Services, by the services added at runtime): it shows in "used by". */
@@ -364,6 +364,8 @@ export default plugin({
       const whose = !r.for_member ? "the shared login" : r.for_member === person?.id ? `${person.name === "You" ? "your" : `${person.name}'s`} own login` : `${await nameOf(r.for_member)}'s login`
       const passName = via === "agent" && pass ? await pass.name() : undefined
       const used = `${r.title}${r.label && !r.title.toLowerCase().includes(r.label) ? ` · ${r.label}` : ""}`
+      // The call history names the login beside the call that used it (or tried to).
+      pass?.used?.(used)
       const line = (l: { title: string; detail: string[]; ok: boolean }) =>
         ctx
           .need<{ write: (l: { title: string; detail: string; plugin?: string; member?: string; ok?: boolean }) => Promise<void> }>("activity")
@@ -769,7 +771,7 @@ export default plugin({
         if (r.state !== "connected") throw new Refusal("needs_sign_in", `${r.title} needs sign-in again. Sign in in Settings, Accounts.`, { account: name, link: `${ctx.address()}${settingsLink(r.id)}` })
         return { id: r.id, title: r.title }
       },
-      send: (handle, url, init, by) => sendAs(by.plugin, handle, url, init, by.person, by.via, by.trigger),
+      send: (handle, url, init, by) => sendAs(by.plugin, handle, url, init, by.person, by.via, by.trigger, by.pass),
       onChanged: (plugin, fn) => void changes.set(plugin, fn),
       usesAlso: (plugin, names) => void also.set(plugin, names),
     } satisfies AccountsApi)

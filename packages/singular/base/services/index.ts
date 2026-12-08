@@ -98,7 +98,7 @@ export default plugin({
         if (i.properties?.as) return { input: i, asField: false }
         return { input: { ...i, type: "object", properties: { ...(i.properties ?? {}), as: { type: "string", description: `Which ${s.title} account, by its label, when there are several ("work").` } } }, asField: true }
       }
-      const through = (tc: any) => (handle: string, url: string, init: { method?: string; headers?: Record<string, string>; body?: string }) => accounts().send(handle, url, init, { plugin: me(), person: tc.person, via: tc.via, trigger: tc.trigger })
+      const through = (tc: any) => (handle: string, url: string, init: { method?: string; headers?: Record<string, string>; body?: string }) => accounts().send(handle, url, init, { plugin: me(), person: tc.person, via: tc.via, trigger: tc.trigger, ...(tc.pass ? { pass: tc.pass } : {}) })
       const pick = async (given: Record<string, unknown> | undefined, asField: boolean, tc: any) => {
         const { as: label, ...rest } = (given ?? {}) as Record<string, unknown>
         const r = await accounts().pick(s.name, tc.person, (asField ? (label as string | undefined) : undefined) ?? tc.as?.[s.name])

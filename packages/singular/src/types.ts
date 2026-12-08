@@ -90,6 +90,8 @@ export type ToolCtx = {
   trigger?: string
   /** Set when someone outside called from a public page opened with a private link: what the plugin kept with it. */
   link?: PrivateLink
+  /** A base plugin's only: the agent pass the call came through, so a login it uses is written down with it. */
+  pass?: Pass
   /** What another plugin offers by name (Members offers "people"), or undefined when it is not here. */
   need: <T = any>(name: string) => T | undefined
   /** From Storage: this plugin's own tables. */
@@ -316,7 +318,7 @@ export type PluginCtx = {
 export type CallOpts = { dryRun?: boolean; via?: Via; trigger?: string; link?: PrivateLink; as?: RunsAs; answers?: Answers; pass?: Pass }
 
 /** The agent pass a call came through (an agent link, an app's sign-in, a key, a client): its id, and its name when asked. */
-export type Pass = { id?: string; name: () => Promise<string> }
+export type Pass = { id?: string; name: () => Promise<string>; /** Told each login the call uses (Accounts), for the call history. */ used?: (login: string) => void }
 
 /** Which labelled account of a kind a call runs as, by the name plugins use: { google: "work" } (an agent link's). */
 export type RunsAs = Record<string, string>

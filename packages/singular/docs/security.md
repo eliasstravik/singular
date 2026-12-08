@@ -21,7 +21,9 @@
 - **Share.** Checked on every tool call and every page, for people and their agents alike. Nothing waits for a
   person's yes: Singular makes sure who is calling (signing in) and what they may do (roles, Share, read-only links),
   and leaves the rest to the person and their agent. Every call leaves a line in Activity, with whether the person or
-  their agent made it.
+  their agent made it. Every agent call through `/mcp`, views and failures too, is also a row in the call history (30
+  days, never the contents): each person and their agents read their own, owners and admins everyone's
+  (agents.md, Call history).
 - **Agent links.** No agent link reaches admin, the widest included (`singular mcp` too): members and roles, removing accounts,
   hosting, deleting Activity, webhook secrets, the business's settings and where event notices may go are for
   the person's own browser. Groups and Share are reachable. So is

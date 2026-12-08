@@ -28,6 +28,7 @@ import { fileOf, headerOf, pluginSkills, type Skill, skillProblems, textOf } fro
 import { type SkillsApi, skillText } from "../skills/index.ts"
 import { describe as describeScope, refused, type Scope, showsPage, showsPlugin, WHOLE } from "./scope.ts"
 import { Screens } from "./screens.ts"
+import { callHistory, type CallsQuery, isNarrow, KEEP_DAYS, PAGE as CALLS_PAGE, passIdOf } from "./calls.ts"
 import { type Answers, ErrorCode, type Elicit, McpError, once, server as mcpServer, Sessions, type SkillEntry } from "./mcp.ts"
 import { logActor } from "../../src/logline.ts"
 import { claudeDomain, embedOrigin } from "../../src/embed.ts"
@@ -107,10 +108,12 @@ let halted = false
 let letGo: (() => Promise<void>) | undefined
 /** On a stop: end the plugins' program runs going here (each kept, to be taken up again). */
 let endPrograms: (() => void) | undefined
+let endCalls: (() => void) | undefined
 
 export default plugin({
   async stop() {
     halted = true
+    endCalls?.()
     endPrograms?.()
     endPrograms = undefined
     await letGo?.().catch(() => {})
@@ -192,6 +195,68 @@ export default plugin({
       return { ...(scope.grant?.key ? { id: scope.grant.id } : scope.id ? { id: scope.id } : {}), name: () => (name ??= look().catch(() => "An agent")) }
     }
     const linkAddress = (id: string) => `${ctx.address()}/mcp/l/${id}`
+
+    // ---------- the call history ----------
+    const history = callHistory(db, { nameOf: async (m) => (await people()?.person(m))?.name ?? (await users()?.person(m))?.name, log: ctx.log })
+    /** A pass's name, looked up once a few minutes for each person and pass. */
+    const passNames = new Map<string, { name: Promise<string>; at: number }>()
+    const passNameOf = (person: Person, scope: Scope) => {
+      const key = `${person.id}|${passIdOf(scope) ?? ""}|${scope.name ?? ""}`
+      const had = passNames.get(key)
+      if (had && Date.now() - had.at < 300_000) return had.name
+      if (passNames.size > 1000) passNames.clear()
+      const name = passOf(person, scope).name()
+      passNames.set(key, { name, at: Date.now() })
+      return name
+    }
+    /** One call into the history, as this person through this pass. */
+    const remember = async (person: Person, scope: Scope, c: { tool: string; ok: boolean; error?: unknown; started: number; logins?: string[]; job?: string }) =>
+      history.record({ member: person.id, kind: person.kind ?? "member", pass: passIdOf(scope), passName: await passNameOf(person, scope), tool: c.tool, ok: c.ok, error: c.error, ms: Date.now() - c.started, ...(c.logins ? { logins: c.logins } : {}), ...(c.job ? { job: c.job } : {}) })
+    /** Run one /mcp call and write it down, ok or failed. */
+    const recorded = async <T>(person: Person, scope: Scope, tool: string, run: (logins: string[]) => Promise<T>, job?: string | ((out: T) => string | undefined)): Promise<T> => {
+      const started = Date.now()
+      const logins: string[] = []
+      try {
+        const out = await run(logins)
+        const j = typeof job === "function" ? job(out) : job
+        await remember(person, scope, { tool, ok: true, started, logins, ...(j ? { job: j } : {}) })
+        return out
+      } catch (e) {
+        await remember(person, scope, { tool, ok: false, error: e, started, logins, ...(typeof job === "string" ? { job } : {}) })
+        throw e
+      }
+    }
+    ctx.tool("calls", {
+      does: "View",
+      activity: false,
+      shown: (p) => p.kind !== "user",
+      about: `Your calls through ${brand.name}'s agent connection, newest first, ${CALLS_PAGE} at a time: search, execute, show, each tool a program called and each background run, with the pass, the service, the logins used, ok or failed (with the error) and how long it took; never what went in or came out. Kept ${KEEP_DAYS} days. Filter by pass (its id or name), service, tool, failed only, and time (since, until); pass the last id as before for older ones. Owners and admins read everyone's with everyone: true, or one person's with member. A narrow pass reads only its own calls.`,
+      input: {
+        type: "object",
+        properties: {
+          pass: { type: "string", description: "Only calls through this pass: its id or its name." },
+          service: { type: "string", description: "Only calls to this service (a service's name in Services, else a plugin's name)." },
+          tool: { type: "string", description: "Only calls of this tool, like search, execute or notes.add." },
+          failed: { type: "boolean", description: "Only calls that failed." },
+          since: { type: "string", description: "Only calls from this date or time on, like 2026-01-31 or 2026-01-31T09:00:00Z." },
+          until: { type: "string", description: "Only calls before this date or time." },
+          before: { type: "integer", description: "Only calls older than this call's id (the next page)." },
+          limit: { type: "integer", minimum: 1, maximum: 200, description: `How many at most (${CALLS_PAGE} unless set).` },
+          everyone: { type: "boolean", description: "Everyone's calls (owners and admins)." },
+          member: { type: "string", description: "One person's calls, by their member id (owners and admins)." },
+        },
+      },
+      run: (i: CallsQuery, tc) => history.list(tc.person, i ?? {}),
+    })
+    let clearCalls: NodeJS.Timeout | undefined
+    ctx.onStarted(() => {
+      const clear = () => void history.clear().catch((e) => ctx.log(`Clearing old calls failed: ${e?.message ?? e}`))
+      clear()
+      clearInterval(clearCalls)
+      clearCalls = setInterval(clear, 3600_000)
+      clearCalls.unref()
+    })
+    endCalls = () => clearInterval(clearCalls)
     const admin = (p: Person) => p.role === "Owner" || p.role === "Admin"
     // ---------- events to agents ----------
     type Sub = { id: string; member: string; link: string | null; scope: Scope; address: string; secret: string; events: string[] | null; ends_at: Date; failures: number }
@@ -770,7 +835,7 @@ export default plugin({
             }
             at++
             try {
-              const out = (await call(person, { tool, input, ...(answers ? { answers } : {}) }, r.link ?? "", r.scope)).out as any
+              const out = (await call(person, { tool, input, ...(answers ? { answers } : {}) }, r.link ?? "", r.scope, undefined, id)).out as any
               const value = out?.result
               await keep({ tool, input: key, value: value === undefined ? null : value })
               return value
@@ -783,6 +848,7 @@ export default plugin({
           job: (jid) => jobOf(person, jid),
         }, { ...LIMITS, ms: LIMITS.backgroundMs })
         if (halted) return
+        await remember(person, r.scope, { tool: "background run", ok: ran.ok, ...(ran.ok ? {} : { error: ran.error }), started: new Date(r.made_at).getTime(), job: id })
         void tell("job.done", { job: id, state: ran.ok ? "done" : "failed", ...(ran.ok ? { result: ran.result ?? null } : { error: ran.error }) }, async (s) => s.member === r.member)
         if (ran.ok) await db().query("update runs set state = 'done', answer = $2::jsonb, logs = $3::jsonb, ended_at = now() where id = $1 and state = 'running'", [id, JSON.stringify(ran.result ?? null), JSON.stringify(ran.logs)])
         else await db().query("update runs set state = 'failed', error = $2::jsonb, logs = $3::jsonb, ended_at = now() where id = $1 and state = 'running'", [id, JSON.stringify(ran.error), JSON.stringify(ran.logs)])
@@ -885,7 +951,9 @@ export default plugin({
      * chat can ask (elicit), it is asked there and the call runs again with the answer; else the refusal carries the
      * question, and the caller calls again with `answers`.
      */
-    const call = async (person: Person, args: any, link: string, scope: Scope, elicit?: Elicit): Promise<Out> => {
+    const call = (person: Person, args: any, link: string, scope: Scope, elicit?: Elicit, job?: string): Promise<Out> =>
+      recorded(person, scope, String(args?.tool ?? ""), (logins) => callOnce(person, args, link, scope, logins, elicit), job)
+    const callOnce = async (person: Person, args: any, link: string, scope: Scope, logins: string[], elicit?: Elicit): Promise<Out> => {
       if (scope.grant || scope.id?.startsWith("l_")) {
         if (!(await liveGrant(person.id, scope))) throw new Refusal("not_allowed", "This connection has ended.")
         const current = scope.grant?.user ? await users()?.person(person.id) : await people()?.person(person.id)
@@ -893,7 +961,9 @@ export default plugin({
         person = current
       }
       const tool = String(args?.tool ?? "")
-      const input = args?.input
+      let input = args?.input
+      // A narrow pass reads only its own calls in the history.
+      if (tool === "agent.calls" && isNarrow(scope)) input = { ...(input && typeof input === "object" ? input : {}), pass: passIdOf(scope) ?? "", everyone: false, member: undefined }
       // One of an open screen's own tools: the screen runs it (its calls go through every guard below) and answers.
       if (tool.startsWith("screen.")) {
         const owner = screenOwner(person, scope)
@@ -919,7 +989,7 @@ export default plugin({
       const answers: Record<string, Record<string, string>> = args?.answers && typeof args.answers === "object" && !Array.isArray(args.answers) ? { ...args.answers } : {}
       for (let i = 0; ; i++) {
         try {
-          result = await ctx.call(tool, input, person, { via: "agent", pass: passOf(person, scope), ...(scope.runsAs ? { as: scope.runsAs } : {}), ...(Object.keys(answers).length ? { answers } : {}) })
+          result = await ctx.call(tool, input, person, { via: "agent", pass: { ...passOf(person, scope), used: (l) => void (logins.includes(l) || logins.push(l)) }, ...(scope.runsAs ? { as: scope.runsAs } : {}), ...(Object.keys(answers).length ? { answers } : {}) })
           break
         } catch (e: any) {
           // The tool asks the person something: in a chat that can ask, asked there, and the call runs again with the answer.
@@ -1086,13 +1156,13 @@ export default plugin({
         try {
           const r: Out | undefined =
             name === "search"
-              ? { out: await search(person, args.words, link, args.read, scope) }
+              ? await recorded(person, scope, "search", async () => ({ out: await search(person, args.words, link, args.read, scope) }))
               : name === "call"
                 ? await call(person, args, link, scope)
                 : name === "execute"
-                  ? await execute(person, args, link, scope, o.elicit)
+                  ? await recorded(person, scope, "execute", () => execute(person, args, link, scope, o.elicit), (r) => (args?.background ? (r.out as { job?: string })?.job : undefined))
                   : name === "show"
-                    ? await show(person, args, link, scope)
+                    ? await recorded(person, scope, "show", () => show(person, args, link, scope))
                     : name === "screen"
                       ? await screenFor(person, args, scope)
                       : name === "opened"

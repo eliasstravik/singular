@@ -370,6 +370,10 @@ export default trigger({
 
 Every change, send, spend and delete is one line in Activity (Settings, Activity, for owners and admins): who, or whose
 agent, or which trigger. A tool may say its own line after who did it: ``activity: (input, result) => `sent ${result.n} invoices` ``.
+Every call an agent makes through `/mcp` (views and failures too) is also a row in the call history, kept 30 days and
+never with the contents: the tool, service, pass, logins used, ok or failed with the error, and how long. Each person
+reads their own in Settings, Calls; an agent reads its own with `tools.agent.calls({ failed: true, service, pass,
+since })`; owners and admins read everyone's.
 
 ### Checks
 

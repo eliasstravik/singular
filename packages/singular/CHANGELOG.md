@@ -9,6 +9,7 @@ version once, by 0.0.1, and writes each entry from the merged pull requests' tit
 - An API that needs a sign-in, and a GraphQL API, are added without code: `services.add` takes the sign-in and token
   addresses and the rights to ask for (the business's own app entry, typed once on the vault's page, renewed by the
   vault), and `graphql` for a GraphQL API, whose queries and mutations become tools in `search` and `execute`.
+- A call history for agents: every /mcp call (search, execute, each tool, background runs) kept 30 days without its contents; each person and their agents read their own (`agent.calls`, Settings, Calls), owners and admins everyone's.
 
 ## [0.1.27] - 2026-12-07
 
