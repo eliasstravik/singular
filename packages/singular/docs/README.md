@@ -6,6 +6,7 @@ Served by each Singular through its agent connection, from the version it runs: 
 | Page | What it covers |
 | --- | --- |
 | [start.md](start.md) | Starting a repo, running it in dev, a plugin's parts, the Example plugin |
+| [new-owner.md](new-owner.md) | A new owner's Singular in one go on Railway: the repo, the Railway project, skills and the first sign-in link |
 | [deploy.md](deploy.md) | The real one on a machine you own: deploy, backups, restore, update, the safe start, delete |
 | [operate.md](operate.md) | Running the real one: your own name, an update and what to watch, roll back, a restore drill, changing secrets, moving machines, two copies, "the site is down" |
 | [trouble.md](trouble.md) | When something goes wrong: the messages people meet most and what to do |
@@ -25,4 +26,4 @@ Served by each Singular through its agent connection, from the version it runs: 
 ## Left the base pack
 
 Railway (a hosting plugin) and Stations (small computers on site) left the base pack: a host now runs the one standard
-box with settings. Small computers on site came back as clients ([clients.md](clients.md), the station starter).
+box with settings (on Railway: `owner new`, [new-owner.md](new-owner.md)). Small computers on site came back as clients ([clients.md](clients.md), the station starter).

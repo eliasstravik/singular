@@ -24,6 +24,8 @@ npx {{command}} restore <file>              put a backup back on the real one (b
 npx {{command}} rollback [--resume]         the real one back on the version before the last update
 npx {{command}} update [version|next]       a newer Singular in package.json, committed; next: main's newest build
 npx {{command}} owner-link                  on the real one's machine: a new one-time owner link
+npx {{command}} owner new <name>            a new owner's Singular in one go on Railway: repo, project, skills, first
+                                            sign-in link (run outside this repo; docs/new-owner)
 npx {{command}} safe [--off]                start with only the base pack, after a bad plugin
 npx {{command}} revoke                      wipe every stored sign-in from the vault; prints where to change each key
 npx {{command}} enable users|live|services  add Users (with Live) or Live (both off in a new repo), or Services to an older repo

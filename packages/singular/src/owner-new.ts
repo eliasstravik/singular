@@ -51,7 +51,9 @@ export const RAILWAY_SDK = "railway@^3.20.3"
 /** The run a test never makes: real programs, their output kept. */
 export const realRun: Run = (cmd, args, o = {}) =>
   new Promise((done) => {
-    const child = spawn(cmd, args, { cwd: o.cwd, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } })
+    const child = spawn(cmd, args, { cwd: o.cwd, stdio: ["pipe", "pipe", "pipe"], // "_" is the program run, as a shell sets it: Railway's SDK runs it to check the CLI's version, and the one
+    // inherited would be this command.
+    env: { ...process.env, _: cmd, GIT_TERMINAL_PROMPT: "0" } })
     let out = ""
     let err = ""
     child.stdout.on("data", (d) => (out += d))

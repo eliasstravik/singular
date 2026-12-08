@@ -134,7 +134,8 @@ up with it; a change is live at once, with no merge.
   wrong. A repo's skills are changed in the repo, never here; a name the app or another source already has stays
   theirs (the source says it left one out); `tools.skills.remove_source({ source })` stops one and its skills go. The
   same repo can be a source of every Singular you have: your own general skills reach each owner's agents, beside
-  that owner's own.
+  that owner's own. A new Singular can start with its sources from the `SINGULAR_SKILL_SOURCES` setting
+  (`owner new` writes it, [new-owner.md](new-owner.md)): each is added once, so one removed here stays removed.
 - **Skills that start by themselves.** An agent app such as Claude Code starts only the skills it finds on its own
   machine, by their description; a tool server's skills it reads only when told. `singular skills sync` writes one
   small pointer skill per skill the Singular serves (the plugins', the business's own, Singular's; not the docs) into

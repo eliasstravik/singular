@@ -63,6 +63,6 @@ and runs the checks the plugin provides.
 ## Every command
 
 `new`, `enable`, `dev`, `check`, `call`, `app`, `client`, `login`, `logout`, `add`, `remove`, `mcp`, `deploy`, `backup`, `restore`, `migrate`, `update`,
-`rollback`, `owner-link`, `revoke`, `vault rotate`, `safe`, `key`, `audit` (`singular help` lists the commands and `singular <command> --help` lists its flags). Every command
-takes `--json`; `new`, `enable`, `call`, `add`, `remove`, `deploy`, `update`, `rollback`, `revoke` and `vault rotate`
+`rollback`, `owner-link`, `owner new`, `revoke`, `vault rotate`, `safe`, `key`, `audit` (`singular help` lists the commands and `singular <command> --help` lists its flags). Every command
+takes `--json`; `new`, `enable`, `call`, `add`, `remove`, `deploy`, `owner new`, `update`, `rollback`, `revoke` and `vault rotate`
 take `--dry-run`. Apps, stations and other programs that use a Singular from outside are clients: [clients.md](clients.md).

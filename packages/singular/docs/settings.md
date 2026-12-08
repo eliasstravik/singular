@@ -27,6 +27,7 @@ input, a host's secret variables), never into the repo or a command line.
 | `SINGULAR_SAFE` | Start with only the base pack (`singular safe`), to get back in after a bad plugin. |
 | `SINGULAR_TRUST_PROXY` | Trust the web proxy's word for who is calling (set by deploy behind its own proxy). |
 | `SINGULAR_LOG` | `text` keeps plain log lines; the real one logs JSON lines otherwise. |
+| `SINGULAR_SKILL_SOURCES` | The skill repos a new Singular starts with, comma-separated, each `owner/repo[/folder][@ref][#account]` (`#github` for a private one, read once a GitHub account is in Settings, Accounts). Each is added once: one removed in the app stays removed. `owner new` writes it. |
 | `SINGULAR_RUNS_ON` | Where it runs, in words, for Settings, System. |
 | `SINGULAR_PROJECT`, `SINGULAR_HOME`, `SINGULAR_IMAGE`, `SINGULAR_UID`, `SINGULAR_GID` | A machine you own: its compose project, its home folder, the image that runs now and the user it runs as. |
 | `SINGULAR_IMAGE_FROM` | A machine you own: where CI pushes the box (`ghcr.io/<owner>/<repo>`); the updater takes each new `:main`. |
