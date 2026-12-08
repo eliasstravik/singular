@@ -77,7 +77,9 @@ test("the owner link, the second step, signing in and out", async () => {
     // Not in yet: the second step is still to do.
     assert.equal((await b.go("/")).location, "/sign-in")
     assert.match((await b.go("/sign-in/setup", { code: "000000" })).text, /That code does not match/)
-    assert.equal((await b.go("/sign-in/setup", { code: codeAt(key, stepNow()) })).location, "/")
+    // The step the setup code was for: a code reused later is that one, even if the clock moved on.
+    const setupStep = stepNow()
+    assert.equal((await b.go("/sign-in/setup", { code: codeAt(key, setupStep) })).location, "/")
     const home = await b.go("/")
     assert.equal(home.status, 200)
     assert.match(home.text, /id="singular-boot">\{"surface":"web","signedIn":true/)
@@ -93,8 +95,8 @@ test("the owner link, the second step, signing in and out", async () => {
     assert.equal(in1.location, "/sign-in/second?next=%2Fmcp%2Fconsent%3Fx%3D1")
     assert.match((await b.go("/sign-in/second")).text, /Enter the 6 digits from your code app/)
     // A code works once: the one used at setup is refused, the next one is taken.
-    assert.match((await b.go("/sign-in/second", { code: codeAt(key, stepNow()), next: "/mcp/consent?x=1" })).text, /does not match/)
-    assert.equal((await b.go("/sign-in/second", { code: codeAt(key, stepNow() + 1), next: "/mcp/consent?x=1" })).location, "/mcp/consent?x=1")
+    assert.match((await b.go("/sign-in/second", { code: codeAt(key, setupStep), next: "/mcp/consent?x=1" })).text, /does not match/)
+    assert.equal((await b.go("/sign-in/second", { code: codeAt(key, setupStep + 1), next: "/mcp/consent?x=1" })).location, "/mcp/consent?x=1")
     // Somewhere else is not a place to go next.
     const b2 = new Browser(s.address)
     assert.match((await b2.go("/sign-in?next=//evil.example")).text, /Sign in to Acme/)
