@@ -1043,12 +1043,12 @@ export default plugin({
       properties: {
         id: { type: "string", description: "To change one: its id (from triggers.programs). Leave out to save a new one." },
         title: { type: "string", description: "Its name in a few words, like \"Morning summary\"." },
-        code: { type: "string", description: "The program, as execute takes it: async () => { … }, calling tools.<plugin>.<tool>(input). A webhook's program gets what came in: async (input) => …, input.body and input.headers." },
+        code: { type: "string", description: "Needed for a new one. The program, as execute takes it: async () => { … }, calling tools.<plugin>.<tool>(input). A webhook's program gets what came in: async (input) => …, input.body and input.headers." },
         schedule: { type: "string", description: "When it runs: five fields (minute hour day month weekday), like \"0 9 * * 1-5\" for every weekday at 09:00." },
         timeZone: { type: "string", description: "The schedule's time zone, like \"Europe/Stockholm\". Default: the business's." },
         webhook: { description: "Instead of a schedule: true (signed the standard way, Standard Webhooks), or the sender's own way { header, algorithm, encoding, prefix?, timestamp? }." },
       },
-      required: ["title", "code"],
+      required: ["title"],
     } satisfies Schema
 
     ctx.tool("programs", {
