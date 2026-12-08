@@ -602,6 +602,14 @@ export default plugin({
         // A code to show on a device (RFC 8628): asked for from anywhere; the person's yes is only on /pair.
         if (["/oauth2/token", "/oauth2/register", "/oauth2/revoke", "/device/code", "/.well-known/oauth-authorization-server"].includes(rest)) return agentDoor(req, res, rest)
         if (!rest.startsWith("/passkey/")) return false
+        // Signing in with a passkey needs no session. Every other passkey step (make, list, rename, remove) needs a
+        // session that is all the way in: the engine counts one still waiting for its code as signed in, so a
+        // password alone could otherwise add a passkey and skip the code.
+        if (!["/passkey/generate-authenticate-options", "/passkey/verify-authentication"].includes(rest) && (await sessionOf(req))?.stage !== "in") {
+          res.writeHead(401, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" })
+          res.end(JSON.stringify({ code: "UNAUTHORIZED", message: serverText("server.members.signInFirst") }))
+          return true
+        }
         await engine.handler(req, res)
         return true
       }
