@@ -6,6 +6,15 @@ version once, by 0.0.1, and writes each entry from the merged pull requests' tit
 
 ## [Unreleased]
 
+## [0.1.28] - 2026-12-08
+
+- Services: an API that signs in with the business's app entry, and a GraphQL API, added without code (#33)
+- Call history for agents (#34)
+- Fix red main: a user's tool check knows agent.calls is hidden from users; the second-step test reuses the setup code's own step (#35)
+- Limited agent passes (#36)
+- New owner recipe (#37)
+- Schedules without code (#38)
+
 - An API that needs a sign-in, and a GraphQL API, are added without code: `services.add` takes the sign-in and token
   addresses and the rights to ask for (the business's own app entry, typed once on the vault's page, renewed by the
   vault), and `graphql` for a GraphQL API, whose queries and mutations become tools in `search` and `execute`.
