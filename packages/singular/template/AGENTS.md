@@ -278,8 +278,9 @@ account's addresses. Not signed in: the call is refused with `needs_sign_in` and
 
 Several accounts of one kind (five Google accounts) each get a label when added (`"label": "work"`). A call picks one
 by it: `ctx.accounts.fetch("google:work", url)` or `fetch("google", url, { as: "work" })`; a wrapped tool takes
-`as: "work"`; an agent link can say which one its calls run as. With several there and none picked, the call is
-refused with the labels there are. Several of kind `app` share one app entry: its client ID and secret are typed on
+`as: "work"`; an agent link can say which one its calls run as. A limited pass can lock one instead: its calls use
+only that login, and a call that picks another is refused (`not_allowed`, `detail.locked`), so a plugin's code never
+needs to know which pass called it. With several there and none picked, the call is refused with the labels there are. Several of kind `app` share one app entry: its client ID and secret are typed on
 the first one's page, and every other one's link goes straight to the service's sign-in.
 
 Who controls the logins. Owners and admins set two switches per service in Settings, Accounts, Services

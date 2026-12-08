@@ -33,7 +33,7 @@ export type CallsQuery = { pass?: string; service?: string; tool?: string; faile
 export const passIdOf = (scope: Scope): string | null => (scope.grant?.key ? scope.grant.id : (scope.id ?? scope.grant?.id ?? null))
 
 /** A narrow pass (some plugins or tools only) reads only its own calls. */
-export const isNarrow = (scope: Scope) => !!(scope.plugins || scope.tools)
+export const isNarrow = (scope: Scope) => !!(scope.plugins || scope.tools || scope.limits?.services)
 
 /**
  * The service a tool belongs to: a service added in Services by its name (services.gmail_send: gmail), any other

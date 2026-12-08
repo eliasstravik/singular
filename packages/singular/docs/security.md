@@ -29,8 +29,9 @@
   the person's own browser. Groups and Share are reachable. So is
   starting an account (`accounts.add`, `accounts.again`): the person types the key or signs in on the
   vault's own page, which lists every address it may go to; the agent never sees a key. Connecting an agent is one yes: Allow lets it use
-  every plugin the person uses, as them (Cancel says no). A link made ahead in Settings can be narrower: chosen
-  plugins, view only, chosen tools. A key for a script or a device
+  every plugin the person uses, as them (Cancel says no). A link or pass made ahead in Settings can be limited, when
+  made or later, at once for every agent and key through it: chosen services, one locked login per account (the agent
+  cannot pick another), view only per service. A key for a script or a device
   is tied to one named link, shown once, kept as a hash, and ends by itself.
 - **Going standard.** Admin is the owner signing in, from anywhere: to Singular (password and a code app), to the host
   and to the code host, each with its own phone code. The master keys (the host's sign-in, the code host's, the backup

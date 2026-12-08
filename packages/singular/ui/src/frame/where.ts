@@ -62,6 +62,7 @@ export const SETTINGS_PAGES: Record<string, Record<string, string>> = {
   "you": {
     "link": "page.you.link",
     "end": "page.you.end",
-    "revoke": "page.you.revoke"
+    "revoke": "page.you.revoke",
+    "limits": "page.you.limits"
   }
 }

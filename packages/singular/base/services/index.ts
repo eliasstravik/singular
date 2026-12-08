@@ -101,7 +101,7 @@ export default plugin({
       const through = (tc: any) => (handle: string, url: string, init: { method?: string; headers?: Record<string, string>; body?: string }) => accounts().send(handle, url, init, { plugin: me(), person: tc.person, via: tc.via, trigger: tc.trigger, ...(tc.pass ? { pass: tc.pass } : {}) })
       const pick = async (given: Record<string, unknown> | undefined, asField: boolean, tc: any) => {
         const { as: label, ...rest } = (given ?? {}) as Record<string, unknown>
-        const r = await accounts().pick(s.name, tc.person, (asField ? (label as string | undefined) : undefined) ?? tc.as?.[s.name])
+        const r = await accounts().pick(s.name, tc.person, asField ? (label as string | undefined) : undefined, tc)
         return { handle: r.id, input: asField ? rest : (given ?? {}) }
       }
       for (const t of listed) {

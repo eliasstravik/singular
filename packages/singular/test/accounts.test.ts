@@ -671,6 +671,108 @@ test("several accounts of one kind: each has a label; a call picks one by it; a 
   }
 })
 
+test("a limited pass: only its services, only its locked login (the agent cannot pick another), view only where set; changed later on the same pass, held in search, execute and background runs", async () => {
+  const svc = await service()
+  const v = await vault()
+  const t = (name: string, does: string, body: string) => `import { tool } from "@eliasstravik/singular"\nexport default tool({ does: "${does}", about: "${name}.", input: { type: "object", properties: { as: { type: "string" } } }, run: async (i: any, ctx: any) => { ${body} } })\n`
+  const root = repo(
+    {
+      mail: {
+        "plugin.json": manifest("mail", { accounts: ["google"], reaches: [`127.0.0.1:${svc.port}`] }),
+        "views/list.tsx": VIEW,
+        "tools/who.ts": t("Which account", "View", `return (await (await ctx.accounts.fetch(i.as ? "google:" + i.as : "google", "${svc.url}/who")).json()).who`),
+        "tools/mark.ts": t("Mark a mail", "Edit", `return "marked"`),
+        "wraps/google.json": JSON.stringify({ account: "google", api: `${svc.url}/google.json` }),
+      },
+      notes: { "plugin.json": manifest("notes"), "views/list.tsx": VIEW, "tools/list.ts": t("The notes", "View", `return []`) },
+    },
+    { people: true, accounts: true },
+  )
+  const loader = new Loader(root, { mode: "real", log: () => {} })
+  let server: Awaited<ReturnType<typeof serve>> | undefined
+  try {
+    await loader.start()
+    server = await serve(loader, 0)
+    const people = loader.need<any>("people")
+    const b = new Browser(server.address)
+    const { link: ownerLink } = await people.ownerLink()
+    await b.go(ownerLink, { email: "elias@acme.example", password: PW })
+    const key = /Or type this key: ([A-Z2-7 ]+)</.exec((await b.go("/sign-in/setup")).text)![1]!.replace(/ /g, "")
+    await b.go("/sign-in/setup", { code: codeAt(key, stepNow()) })
+    for (const label of ["work", "home"]) {
+      const a = await b.call("accounts.add", { title: `Google (${label})`, name: "google", label, kind: "key", address: svc.url })
+      assert.ok(a.ok, a.message)
+      await paste(a.result.link, `sk-${label}-1234567`)
+    }
+    await loader.need<any>("accounts").sync()
+    await loader.reload("mail")
+
+    // What can be picked: each service with its accounts and the logins the person holds.
+    const choices = (await b.call("agent.pass_choices")).result.choices
+    const mail = choices.find((c: any) => c.key === "mail")
+    assert.ok(mail && choices.some((c: any) => c.key === "notes"), JSON.stringify(choices))
+    assert.equal(mail.changes, true)
+    assert.deepEqual(mail.accounts[0].logins.map((l: any) => [l.label, l.whose]).sort(), [["home", "everyone"], ["work", "everyone"]])
+    // Picks are checked: an unknown service or login is refused.
+    assert.equal((await b.call("agent.make_link", { name: "Bad", limits: { services: ["nope"] } })).error, "bad_input")
+    assert.equal((await b.call("agent.make_link", { name: "Bad", limits: { services: ["mail"], logins: { google: "play" } } })).error, "bad_input")
+
+    const made = await b.call("agent.make_link", { name: "Mail VM", limits: { services: ["mail"], logins: { google: "work" }, viewOnly: ["mail"] } })
+    assert.ok(made.ok, made.message)
+    assert.match(made.result.reaches, /only Mail.*view only: Mail.*only the login Google \(work\) "work"/)
+    const owner = (await people.person((await b.call("members.me")).result.id))!
+    const scope = { asPerson: true, id: made.result.id, name: "Mail VM" }
+    const rpc = (name: string, args: any) => loader.need<any>("connection").rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, owner, { scope })
+    const run = async (code: string) => (await rpc("execute", { code })).result
+    const fails = async (code: string) => {
+      const r = await run(code)
+      assert.equal(r.isError, true, JSON.stringify(r))
+      return r.content[0].text as string
+    }
+
+    // search shows only what the pass reaches: mail's views, never notes, never mail's Edit tool.
+    const found = (await rpc("search", { words: "" })).result.structuredContent
+    const names = JSON.stringify(found)
+    assert.match(names, /mail\.who/)
+    assert.doesNotMatch(names, /notes\.list|mail\.mark/)
+    // execute: the locked login, whatever the agent asks for.
+    assert.deepEqual((await run(`async () => [await tools.mail.who(), (await tools.mail.who_am_i()).who, (await tools.members.me()).name.length > 0]`)).structuredContent.result, ["work", "work", true])
+    assert.match(await fails(`async () => tools.mail.who({ as: "home" })`), /only the Google \(work\) login "work": it may not pick "home"/)
+    assert.match(await fails(`async () => tools.mail.who_am_i({ as: "home" })`), /may not pick "home"/)
+    assert.match(await fails(`async () => tools.notes.list()`), /reaches only mail, not notes/)
+    assert.match(await fails(`async () => tools.mail.mark()`), /only views mail/)
+
+    // A background run holds to it too, and to a change made while it waits.
+    const started = (await rpc("execute", { code: `async () => tools.mail.who({ as: "home" })`, background: true })).result
+    const job = started.structuredContent.result?.job ?? started.structuredContent.job
+    let j: any
+    for (let i = 0; i < 100 && (!j || j.state === "running"); i++) {
+      await new Promise((r) => setTimeout(r, 100))
+      j = (await run(`async () => job("${job}")`)).structuredContent.result
+    }
+    assert.equal(j.state, "failed", JSON.stringify(j))
+    assert.match(j.error.message, /may not pick "home"/)
+
+    // Changed later, on the same pass: home now, and notes too; it holds at once.
+    const changed = await b.call("agent.limit_pass", { link: made.result.id, limits: { services: ["mail", "notes"], logins: { google: "home" } } })
+    assert.ok(changed.ok, changed.message)
+    assert.deepEqual((await run(`async () => [await tools.mail.who(), await tools.mail.mark(), await tools.notes.list()]`)).structuredContent.result, ["home", "marked", []])
+    assert.match(await fails(`async () => tools.mail.who({ as: "work" })`), /may not pick "work"/)
+    // Only through the person's own browser: an agent cannot widen its own pass.
+    assert.match(await fails(`async () => tools.agent.limit_pass({ link: "${made.result.id}", limits: null })`), /person's own browser/)
+    // null gives it back everything: the agent picks again, as on a pass from before.
+    assert.ok((await b.call("agent.limit_pass", { link: made.result.id, limits: null })).ok)
+    assert.deepEqual((await run(`async () => [await tools.mail.who({ as: "work" }), await tools.mail.who({ as: "home" })]`)).structuredContent.result, ["work", "home"])
+    assert.equal((await b.call("agent.connections")).result.links.find((l: any) => l.id === made.result.id).limits, undefined)
+  } finally {
+    await server?.close()
+    await loader.stop()
+    await v.close()
+    await svc.close()
+    rm(root)
+  }
+})
+
 test("a limit named like an account: every request through it, by a tool or a wrapped tool, waits its turn, none fails", async () => {
   const svc = await service()
   const v = await vault()

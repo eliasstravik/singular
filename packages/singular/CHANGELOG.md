@@ -10,6 +10,10 @@ version once, by 0.0.1, and writes each entry from the merged pull requests' tit
   addresses and the rights to ask for (the business's own app entry, typed once on the vault's page, renewed by the
   vault), and `graphql` for a GraphQL API, whose queries and mutations become tools in `search` and `execute`.
 - A call history for agents: every /mcp call (search, execute, each tool, background runs) kept 30 days without its contents; each person and their agents read their own (`agent.calls`, Settings, Calls), owners and admins everyone's.
+- Limited passes: a pass (an agent link) reaches only the services picked, each account's one locked login and view
+  only where set; picked when it is made and changed later on the same pass (Settings, You, Limits;
+  `tools.agent.pass_choices`, `tools.agent.limit_pass`), held in search, execute and background runs. Passes from
+  before reach everything, as they did.
 
 ## [0.1.27] - 2026-12-07
 

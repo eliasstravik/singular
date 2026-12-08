@@ -27,6 +27,8 @@ import { programs, type SandboxApi } from "./programs.ts"
 import { fileOf, headerOf, pluginSkills, type Skill, skillProblems, textOf } from "./skills.ts"
 import { type SkillsApi, skillText } from "../skills/index.ts"
 import { describe as describeScope, refused, type Scope, showsPage, showsPlugin, WHOLE } from "./scope.ts"
+import { ALWAYS, type Choice, type Limits, limitsFrom, serviceOf } from "./limits.ts"
+import type { AccountsApi } from "../accounts/index.ts"
 import { Screens } from "./screens.ts"
 import { callHistory, type CallsQuery, isNarrow, KEEP_DAYS, PAGE as CALLS_PAGE, passIdOf } from "./calls.ts"
 import { type Answers, ErrorCode, type Elicit, McpError, once, server as mcpServer, Sessions, type SkillEntry } from "./mcp.ts"
@@ -39,6 +41,17 @@ const RUNS = "agent-runs"
 const NOTICES = "agent-notices"
 
 const SKILL = path.join(import.meta.dirname, "skill.md")
+/** A pass's limits as a tool takes them (limits.ts). */
+const LIMITS_INPUT: Schema = {
+  type: "object",
+  additionalProperties: false,
+  description: 'What the pass is limited to (pass_choices lists what can be picked). Left out: all you reach.',
+  properties: {
+    services: { type: "array", items: { type: "string" }, description: 'Only these services: a plugin\'s name, or an added service as services.<name>, like ["services.gmail", "notes"].' },
+    logins: { type: "object", additionalProperties: true, description: 'Per account, the one login its calls use (a lock: the agent cannot pick another), by label or id, like { "gmail": "work" }.' },
+    viewOnly: { type: "array", items: { type: "string" }, description: "Services it only views." },
+  },
+}
 const PKG = path.join(import.meta.dirname, "..", "..")
 /**
  * The one page a chat app shows Singular's screens in (an MCP App). Its address carries the built web app's hash: a
@@ -71,7 +84,12 @@ export type ConnectionApi = {
   /** Cut a member off: every agent link they made goes, with every app signed in and every key through it, and every other sign-in of theirs. */
   cutOff: (member: string) => Promise<{ links: number }>
   /** The agent links this member made, each with the labelled logins its calls pick (runs as). */
-  passes: (member: string) => Promise<{ id: string; name: string; runsAs: Record<string, string> }[]>
+  passes: (member: string) => Promise<{ id: string; name: string; runsAs: Record<string, string>; locks: Record<string, string> }[]>
+  /**
+   * What this person may limit a pass to: each service they reach through an agent, with the accounts it uses and
+   * their logins. With limitsFrom (limits.ts) it checks a person's picks, wherever they make them.
+   */
+  passChoices: (person: Person) => Promise<Choice[]>
   /**
    * Who a request's token (or key) is for, and what it reaches: an agent app's, a script's, or a client's (a phone,
    * a desktop, a station, a system). For the HTTP door and Live. `at` is the address it was sent to, for a device's
@@ -144,13 +162,13 @@ export default plugin({
     people()?.onRemoved(endFor)
 
     // ---------- agent links ----------
-    type LinkRow = { as_person: boolean; id: string; name: string | null; made_by: string; plugins: string[] | null; read_only: boolean; tools: string[] | null; made_at: Date; ends_at: Date | null; runs_as: Record<string, string> | null }
-    const scopeOf = (r: LinkRow): Scope => ({ asPerson: r.as_person, id: r.id, ...(r.name ? { name: r.name } : {}), ...(r.plugins ? { plugins: r.plugins } : {}), ...(r.read_only ? { readOnly: true } : {}), ...(r.tools ? { tools: r.tools } : {}), ...(r.runs_as ? { runsAs: r.runs_as } : {}) })
+    type LinkRow = { as_person: boolean; id: string; name: string | null; made_by: string; plugins: string[] | null; read_only: boolean; tools: string[] | null; made_at: Date; ends_at: Date | null; runs_as: Record<string, string> | null; limits: Limits | null }
+    const scopeOf = (r: LinkRow): Scope => ({ asPerson: r.as_person, id: r.id, ...(r.name ? { name: r.name } : {}), ...(r.plugins ? { plugins: r.plugins } : {}), ...(r.read_only ? { readOnly: true } : {}), ...(r.tools ? { tools: r.tools } : {}), ...(r.runs_as ? { runsAs: r.runs_as } : {}), ...(r.limits ? { limits: r.limits } : {}) })
     const linkRow = async (id: unknown) => (typeof id === "string" && /^l_[A-Za-z0-9_-]{6,40}$/.test(id) ? db().one<LinkRow>("select * from links where id = $1 and (ends_at is null or ends_at > now())", [id]) : undefined)
-    const newLink = async (by: string, o: { name?: string; ends?: Date; runsAs?: Record<string, string> }) => {
+    const newLink = async (by: string, o: { name?: string; ends?: Date; runsAs?: Record<string, string>; limits?: Limits | null }) => {
       const id = "l_" + randomBytes(12).toString("base64url")
-      await db().query("insert into links (id, name, made_by, ends_at, runs_as, as_person) values ($1, $2, $3, $4, $5::jsonb, true)", [
-        id, o.name ?? null, by, o.ends ?? null, o.runsAs ? JSON.stringify(o.runsAs) : null,
+      await db().query("insert into links (id, name, made_by, ends_at, runs_as, as_person, limits) values ($1, $2, $3, $4, $5::jsonb, true, $6::jsonb)", [
+        id, o.name ?? null, by, o.ends ?? null, o.runsAs ? JSON.stringify(o.runsAs) : null, o.limits ? JSON.stringify(o.limits) : null,
       ])
       return id
     }
@@ -167,13 +185,15 @@ export default plugin({
     /** Each agent app signed in as this person, and each key: one row each, with its link and what that reaches. */
     const connectedWithLinks = async (member: string) => {
       const out = []
+      const me = await people()?.person(member)
+      const choices = me ? await passChoices(me).catch(() => undefined) : undefined
       for (const k of (await signIns()?.keys({ member })) ?? []) {
         const l = await db().one<LinkRow>("select * from links where id = $1", [k.link])
-        out.push({ id: k.id, app: `Key: ${k.name}`, lastUsed: new Date(k.used_at ?? k.ends_at).toISOString(), link: l?.name ?? "a link that ended", reaches: l ? describeScope(scopeOf(l)) : "nothing", key: true, endsAt: new Date(k.ends_at).toISOString() })
+        out.push({ id: k.id, app: `Key: ${k.name}`, lastUsed: new Date(k.used_at ?? k.ends_at).toISOString(), link: l?.name ?? "a link that ended", reaches: l ? describeScope(scopeOf(l), choices) : "nothing", key: true, endsAt: new Date(k.ends_at).toISOString() })
       }
       for (const c of (await signIns()?.connections(member)) ?? []) {
         const l = c.link ? await db().one<LinkRow>("select * from links where id = $1", [c.link]) : undefined
-        out.push({ id: c.id, app: c.name, lastUsed: new Date(c.last).toISOString(), link: l?.name ?? (l ? "made when it signed in" : "everything you can do"), reaches: describeScope(l ? scopeOf(l) : {}) })
+        out.push({ id: c.id, app: c.name, lastUsed: new Date(c.last).toISOString(), link: l?.name ?? (l ? "made when it signed in" : "everything you can do"), reaches: describeScope(l ? scopeOf(l) : {}, choices) })
       }
       return out
     }
@@ -425,7 +445,9 @@ export default plugin({
         const rows = await db().query<LinkRow>(`select * from links where name is not null and (ends_at is null or ends_at > now())${admin(c.person) ? "" : " and made_by = $1"} order by made_at`, admin(c.person) ? [] : [c.person.id])
         const ppl = people()
         const links = []
-        for (const r of rows) links.push({ id: r.id, name: r.name, address: linkAddress(r.id), reaches: describeScope(scopeOf(r)), madeBy: (await ppl?.person(r.made_by))?.name ?? "someone who left", ...(r.ends_at ? { endsAt: new Date(r.ends_at).toISOString() } : {}) })
+        const choices = await passChoices(c.person)
+        for (const r of rows)
+          links.push({ id: r.id, name: r.name, address: linkAddress(r.id), reaches: describeScope(scopeOf(r), r.made_by === c.person.id ? choices : undefined), madeBy: (await ppl?.person(r.made_by))?.name ?? "someone who left", mine: r.made_by === c.person.id, ...(r.limits ? { limits: r.limits } : {}), ...(r.ends_at ? { endsAt: new Date(r.ends_at).toISOString() } : {}) })
         return { connected: await connectedWithLinks(c.person.id), links }
       },
     })
@@ -439,6 +461,7 @@ export default plugin({
           name: { type: "string", description: "What it is for, like \"Office VM\"." },
           days: { type: "integer", description: "It ends after this many days (leave out: it lasts until revoked)." },
           runsAs: { type: "object", additionalProperties: true, description: 'Which labelled account of a kind its calls use, like { "google": "work" }.' },
+          limits: LIMITS_INPUT,
         },
         required: ["name"],
       },
@@ -451,9 +474,11 @@ export default plugin({
         if (days !== undefined && !(days >= 1 && days <= 3650)) throw new Refusal("bad_input", serverText("server.agent.daysIsFromTo"))
         const runsAs: Record<string, string> = {}
         for (const [k, v] of Object.entries((i?.runsAs ?? {}) as Record<string, unknown>)) if (typeof v === "string" && v.trim()) runsAs[k] = v.trim()
-        const id = await newLink(c.person.id, { name, runsAs, ...(days ? { ends: new Date(Date.now() + days * 86_400_000) } : {}) })
+        const choices = await passChoices(c.person)
+        const limits = limitsFrom(i?.limits, choices)
+        const id = await newLink(c.person.id, { name, runsAs, limits, ...(days ? { ends: new Date(Date.now() + days * 86_400_000) } : {}) })
         const r = (await linkRow(id))!
-        return { id, name, address: linkAddress(id), reaches: describeScope(scopeOf(r)), add: `Give your agent app this address; it signs in once in the browser and reaches only that.` }
+        return { id, name, address: linkAddress(id), reaches: describeScope(scopeOf(r), choices), ...(limits ? { limits } : {}), add: `Give your agent app this address; it signs in once in the browser and reaches only that.` }
       },
     })
     ctx.tool("make_key", {
@@ -485,6 +510,7 @@ export default plugin({
           vm: { type: "string", description: 'The exe.dev VM\'s name, like "office-vm".' },
           days: { type: "integer", description: "The key ends after this many days (365 unless set, at most 365)." },
           runsAs: { type: "object", additionalProperties: true, description: 'Which labelled account of a kind its calls use, like { "google": "work" }.' },
+          limits: LIMITS_INPUT,
         },
         required: ["vm"],
       },
@@ -499,7 +525,9 @@ export default plugin({
         if (!s) throw new Refusal("failed", serverText("server.agent.membersIsNotOnSoThere"))
         const runsAs: Record<string, string> = {}
         for (const [k, v] of Object.entries((i?.runsAs ?? {}) as Record<string, unknown>)) if (typeof v === "string" && v.trim()) runsAs[k] = v.trim()
-        const link = await newLink(c.person.id, { name: vm, runsAs, ends: new Date(Date.now() + days * 86_400_000) })
+        const choices = await passChoices(c.person)
+        const limits = limitsFrom(i?.limits, choices)
+        const link = await newLink(c.person.id, { name: vm, runsAs, limits, ends: new Date(Date.now() + days * 86_400_000) })
         const k = await s.makeKey(c.person.id, link, vm, days)
         const app = ctx.address().replace(/\/+$/, "")
         const slug = title().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 20).replace(/-+$/, "") || "singular"
@@ -515,9 +543,38 @@ export default plugin({
           exe: `printf '%s' '${k.key}' | ssh exe.dev integrations add http-proxy --name ${integration} --target ${app} --bearer=- --attach vm:${vm}`,
           claude: `claude mcp add --transport http ${slug} ${mcp}`,
           mcpJson: { mcpServers: { [slug]: { type: "http", url: mcp } } },
-          reaches: describeScope(scopeOf((await linkRow(link))!)),
+          reaches: describeScope(scopeOf((await linkRow(link))!), choices),
+          ...(limits ? { limits } : {}),
           note: "Shown once. Run the exe command on a computer that can reach exe.dev over ssh; the VM never holds the key. Revoke the link to end it.",
         }
+      },
+    })
+    ctx.tool("pass_choices", {
+      does: "View",
+      about: "What a pass (an agent link) can be limited to: each service you reach (a plugin, or an added service as services.<name>), the accounts it uses with your logins for each (yours and everyone's), and whether it has tools that change things. With link, that pass's limits now.",
+      input: { type: "object", properties: { link: { type: "string", description: "A pass's link id, for its limits now." } } },
+      run: async (i: any, c) => {
+        const choices = await passChoices(c.person)
+        if (!i?.link) return { choices }
+        const l = await linkRow(i.link)
+        if (!l || !l.name || l.made_by !== c.person.id) throw new Refusal("bad_input", serverText("server.agent.thereIsNoAgentLinkOf", { link: String(i.link) }))
+        return { choices, link: { id: l.id, name: l.name, limits: l.limits, reaches: describeScope(scopeOf(l), choices) } }
+      },
+    })
+    ctx.tool("limit_pass", {
+      does: "Edit",
+      about: "Change what a pass (an agent link made ahead, with its keys and every agent signed in through it) reaches, at once: which services, which login each account uses (a lock: the agent cannot pick another), and which services it only views. limits: null gives it back everything you reach. Your own passes only, in your own browser.",
+      input: { type: "object", additionalProperties: false, properties: { link: { type: "string", description: "The pass's link id." }, limits: { ...LIMITS_INPUT, type: ["object", "null"] } }, required: ["link", "limits"] },
+      activity: (i: any) => serverText("server.agent.limitedThePass", { link: String(i?.link ?? "") }),
+      run: async (i: any, c) => {
+        const l = await linkRow(i?.link)
+        // A pass acts as the one who made it: only they choose its logins and what it reaches.
+        if (!l || !l.name || l.made_by !== c.person.id) throw new Refusal("bad_input", serverText("server.agent.thereIsNoAgentLinkOf", { link: String(i?.link ?? "") }))
+        const choices = await passChoices(c.person)
+        const limits = limitsFrom(i.limits, choices)
+        await db().query("update links set limits = $2::jsonb where id = $1", [l.id, limits ? JSON.stringify(limits) : null])
+        const r = (await linkRow(l.id))!
+        return { id: l.id, name: l.name, limits, reaches: describeScope(scopeOf(r), choices) }
       },
     })
     ctx.tool("revoke", {
@@ -635,6 +692,42 @@ export default plugin({
     const ui = () => ctx.need<UiApi>("ui")
 
     // A user's own agent: its scope already holds it to the tools opened to users; Share is the team's.
+    /** What this person may limit a pass to (limits.ts): every service a pass of theirs reaches, with its accounts and their logins. */
+    const passChoices = async (person: Person): Promise<Choice[]> => {
+      const records = (await ctx.need<AccountsApi>("accounts")?.records().catch(() => [])) ?? []
+      const held = records.filter((r) => r.forMember === "" || r.forMember === person.id)
+      const accountsOf = (plugin: string) => {
+        const p = ctx.plugins().find((x) => x.name === plugin)
+        try {
+          return p ? (readManifest(p.dir, { base: p.from === "base" }).accounts ?? []) : []
+        } catch {
+          return []
+        }
+      }
+      const out = new Map<string, Choice>()
+      const full: Scope = { asPerson: true, id: "l_choices" }
+      for (const t of ctx.tools(person)) {
+        if (ALWAYS.includes(t.name) || refused(full, t.name, t.does)) continue
+        const key = serviceOf(t.name)
+        let c = out.get(key)
+        if (!c) {
+          if (key === t.plugin && !(await mayUsePlugin(person, t.plugin))) continue
+          const svc = key.startsWith("services.") ? key.slice(9) : undefined
+          const names = svc ? [svc] : accountsOf(t.plugin)
+          const title = svc ? (held.find((r) => r.name === svc)?.title ?? svc) : (ctx.plugins().find((p) => p.name === key)?.title ?? key)
+          const accounts = names.map((name) => {
+            const logins = held.filter((r) => r.name === name).map((r) => ({ id: r.id, label: r.label, title: r.title, whose: r.forMember ? ("yours" as const) : ("everyone" as const), state: r.state }))
+            return { name, title: logins[0]?.title ?? name, logins }
+          })
+          const kind = svc ? "service" : ctx.plugins().find((p) => p.name === key)?.from === "base" ? "singular" : "plugin"
+          c = { key, title, kind, changes: false, accounts }
+          out.set(key, c)
+        }
+        if (t.does !== "View") c.changes = true
+      }
+      const order = { service: 0, plugin: 1, singular: 2 }
+      return [...out.values()].sort((a, b) => order[a.kind] - order[b.kind] || a.title.localeCompare(b.title))
+    }
     const mayUsePlugin = async (person: Person, plugin: string) => !(await ctx.need<{ isOff: (name: string) => Promise<boolean> }>("plugins")?.isOff(plugin)) && (person.kind === "user" ? true : ((await people()?.mayUse(person, plugin)) ?? true))
 
     /** Every skill and doc this person may read through this link: its name, one line, where its text is. */
@@ -665,6 +758,7 @@ export default plugin({
      * one line each; and one skill's or doc's whole text when asked for by its name (read).
      */
     const search = async (person: Person, words: string, link: string, read: string | undefined, scope: Scope) => {
+      scope = await current(scope)
       const want = String(words ?? "")
         .toLowerCase()
         .split(/[^a-z0-9_.-]+/)
@@ -963,7 +1057,7 @@ export default plugin({
       const tool = String(args?.tool ?? "")
       let input = args?.input
       // A narrow pass reads only its own calls in the history.
-      if (tool === "agent.calls" && isNarrow(scope)) input = { ...(input && typeof input === "object" ? input : {}), pass: passIdOf(scope) ?? "", everyone: false, member: undefined }
+      if (tool === "agent.calls" && isNarrow(await current(scope))) input = { ...(input && typeof input === "object" ? input : {}), pass: passIdOf(scope) ?? "", everyone: false, member: undefined }
       // One of an open screen's own tools: the screen runs it (its calls go through every guard below) and answers.
       if (tool.startsWith("screen.")) {
         const owner = screenOwner(person, scope)
@@ -980,16 +1074,18 @@ export default plugin({
         return { out: { ok: true, result: await onScreens.call(owner, name, input, screen.id) } }
       }
       const known = ctx.tools().find((t) => t.name === tool)
+      // A pass's limits as they are now: a change made since it signed in (or since a background run began) holds at once.
+      const now = await current(scope)
       // What this agent link may reach: never admin; a narrow link only its plugins, tools, or views.
       if (known) {
-        const no = refused(scope, tool, known.does)
+        const no = refused(now, tool, known.does)
         if (no) throw no
       }
       let result: unknown
       const answers: Record<string, Record<string, string>> = args?.answers && typeof args.answers === "object" && !Array.isArray(args.answers) ? { ...args.answers } : {}
       for (let i = 0; ; i++) {
         try {
-          result = await ctx.call(tool, input, person, { via: "agent", pass: { ...passOf(person, scope), used: (l) => void (logins.includes(l) || logins.push(l)) }, ...(scope.runsAs ? { as: scope.runsAs } : {}), ...(Object.keys(answers).length ? { answers } : {}) })
+          result = await ctx.call(tool, input, person, { via: "agent", pass: { ...passOf(person, scope), used: (l) => void (logins.includes(l) || logins.push(l)) }, ...(now.runsAs ? { as: now.runsAs } : {}), ...(now.limits?.logins ? { lock: now.limits.logins } : {}), ...(Object.keys(answers).length ? { answers } : {}) })
           break
         } catch (e: any) {
           // The tool asks the person something: in a chat that can ask, asked there, and the call runs again with the answer.
@@ -1016,8 +1112,18 @@ export default plugin({
       return { out: { ok: true, result }, ...(items.length ? { items } : {}) }
     }
 
+    /** A link's scope with its limits and runs-as read again: they may have changed since the agent signed in. */
+    const current = async (scope: Scope): Promise<Scope> => {
+      if (!scope.id?.startsWith("l_")) return scope
+      const l = await linkRow(scope.id)
+      if (!l) throw new Refusal("not_allowed", "This connection has ended.")
+      const { limits: _l, runsAs: _r, ...rest } = scope
+      return { ...rest, ...(l.runs_as ? { runsAs: l.runs_as } : {}), ...(l.limits ? { limits: l.limits } : {}) }
+    }
+
     /** What show can put in front of this person: the frame's own pages, and each plugin's screens shared with them. */
     const showable = async (person: Person, scope: Scope) => {
+      scope = await current(scope)
       if (person.kind === "user") return { pages: [], plugins: [] }
       const pages = ((await ui()?.pages(person)) ?? []).filter((x) => showsPage(scope, x.name))
       const plugins: { name: string; title: string; views: string[] }[] = []
@@ -1203,7 +1309,7 @@ export default plugin({
           const signedIn = all.filter((c) => c.link === l.id).length
           const keys = ((await signIns()?.keys({ link: l.id })) ?? []).length
           if (!l.name && !signedIn) continue
-          out.push({ id: l.id, name: l.name, madeBy: (await people()?.person(l.made_by))?.name ?? l.made_by, reaches: describeScope(scopeOf(l)), wide: !l.plugins && !l.tools && !l.read_only, signedIn, keys })
+          out.push({ id: l.id, name: l.name, madeBy: (await people()?.person(l.made_by))?.name ?? l.made_by, reaches: describeScope(scopeOf(l)), wide: !l.plugins && !l.tools && !l.read_only && !l.limits?.services, signedIn, keys })
         }
         return out
       },
@@ -1219,7 +1325,8 @@ export default plugin({
         return { links: links.length }
       },
       passes: async (member) =>
-        (await db().query<LinkRow>("select * from links where made_by = $1 and name is not null and (ends_at is null or ends_at > now()) order by made_at", [member])).map((l) => ({ id: l.id, name: l.name!, runsAs: l.runs_as ?? {} })),
+        (await db().query<LinkRow>("select * from links where made_by = $1 and name is not null and (ends_at is null or ends_at > now()) order by made_at", [member])).map((l) => ({ id: l.id, name: l.name!, runsAs: l.runs_as ?? {}, locks: l.limits?.logins ?? {} })),
+      passChoices: (person) => passChoices(person),
     } satisfies ConnectionApi)
 
     /** The tools a plugin opens to users (places.users, and what anyone may use: places.public), by full name. */
