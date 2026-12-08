@@ -42,6 +42,7 @@
   "services/002-sign-in-and-graphql.sql": "4f54c4e5266bbf3f6288f46d782a692916d39485f3aa4357f059c1015e040459",
   "skills/001-skills.sql": "b8d83d86d1e67a1ae6745521100b25fe62574a991754194a571a783a38fdc1b5",
   "skills/002-sources.sql": "8f71a13cdfc31d8c1c459030a570ed4783d0706bde48351d4dc8dbbd8eb8c7a9",
+  "skills/003-seeded.sql": "830ddf4a4a923d099a9185d3e788d4da3fffc88aa6b96a67e990d2bc5eb79f31",
   "triggers/001-triggers.sql": "def1d162f71098b71c76dbfdc7e26f5cbd82e6c7697669885cfabcad76f54d19",
   "triggers/002-claims.sql": "820f4d5b676006ed80ec02b6e655d0fe6426144b2740ed55a0db41b40bf0ee46",
   "triggers/003-request-id.sql": "50bc54304f965cce4684f7115f60ed8e98cee118a69343b348bb5c50d4da9fc6",

@@ -537,7 +537,7 @@ test("every flag named in the help, the docs, the skill and a new repo's AGENTS.
   // Flags of other programs named in the docs, each only on a line that runs that program.
   // exe.dev's `integrations add http-proxy` runs over two lines, so its flags are known by one another.
   const exeDev = /--target https:\/\/|`--target` is|--bearer=-|--attach vm:/
-  const others: Record<string, RegExp> = { bg: /tailscale serve/, https: /tailscale serve/, out: /npm run agent-plugin/, tail: /docker compose/, silent: /npm pack/, workspace: /npm pack/, "pack-destination": /npm pack/, "save-exact": /npm install/, "ignore-scripts": /npm install/, target: exeDev, bearer: exeDev, attach: exeDev, transport: /claude mcp add/ }
+  const others: Record<string, RegExp> = { bg: /tailscale serve/, https: /tailscale serve/, out: /npm run agent-plugin/, tail: /docker compose/, silent: /npm pack/, workspace: /npm pack/, "pack-destination": /npm pack/, "save-exact": /npm install/, "ignore-scripts": /npm install/, target: exeDev, bearer: exeDev, attach: exeDev, transport: /claude mcp add/, service: /railway /, project: /railway delete/, yes: /railway delete|gh repo delete/ }
   const seen = new Set<string>()
   for (const [where, text] of texts)
     for (const line of text.split("\n"))
