@@ -50,6 +50,24 @@ person: nothing waits for a yes. Each tool still says what it does (View, Edit, 
 it, and a read-only or narrowed link reaches only some tools. An agent checks with its person before a send, spend or
 delete they did not ask for.
 
+## Call history
+
+Every call an agent makes through `/mcp` is one row in the call history: `search`, `execute`, `show`, each tool a
+program calls (by `call` too), and a background run's end (`background run`, its whole length). Each row says who,
+through which pass (the link's name, the app that signed in, the key, or "This machine's agent" for `singular mcp`),
+which tool and service (a service's name in Services, like `gmail` for `services.gmail_send`; any other tool's plugin),
+the logins it used (as Accounts names them, "Google · work"), ok or failed with the error (its code and message, cut
+at 300 characters), how long it took and when; a background run's rows carry its job. Never what went in or came out.
+The chat page's own tools (`screen`, `opened`, `next`, `embed`) are not written. Rows are kept 30 days, then cleared
+within the hour.
+
+Each person reads their own calls in Settings, Calls (next to Activity), and their agents read them with
+`tools.agent.calls({ pass, service, tool, failed, since, until, before, limit })`, newest first, 50 at a time (pass the
+last `id` as `before` for older ones; `pass` is a pass's id or name). Owners and admins read everyone's
+(`everyone: true`, or one person's with `member`). Every pass reaches `agent.calls`, a narrow one too, but a pass
+limited to some plugins or tools reads only its own calls, whatever it asks. Activity stays the record of changes,
+sends, spends and deletes, for owners and admins; the call history adds the views and the failures, for everyone.
+
 ## Agent links
 
 The person signs in to the running app and allows the connection to use it as them. Their current role,

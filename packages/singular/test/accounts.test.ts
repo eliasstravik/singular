@@ -922,6 +922,9 @@ test("member login controls: own logins only, a member's own logins and the pass
     assert.ok(link.ok, link.message)
     const viaAgent = await loader.need<any>("connection").rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "execute", arguments: { code: `async () => tools.mail.who()` } } }, maja, { scope: { name: "Laptop", runsAs: { google: "home" } } })
     assert.equal(viaAgent.result.structuredContent.result, "home", JSON.stringify(viaAgent))
+    // The call history names the login beside the call that used it, and the pass it came through.
+    const hist = (await m.call("agent.calls", { tool: "mail.who" })).result.calls
+    assert.deepEqual(hist.map((c: any) => [c.tool, c.service, c.passName, c.logins, c.ok]), [["mail.who", "mail", "Laptop", ["Google · home"], true]], JSON.stringify(hist))
     const al = await b.call("activity.list", { words: "used Google" })
     assert.ok(al.ok, JSON.stringify(al))
     const lines = al.result.lines

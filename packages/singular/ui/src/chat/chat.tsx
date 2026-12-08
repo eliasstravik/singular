@@ -19,6 +19,7 @@ import { Members } from "@/settings/members"
 import { Accounts } from "@/settings/accounts"
 import { System } from "@/settings/system"
 import { Activity } from "@/settings/activity"
+import { Calls } from "@/settings/calls"
 import { ExpandCtx } from "@/frame/plugin"
 import { Questions } from "@/components/question"
 import { Appearance } from "@/settings/appearance"
@@ -282,7 +283,7 @@ function Site({ embed, business, onFail, style }: { embed: Embed; business?: str
   )
 }
 
-const SECTIONS: Record<string, () => React.ReactNode> = { you: You, business: Business, appearance: Appearance, members: Members, accounts: Accounts, system: System, activity: Activity, help: Help }
+const SECTIONS: Record<string, () => React.ReactNode> = { you: You, business: Business, appearance: Appearance, members: Members, accounts: Accounts, system: System, calls: Calls, activity: Activity, help: Help }
 
 /** One of the frame's own pages in the chat, with the same top line as a plugin's screen; a link in it moves within. */
 function PageInChat({ expand }: { expand?: () => void }) {

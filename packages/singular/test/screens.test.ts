@@ -425,7 +425,7 @@ test("accessibility: axe finds nothing serious on any frame screen, a plugin's s
     // A user, and a caught mail (an invitation), so Users and Mail have rows.
     const nina = (await b.call("users.add", { email: "nina@example.com", name: "Nina" })).result.user
     await b.call("members.invite", { email: "kaj@acme.example", role: "Member" })
-    const screens = ["/", "/plugins", "/notes", "/notes/details", "/notes/details/share", "/notes/parts", "/settings/you", "/settings/business", "/settings/appearance", "/settings/members", "/settings/members/invite", "/settings/members/group", "/settings/users", `/settings/users/user/${nina.id}`, `/settings/users/erase/${nina.id}`, "/settings/mail", "/settings/activity", "/settings/system", "/settings/system/zone"]
+    const screens = ["/", "/plugins", "/notes", "/notes/details", "/notes/details/share", "/notes/parts", "/settings/you", "/settings/business", "/settings/appearance", "/settings/members", "/settings/members/invite", "/settings/members/group", "/settings/users", `/settings/users/user/${nina.id}`, `/settings/users/erase/${nina.id}`, "/settings/mail", "/settings/calls", "/settings/activity", "/settings/system", "/settings/system/zone"]
     for (const at of screens) {
       await page.goto(server.address + at)
       await page.waitForLoadState("networkidle")

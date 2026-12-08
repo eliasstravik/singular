@@ -40,6 +40,9 @@ const BUILD = ["hosting.update", "plugins.browse", "plugins.look", "plugins.read
 /** A client cannot delegate access or mint credentials, even when it acts as the owner. */
 const DELEGATION = ["agent.make_link", "agent.make_key", "agent.make_pass", "clients.make_key", "clients.permit"]
 
+/** The call history's own tool: every pass may read its own calls. */
+const OWN_CALLS = "agent.calls"
+
 export const isAdmin = (tool: string) => !PERSONAL.includes(tool) && !SHARING.includes(tool) && !ACCOUNTS.includes(tool) && (ADMIN_PLUGINS.includes(tool.split(".")[0]!) || ADMIN_TOOLS.includes(tool))
 
 /** Why this link may not run this tool, or undefined when it may. */
@@ -48,6 +51,8 @@ export function refused(s: Scope, tool: string, does: string): Refusal | undefin
   if ((!s.asPerson || s.id || s.grant) && DELEGATION.includes(tool)) return new Refusal("not_allowed", `${tool} must be done in the person's own browser.`)
   if (!s.asPerson && isAdmin(tool)) return new Refusal("not_allowed", `${tool} changes who gets in or where ${plugin === "accounts" ? "keys go" : "it runs"}: the person does that in their own browser, never through an agent.`)
   const what = s.id?.startsWith("client:") ? `The client "${s.name ?? s.id.slice(7)}"` : "This agent link"
+  // Every pass reads its own calls (a narrow one only its own: agent/index.ts sees to it).
+  if (tool === OWN_CALLS && !s.grant?.user) return undefined
   if (s.plugins && !s.plugins.includes(plugin)) return new Refusal("not_allowed", `${what} reaches only ${list(s.plugins)}, not ${plugin}.${s.name && !s.id?.startsWith("client:") ? ` (the link "${s.name}")` : ""}`)
   if (s.tools && !s.tools.includes(tool)) return new Refusal("not_allowed", `${what} reaches only the tools ${list(s.tools)}, not ${tool}.`)
   if (s.readOnly && does !== "View") return new Refusal("not_allowed", `${what} only views: ${tool} ${does.toLowerCase()}s.`)

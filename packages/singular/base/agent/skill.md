@@ -51,6 +51,12 @@ and an open screen reads again after any change you make, so the person sees you
 Every tool runs at once, as the person: nothing waits for a yes. So before a send, spend or delete they did not ask
 for, check with them in the chat first. Activity keeps a line for each.
 
+## Your calls
+
+Each call you make here (search, execute, show, each tool a program calls, a background run's end) is kept 30 days,
+without what went in or came out. Read your own, to see what failed and why, with
+`tools.agent.calls({ failed: true, service, pass, since })`, newest first.
+
 ## Questions
 
 A tool may ask the person something it needs. Where this chat can ask, Singular asks there and the call goes on by
