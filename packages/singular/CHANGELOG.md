@@ -16,6 +16,11 @@ version once, by 0.0.1, and writes each entry from the merged pull requests' tit
   before reach everything, as they did.
 - `singular owner new <name>`: a new owner's Singular in one go on Railway (repo, project, skills, first sign-in link).
 - Skills: `SINGULAR_SKILL_SOURCES` gives a new Singular its skill repos, each added once.
+- Saved programs: schedules and webhooks without code. An agent (`triggers.save_program`) or the person (Settings,
+  Saved programs) saves a small program and says when it runs: on a schedule in a time zone, or when its own webhook
+  address is called (the signature checked first, the secret in the vault). It runs as its person under the pass it
+  was saved through, as a background run with the triggers' clock and retries. List, pause, resume, change, delete,
+  run now and each run's answer, logs or error. Lasting features still belong in the repo.
 
 ## [0.1.27] - 2026-12-07
 
