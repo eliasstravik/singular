@@ -86,7 +86,7 @@ test("the frame as each role sees it, and a plugin's screens built and served", 
     assert.equal(f.me.role, "Owner")
     assert.equal(f.me.email, "elias@acme.example")
     assert.deepEqual(f.sidebar, [{ name: "notes", title: "Notes", view: "list", count: 1 }])
-    assert.deepEqual(f.settings.map((x: any) => x.id), ["you", "members", "system"])
+    assert.deepEqual(f.settings.map((x: any) => x.id), ["you", "members", "system", "calls"])
     assert.equal(f.approvals, undefined)
     assert.deepEqual(f.brand, { name: "Acme" })
     assert.deepEqual(f.prefs.sidebar, { hidden: [], groups: {}, made: [] })
@@ -106,14 +106,14 @@ test("the frame as each role sees it, and a plugin's screens built and served", 
     const kaj = await invite(s, b, "kaj@acme.example", "Member", "Kaj Berg")
     const kf = (await kaj.call("ui.frame")).result
     assert.deepEqual(kf.sidebar, [])
-    assert.deepEqual(kf.settings.map((x: any) => x.id), ["you", "members"])
+    assert.deepEqual(kf.settings.map((x: any) => x.id), ["you", "members", "calls"])
     assert.equal(kf.ask, "elias")
     assert.match((await kaj.go("/_ui/screen/notes/list.js")).text, /__singular\.fail\("notes\/list", "Notes is not shared with you/)
     assert.equal((await kaj.call("ui.plugin", { plugin: "notes" })).message, "You can't open this. Ask elias.")
     assert.equal((await kaj.call("ui.system")).error, "not_allowed")
     // A guest: only You.
     const petra = await invite(s, b, "petra@acme.example", "Guest", "Petra Holm")
-    assert.deepEqual((await petra.call("ui.frame")).result.settings.map((x: any) => x.id), ["you"])
+    assert.deepEqual((await petra.call("ui.frame")).result.settings.map((x: any) => x.id), ["you", "calls"])
 
     // Shared with everyone at the business: Kaj sees it, with Share to look at but not change.
     await b.call("members.share_general", { plugin: "notes", general: "business" })
