@@ -175,8 +175,8 @@ export default plugin({
     people()?.onRemoved(endFor)
 
     // ---------- agent links ----------
-    type LinkRow = { as_person: boolean; id: string; name: string | null; made_by: string; plugins: string[] | null; read_only: boolean; tools: string[] | null; made_at: Date; ends_at: Date | null; runs_as: Record<string, string> | null; limits: Limits | null }
-    const scopeOf = (r: LinkRow): Scope => ({ asPerson: r.as_person, id: r.id, ...(r.name ? { name: r.name } : {}), ...(r.plugins ? { plugins: r.plugins } : {}), ...(r.read_only ? { readOnly: true } : {}), ...(r.tools ? { tools: r.tools } : {}), ...(r.runs_as ? { runsAs: r.runs_as } : {}), ...(r.limits ? { limits: r.limits } : {}) })
+    type LinkRow = { as_person: boolean; id: string; name: string | null; made_by: string; made_at: Date; ends_at: Date | null; runs_as: Record<string, string> | null; limits: Limits | null }
+    const scopeOf = (r: LinkRow): Scope => ({ asPerson: r.as_person, id: r.id, ...(r.name ? { name: r.name } : {}), ...(r.runs_as ? { runsAs: r.runs_as } : {}), ...(r.limits ? { limits: r.limits } : {}) })
     const linkRow = async (id: unknown) => (typeof id === "string" && /^l_[A-Za-z0-9_-]{6,40}$/.test(id) ? db().one<LinkRow>("select * from links where id = $1 and (ends_at is null or ends_at > now())", [id]) : undefined)
     const newLink = async (by: string, o: { name?: string; ends?: Date; runsAs?: Record<string, string>; limits?: Limits | null }) => {
       const id = "l_" + randomBytes(12).toString("base64url")
@@ -1375,7 +1375,7 @@ export default plugin({
           const signedIn = all.filter((c) => c.link === l.id).length
           const keys = ((await signIns()?.keys({ link: l.id })) ?? []).length
           if (!l.name && !signedIn) continue
-          out.push({ id: l.id, name: l.name, madeBy: (await people()?.person(l.made_by))?.name ?? l.made_by, reaches: describeScope(scopeOf(l)), wide: !l.plugins && !l.tools && !l.read_only && !l.limits?.services, signedIn, keys })
+          out.push({ id: l.id, name: l.name, madeBy: (await people()?.person(l.made_by))?.name ?? l.made_by, reaches: describeScope(scopeOf(l)), wide: !l.limits?.services, signedIn, keys })
         }
         return out
       },

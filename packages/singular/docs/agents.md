@@ -72,7 +72,7 @@ sends, spends and deletes, for owners and admins; the call history adds the view
 
 The person signs in to the running app and allows the connection to use it as them. Their current role,
 shared plugins and record permissions apply to searches, calls and screens.
-Old grants keep their existing limits. Code changes go through the team’s GitHub repository.
+A pass narrows only by its limits (below); the old way of narrowing a link itself is gone (the changelog says how it carried over). Code changes go through the team’s GitHub repository.
 
 A named link for a machine can be made with `tools.agent.make_link({ name, days })`. Its address is
 `<address>/mcp/l/<id>`. The person using it signs in with their own account.
