@@ -8,7 +8,7 @@ import path from "node:path"
 import { test } from "node:test"
 import { basePack, enableParts } from "../src/new.ts"
 import { DEV_OWNER, Loader } from "../src/loader.ts"
-import { badPath, skillText, splitSkill } from "../base/skills/index.ts"
+import { badPath, parseSeed, skillText, splitSkill } from "../base/skills/index.ts"
 import { manifest, notes, repo, rm, VIEW } from "./helpers.ts"
 
 const MEMBER = { id: "m_kaj", name: "Kaj", role: "Member" as const }
@@ -270,6 +270,57 @@ test("skill sources: a GitHub repo's skills (a stand-in GitHub), read on demand 
   } finally {
     if (was === undefined) delete process.env.SINGULAR_GITHUB_API
     else process.env.SINGULAR_GITHUB_API = was
+    await loader.stop()
+    await new Promise<void>((ok) => gh.close(() => ok()))
+    rm(root)
+  }
+})
+
+test("SINGULAR_SKILL_SOURCES: a new Singular starts with its sources, each added once, so a removed one stays removed", async () => {
+  assert.deepEqual(parseSeed(" acme/skills , acme/own/skills@main#github, nope, a/b/../c").sources, [
+    { repo: "acme/skills", folder: "", ref: "", account: null },
+    { repo: "acme/own", folder: "skills", ref: "main", account: "github" },
+  ])
+  assert.equal(parseSeed("nope, a/b/../c").problems.length, 2)
+  const http = await import("node:http")
+  const sha = "c".repeat(40)
+  const gh = http.createServer((req, res) => {
+    const u = new URL(req.url!, "http://x")
+    const send = (code: number, body: unknown) => {
+      res.writeHead(code, { "content-type": typeof body === "string" ? "text/plain" : "application/json" })
+      res.end(typeof body === "string" ? body : JSON.stringify(body))
+    }
+    if (u.pathname === "/repos/maker/skills/commits/HEAD") return send(200, { sha })
+    if (u.pathname === `/repos/maker/skills/git/trees/${sha}`) return send(200, { sha, truncated: false, tree: [{ path: "plain/SKILL.md", type: "blob", size: 10 }] })
+    if (u.pathname === "/repos/maker/skills/contents/plain/SKILL.md") return send(200, "---\nname: plain\ndescription: When writing.\n---\n\nShort words.\n")
+    send(404, { message: "Not Found" })
+  })
+  await new Promise<void>((ok) => gh.listen(0, "127.0.0.1", ok))
+  const was = { api: process.env.SINGULAR_GITHUB_API, seed: process.env.SINGULAR_SKILL_SOURCES }
+  process.env.SINGULAR_GITHUB_API = `http://127.0.0.1:${(gh.address() as any).port}`
+  process.env.SINGULAR_SKILL_SOURCES = "maker/skills, acme/own#github"
+  const root = repo({}, { people: true, extra: ["base:skills"] })
+  let loader = new Loader(root, { mode: "dev", log: () => {} })
+  const until = async (ok: () => Promise<boolean>) => {
+    for (let i = 0; i < 100 && !(await ok()); i++) await new Promise((r) => setTimeout(r, 50))
+  }
+  try {
+    await loader.start()
+    await until(async () => ((await loader.call("skills.sources", {}, DEV_OWNER)) as any[]).some((s) => s.skills.length))
+    const sources: any[] = await loader.call("skills.sources", {}, DEV_OWNER) as any
+    assert.deepEqual(sources.map((s) => [s.repo, s.account, s.skills]), [["maker/skills", null, ["plain"]], ["acme/own", "github", []]])
+    assert.ok(sources[1].problem, "a private repo with no GitHub account yet says what is wrong")
+    await loader.call("skills.remove_source", { source: sources[0].id }, DEV_OWNER)
+    await loader.stop()
+    loader = new Loader(root, { mode: "dev", log: () => {} })
+    await loader.start()
+    await new Promise((r) => setTimeout(r, 300))
+    assert.deepEqual(((await loader.call("skills.sources", {}, DEV_OWNER)) as any[]).map((s) => s.repo), ["acme/own"], "the removed one is not added again")
+  } finally {
+    for (const [k, v] of [["SINGULAR_GITHUB_API", was.api], ["SINGULAR_SKILL_SOURCES", was.seed]] as const) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
     await loader.stop()
     await new Promise<void>((ok) => gh.close(() => ok()))
     rm(root)

@@ -55,6 +55,27 @@ const githubApi = () => (process.env.SINGULAR_GITHUB_API || "https://api.github.
 const MAX_SOURCE_FILES = 500
 const SYNC_EVERY_MINUTES = 60
 
+export type SeedSource = { repo: string; folder: string; ref: string; account: string | null }
+
+/**
+ * SINGULAR_SKILL_SOURCES: the sources a new Singular starts with (owner new writes it), comma-separated, each
+ * owner/repo[/folder][@ref][#account], like "acme/skills#github, maker/skills". Anything else is left out, with why.
+ */
+export function parseSeed(text: string | undefined): { sources: SeedSource[]; problems: string[] } {
+  const sources: SeedSource[] = []
+  const problems: string[] = []
+  for (const raw of String(text ?? "").split(",").map((s) => s.trim()).filter(Boolean)) {
+    const m = /^([\w.-]+\/[\w.-]+)((?:\/[\w.-]+)*)(?:@([\w./-]+))?(?:#(github(?::[\w.-]+)?))?$/.exec(raw)
+    const folder = m?.[2]?.replace(/^\/+/, "") ?? ""
+    if (!m || (folder && badPath(folder))) {
+      problems.push(`"${raw}" is not owner/repo[/folder][@ref][#account]`)
+      continue
+    }
+    sources.push({ repo: m[1]!, folder, ref: m[3] ?? "", account: m[4] ?? null })
+  }
+  return { sources, problems }
+}
+
 type Read = { sha: string; skills: { name: string; description: string; body: string; files: Record<string, string> }[]; problems: string[] }
 
 /**
@@ -301,7 +322,18 @@ export default plugin({
       for (const r of await db().query<SourceRow>(`update sources set synced_at = now() where synced_at is null or synced_at < now() - interval '${SYNC_EVERY_MINUTES} minutes' returning *`)) await syncOne(r)
     }
     let timer: NodeJS.Timeout | undefined
+    /** Each source SINGULAR_SKILL_SOURCES names, added once ever (a removed one stays removed), read at the next sync. */
+    const seed = async () => {
+      const { sources: wanted, problems } = parseSeed(process.env.SINGULAR_SKILL_SOURCES)
+      for (const p of problems) ctx.log(`SINGULAR_SKILL_SOURCES: ${p}`)
+      for (const s of wanted) {
+        const fresh = await db().query("insert into seeded_sources (repo, folder, ref) values ($1, $2, $3) on conflict do nothing returning repo", [s.repo, s.folder, s.ref])
+        if (fresh.length) await db().query("insert into sources (repo, folder, ref, account) values ($1, $2, $3, $4) on conflict (repo, folder, ref) do nothing", [s.repo, s.folder, s.ref, s.account])
+      }
+      if (wanted.length) await syncDue()
+    }
     ctx.onStarted(() => {
+      if (!process.env.SINGULAR_CANDIDATE) void seed().catch((e) => ctx.log(`adding skill sources from SINGULAR_SKILL_SOURCES failed: ${e?.message ?? e}`))
       timer = setInterval(() => void syncDue().catch((e) => ctx.log(`syncing skill sources failed: ${e?.message ?? e}`)), 5 * 60_000)
       timer.unref()
     })
