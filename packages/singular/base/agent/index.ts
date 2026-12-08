@@ -91,6 +91,16 @@ export type ConnectionApi = {
    */
   passChoices: (person: Person) => Promise<Choice[]>
   /**
+   * Run a saved program (base Triggers) to its end, as its person under the pass it was saved through, as a background
+   * run with this id: its tool calls are kept, so a try again makes again only the call that failed and those after.
+   * `ended`: its person or its pass is gone, and it will not run again.
+   */
+  runSaved: (o: SavedRun) => Promise<{ ok: true; result: unknown; logs: string[] } | { ok: false; error: { code: string; message: string; detail?: unknown }; logs: string[]; ended?: boolean }>
+  /** A saved program's run, as job(id) reads it. */
+  runOf: (id: string) => Promise<{ state: string; result?: unknown; error?: unknown; logs?: string[]; toolCalls: number; startedAt: string; endedAt?: string } | undefined>
+  /** What a call's pass reaches, to keep with a saved program: the pass's own scope, else the person's whole reach. */
+  scopeOf: (pass: Pass | undefined, via: string) => Scope
+  /**
    * Who a request's token (or key) is for, and what it reaches: an agent app's, a script's, or a client's (a phone,
    * a desktop, a station, a system). For the HTTP door and Live. `at` is the address it was sent to, for a device's
    * proof (DPoP).
@@ -100,6 +110,9 @@ export type ConnectionApi = {
   audit: () => Promise<{ id: string; name: string | null; madeBy: string; reaches: string; wide: boolean; signedIn: number; keys: number }[]>
 }
 
+
+/** A saved program's run: whose, through which pass, its code and what its webhook brought. */
+export type SavedRun = { run: string; saved: string; member: string; user?: boolean; link: string | null; scope: Scope; code: string; input: unknown }
 
 /** Who a request's token is for: the person (a member, a user, or a device), what its link or client reaches, how its calls count. */
 export type Who = { person: Person; scope: Scope; via: "person" | "agent"; client?: string; device?: { id: string; name: string; client: string; place: string | null } }
@@ -212,7 +225,7 @@ export default plugin({
         if (scope.id) return ((await signIns()?.connections(person.id)) ?? []).find((c) => c.link === scope.id)?.name ?? "An agent app"
         return scope.grant ? "An agent app" : "This machine's agent"
       }
-      return { ...(scope.grant?.key ? { id: scope.grant.id } : scope.id ? { id: scope.id } : {}), name: () => (name ??= look().catch(() => "An agent")) }
+      return { ...(scope.grant?.key ? { id: scope.grant.id } : scope.id ? { id: scope.id } : {}), name: () => (name ??= look().catch(() => "An agent")), scope }
     }
     const linkAddress = (id: string) => `${ctx.address()}/mcp/l/${id}`
 
@@ -886,6 +899,43 @@ export default plugin({
       await runLater(id)
       return { job: id, state: "running", message: serverText("server.agent.itRunsInTheBackgroundRead", { id }) }
     }
+    /**
+     * A background run's program, to its end, as the person under this scope: each tool call it made before comes back
+     * from its record, and each new one is written down as it is answered.
+     */
+    const perform = (r: RunRow, person: Person, scope: Scope, input?: unknown) => {
+      const id = r.id
+      const recorded = [...(r.calls ?? [])]
+      let at = 0
+      const keep = async (rec: Recorded) => {
+        if (halted) throw Object.assign(new Error("Singular is stopping: this run is picked up when it starts again."), { code: "not_running" })
+        await db().query("update runs set calls = calls || $2::jsonb where id = $1", [id, JSON.stringify([rec])])
+      }
+      return runCode(r.code, {
+        call: async (tool, input, answers) => {
+          const key = JSON.stringify(input ?? null)
+          const before = recorded[at]
+          if (before) {
+            at++
+            if (before.tool !== tool || before.input !== key) throw Object.assign(new Error(`Picked up after a restart, it called ${tool} where it called ${before.tool} before: it was stopped rather than call a tool twice.`), { code: "failed" })
+            if (before.error) throw Object.assign(new Error(before.error.message), before.error)
+            return before.value
+          }
+          at++
+          try {
+            const out = (await call(person, { tool, input, ...(answers ? { answers } : {}) }, r.link ?? "", scope, undefined, id)).out as any
+            const value = out?.result
+            await keep({ tool, input: key, value: value === undefined ? null : value })
+            return value
+          } catch (e: any) {
+            const error = { code: typeof e?.code === "string" ? e.code : "failed", message: String(e?.message ?? e), ...(e?.detail !== undefined ? { detail: e.detail } : {}) }
+            await keep({ tool, input: key, error })
+            throw Object.assign(new Error(error.message), error)
+          }
+        },
+        job: (jid) => jobOf(person, jid),
+      }, { ...LIMITS, ms: LIMITS.backgroundMs }, input)
+    }
     /** Run (or pick up) a background run to its end: each tool call it made before comes back from its record. */
     const goOn = async (id: string) => {
       if (halted || going.has(id)) return
@@ -896,7 +946,7 @@ export default plugin({
         // times, so one that stops Singular cannot stop it from starting.
         // Held by this box while it runs (renewed every 30 seconds): another box takes it up only once that stops.
         const r = await db().one<RunRow & { starts: number }>(
-          "update runs set starts = starts + 1, claimed_at = now() where id = $1 and state = 'running' and (claimed_at is null or claimed_at < now() - interval '2 minutes') returning *",
+          "update runs set starts = starts + 1, claimed_at = now() where id = $1 and state = 'running' and saved is null and (claimed_at is null or claimed_at < now() - interval '2 minutes') returning *",
           [id],
         )
         if (!r) return
@@ -911,36 +961,7 @@ export default plugin({
           await db().query("update runs set state = 'failed', error = $2::jsonb, ended_at = now() where id = $1", [id, JSON.stringify({ code: "not_allowed", message: serverText("server.agent.itsPersonIsNoLongerA") })])
           return
         }
-        const recorded = [...(r.calls ?? [])]
-        let at = 0
-        const keep = async (rec: Recorded) => {
-          if (halted) throw Object.assign(new Error("Singular is stopping: this run is picked up when it starts again."), { code: "not_running" })
-          await db().query("update runs set calls = calls || $2::jsonb where id = $1", [id, JSON.stringify([rec])])
-        }
-        const ran = await runCode(r.code, {
-          call: async (tool, input, answers) => {
-            const key = JSON.stringify(input ?? null)
-            const before = recorded[at]
-            if (before) {
-              at++
-              if (before.tool !== tool || before.input !== key) throw Object.assign(new Error(`Picked up after a restart, it called ${tool} where it called ${before.tool} before: it was stopped rather than call a tool twice.`), { code: "failed" })
-              if (before.error) throw Object.assign(new Error(before.error.message), before.error)
-              return before.value
-            }
-            at++
-            try {
-              const out = (await call(person, { tool, input, ...(answers ? { answers } : {}) }, r.link ?? "", r.scope, undefined, id)).out as any
-              const value = out?.result
-              await keep({ tool, input: key, value: value === undefined ? null : value })
-              return value
-            } catch (e: any) {
-              const error = { code: typeof e?.code === "string" ? e.code : "failed", message: String(e?.message ?? e), ...(e?.detail !== undefined ? { detail: e.detail } : {}) }
-              await keep({ tool, input: key, error })
-              throw Object.assign(new Error(error.message), error)
-            }
-          },
-          job: (jid) => jobOf(person, jid),
-        }, { ...LIMITS, ms: LIMITS.backgroundMs })
+        const ran = await perform(r, person, r.scope)
         if (halted) return
         await remember(person, r.scope, { tool: "background run", ok: ran.ok, ...(ran.ok ? {} : { error: ran.error }), started: new Date(r.made_at).getTime(), job: id })
         void tell("job.done", { job: id, state: ran.ok ? "done" : "failed", ...(ran.ok ? { result: ran.result ?? null } : { error: ran.error }) }, async (s) => s.member === r.member)
@@ -954,6 +975,51 @@ export default plugin({
         // Stopped mid-run: let go of it, so the next start takes it up at once.
         if (halted) await db().query("update runs set claimed_at = null where id = $1 and state = 'running'", [id]).catch(() => {})
         going.delete(id)
+      }
+    }
+    /**
+     * A saved program's run (base Triggers drives it: its clock, its retries): a background run with the trigger job's
+     * own id, as its person, under the pass it was saved through as that pass is now. Tried again after it failed, it
+     * keeps the calls answered before the first that failed and makes the rest again.
+     */
+    const runSaved = async (o: SavedRun): Promise<Awaited<ReturnType<ConnectionApi["runSaved"]>>> => {
+      if (halted) throw new Refusal("not_running", "Singular is stopping: the run is taken up again once it has started.")
+      const ended = (message: string) => ({ ok: false as const, ended: true, error: { code: "not_allowed", message }, logs: [] })
+      const person = o.user ? await users()?.person(o.member) : await people()?.person(o.member)
+      if (!person) return ended("Its person is no longer a member.")
+      let scope = o.scope
+      if (o.link?.startsWith("l_")) {
+        // Under the pass as it is now: a pass changed since applies, one that ended stops it.
+        const l = await linkRow(o.link)
+        if (!l) return ended("The pass it was saved through has ended.")
+        scope = scopeOf(l)
+      } else if (!(await liveGrant(person.id, scope))) return ended("The connection it was saved through has ended.")
+      await db().query("insert into runs (id, member, link, scope, code, saved, input) values ($1, $2, $3, $4::jsonb, $5, $6, $7::jsonb) on conflict (id) do nothing", [o.run, person.id, o.link, JSON.stringify(scope), o.code, o.saved, JSON.stringify(o.input ?? null)])
+      const had = await db().one<RunRow>("select * from runs where id = $1 and saved = $2", [o.run, o.saved])
+      if (!had) throw new Refusal("failed", `The run ${o.run} could not be kept.`)
+      if (had.state === "done") return { ok: true, result: had.answer, logs: had.logs ?? [] }
+      if (had.state === "failed") {
+        const calls = had.calls ?? []
+        const first = calls.findIndex((c) => c.error)
+        await db().query("update runs set state = 'running', error = null, ended_at = null, calls = $2::jsonb where id = $1", [o.run, JSON.stringify(first < 0 ? calls : calls.slice(0, first))])
+      }
+      const r = await db().one<RunRow>("update runs set starts = starts + 1, claimed_at = now(), scope = $2::jsonb where id = $1 and state = 'running' and (claimed_at is null or claimed_at < now() - interval '2 minutes') returning *", [o.run, JSON.stringify(scope)])
+      if (!r) throw new Refusal("failed", `The run ${o.run} is going already.`)
+      going.add(o.run)
+      const renew = setInterval(() => void db().query("update runs set claimed_at = now() where id = $1 and state = 'running'", [o.run]).catch(() => {}), 30_000)
+      renew.unref()
+      try {
+        const ran = await perform(r, person, scope, o.input ?? null)
+        if (halted) throw new Refusal("not_running", "Singular is stopping: the run is taken up again once it has started.")
+        if (ran.ok) await db().query("update runs set state = 'done', answer = $2::jsonb, logs = $3::jsonb, ended_at = now(), claimed_at = null where id = $1", [o.run, JSON.stringify(ran.result ?? null), JSON.stringify(ran.logs)])
+        else await db().query("update runs set state = 'failed', error = $2::jsonb, logs = $3::jsonb, ended_at = now(), claimed_at = null where id = $1", [o.run, JSON.stringify(ran.error), JSON.stringify(ran.logs)])
+        await remember(person, scope, { tool: "saved program", ok: ran.ok, ...(ran.ok ? {} : { error: ran.error }), started: new Date(r.made_at).getTime(), job: o.run })
+        void tell("job.done", { job: o.run, saved: o.saved, state: ran.ok ? "done" : "failed", ...(ran.ok ? { result: ran.result ?? null } : { error: ran.error }) }, async (s) => s.member === person.id)
+        return ran.ok ? { ok: true, result: ran.result ?? null, logs: ran.logs } : { ok: false, error: ran.error, logs: ran.logs }
+      } finally {
+        clearInterval(renew)
+        going.delete(o.run)
+        if (halted) await db().query("update runs set claimed_at = null where id = $1 and state = 'running'", [o.run]).catch(() => {})
       }
     }
     /** A background run goes on the shared queue (pg-boss): one box runs it, at once. */
@@ -979,7 +1045,7 @@ export default plugin({
     }
     /** Pick up every run that was going when a box stopped: sent to the queue again; the box that takes it claims it first. */
     const pickUp = async () => {
-      for (const r of await db().query<{ id: string }>("select id from runs where state = 'running' and (claimed_at is null or claimed_at < now() - interval '2 minutes') order by made_at")) await runLater(r.id)
+      for (const r of await db().query<{ id: string }>("select id from runs where state = 'running' and saved is null and (claimed_at is null or claimed_at < now() - interval '2 minutes') order by made_at")) await runLater(r.id)
     }
     // ---------- the sandbox, for plugins ----------
     // ctx.sandbox: a plugin runs a program it keeps with only the functions it gives it (base/agent/programs.ts).
@@ -1324,6 +1390,23 @@ export default plugin({
         await endFor(member)
         return { links: links.length }
       },
+      runSaved,
+      runOf: async (id) => {
+        const r = await db().one<RunRow>("select * from runs where id = $1", [String(id)])
+        if (!r) return undefined
+        return {
+          state: r.state,
+          ...(r.state === "done" ? { result: r.answer } : {}),
+          ...(r.state === "failed" ? { error: r.error } : {}),
+          ...(r.logs?.length ? { logs: r.logs } : {}),
+          toolCalls: (r.calls ?? []).length,
+          startedAt: new Date(r.made_at).toISOString(),
+          ...(r.ended_at ? { endedAt: new Date(r.ended_at).toISOString() } : {}),
+        }
+      },
+      // A call from the person's own browser reaches what they do; an agent's, what its pass reaches (never more:
+      // without one, no admin tools, as an agent app signed in with no link).
+      scopeOf: (pass, via) => (via === "person" && !pass ? WHOLE : ((pass?.scope as Scope | undefined) ?? {})),
       passes: async (member) =>
         (await db().query<LinkRow>("select * from links where made_by = $1 and name is not null and (ends_at is null or ends_at > now()) order by made_at", [member])).map((l) => ({ id: l.id, name: l.name!, runsAs: l.runs_as ?? {}, locks: l.limits?.logins ?? {} })),
       passChoices: (person) => passChoices(person),

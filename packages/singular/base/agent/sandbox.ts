@@ -83,7 +83,7 @@ function wrap(code: string, compiles: (src: string) => boolean): string {
 }
 
 /** Run it on this thread (what the worker thread does; also used where a thread cannot start). */
-export async function runHere(code: string, host: Host, limits = LIMITS, give?: Omit<Given, "fn" | "signal">): Promise<Ran> {
+export async function runHere(code: string, host: Host, limits = LIMITS, give?: Omit<Given, "fn" | "signal">, programInput?: unknown): Promise<Ran> {
   const logs: string[] = []
   if (give && !give.functions.every(fnNameOk)) return { ok: false, error: { code: "bad_input", message: `A function's name must be a plain name, like fetch or add: ${give.functions.filter((n) => !fnNameOk(n)).join(", ")}.` }, logs }
   if (typeof code !== "string" || !code.trim()) return { ok: false, error: { code: "bad_input", message: 'Send code: an async function, like async () => tools.notes.list().' }, logs }
@@ -172,8 +172,10 @@ export async function runHere(code: string, host: Host, limits = LIMITS, give?: 
       ;(r.error ?? r.value).dispose()
       return ok
     }
-    // A plugin's program is called with its input (a row, say): async (row) => { … }.
-    const input = give ? `JSON.parse(${JSON.stringify(JSON.stringify(give.input ?? null))})` : ""
+    // A plugin's program is called with its input (a row, say): async (row) => { … }; a saved program with what its
+    // webhook brought, also as the global `input`.
+    const input = give ? `JSON.parse(${JSON.stringify(JSON.stringify(give.input ?? null))})` : programInput !== undefined ? "globalThis.input" : ""
+    if (!give && programInput !== undefined) vm.unwrapResult(vm.evalCode(`globalThis.input = JSON.parse(${JSON.stringify(JSON.stringify(programInput))})`, "input.js")).dispose()
     const program = `(async () => { const f = ${wrap(code, compiles)}; const v = typeof f === "function" ? await f(${input}) : await f; return JSON.stringify(v === undefined ? null : v) })()`
     const started = vm.evalCode(program, "program.js")
     if (started.error) return { ok: false, error: errorOf(take(started.error)), logs }
@@ -235,8 +237,8 @@ function errorOf(e: any): { code: string; message: string; detail?: unknown } {
  * engine cannot stop in time is ended from outside (the thread is terminated). Tool calls come back here, where every
  * guard runs as before.
  */
-export async function runCode(code: string, host: Host, limits = LIMITS): Promise<Ran> {
-  return onThread(code, host, limits)
+export async function runCode(code: string, host: Host, limits = LIMITS, input?: unknown): Promise<Ran> {
+  return onThread(code, host, limits, undefined, input)
 }
 
 /**
@@ -250,14 +252,14 @@ const refuse = async () => {
   throw new Error("Not here.")
 }
 
-async function onThread(code: string, host: Host, limits: typeof LIMITS, give?: Given): Promise<Ran> {
+async function onThread(code: string, host: Host, limits: typeof LIMITS, give?: Given, input?: unknown): Promise<Ran> {
   const plain = give ? { functions: give.functions, input: give.input } : undefined
   if (give?.signal?.aborted) return { ok: false, error: { code: "stopped", message: "It was stopped." }, logs: [] }
   let worker: Worker
   try {
-    worker = new Worker(new URL("./sandbox-thread.js", import.meta.url), { workerData: { code, limits, give: plain }, resourceLimits: { maxOldGenerationSizeMb: Math.max(64, Math.ceil((limits.memory * 2) / 1024 / 1024)), stackSizeMb: 4 } })
+    worker = new Worker(new URL("./sandbox-thread.js", import.meta.url), { workerData: { code, limits, give: plain, ...(input !== undefined ? { input } : {}) }, resourceLimits: { maxOldGenerationSizeMb: Math.max(64, Math.ceil((limits.memory * 2) / 1024 / 1024)), stackSizeMb: 4 } })
   } catch {
-    return runHere(code, host, limits, plain)
+    return runHere(code, host, limits, plain, input)
   }
   return new Promise<Ran>((resolve) => {
     let done = false
