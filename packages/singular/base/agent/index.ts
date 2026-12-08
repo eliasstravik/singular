@@ -47,8 +47,8 @@ const LIMITS_INPUT: Schema = {
   additionalProperties: false,
   description: 'What the pass is limited to (pass_choices lists what can be picked). Left out: all you reach.',
   properties: {
-    services: { type: "array", items: { type: "string" }, description: 'Only these services: a plugin\'s name, or an added service as services.<name>, like ["services.gmail", "notes"].' },
-    logins: { type: "object", additionalProperties: true, description: 'Per account, the one login its calls use (a lock: the agent cannot pick another), by label or id, like { "gmail": "work" }.' },
+    services: { type: "array", items: { type: "string" }, description: 'Only these services: a plugin\'s name, or an added service as services.<name>, like ["services.mail", "notes"].' },
+    logins: { type: "object", additionalProperties: true, description: 'Per account, the one login its calls use (a lock: the agent cannot pick another), by label or id, like { "mail": "work" }.' },
     viewOnly: { type: "array", items: { type: "string" }, description: "Services it only views." },
   },
 }

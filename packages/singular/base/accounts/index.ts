@@ -84,7 +84,7 @@ export type AddInput = {
   scope?: string
   authorize?: string
   token?: string
-  /** Other account names whose app entry this one may use (Gmail, Calendar and Drive share one Google app entry). */
+  /** Other account names whose app entry this one may use (several APIs of one provider that sign in at the same place share one app entry). */
   shareWith?: string[]
 }
 
@@ -369,8 +369,8 @@ export default plugin({
       const rs = await db().query<{ id: string }>("select id from accounts where (name = $1 or name = any($4::text[])) and kind = 'app' and id <> $2 and (for_member = '' or for_member = $3) order by (name = $1) desc, for_member desc, label", [name, id, forMember, family])
       return rs.map((r) => r.id)
     }
-    /** The other names whose app entry this name's accounts share: what Services says (Gmail, Calendar, Drive). */
-    const familyOf = (name: string): string[] => ctx.need<{ familyOf: (name: string) => string[] }>("services")?.familyOf(name) ?? []
+    /** The other names whose app entry this name's accounts share: what Services says (services that sign in at the same place). */
+    const familyOf = async (name: string): Promise<string[]> => (await ctx.need<{ familyOf: (name: string) => Promise<string[]> }>("services")?.familyOf(name)) ?? []
 
     /** A request with one record's key (a handle), through the vault, written down as one use. */
     const sendAs = async (p: PluginInfo, handle: string, url: string, init: { method?: string; headers?: Record<string, string>; body?: string }, person?: Person, via?: Via, trigger?: string, pass?: Pass) => {
@@ -510,7 +510,7 @@ export default plugin({
     const allow = Array.isArray(i.addresses) && i.addresses.length ? i.addresses.map((a: unknown) => String(a).toLowerCase().trim()).filter(Boolean) : [hostOf(service.href)]
     for (const a of allow) if (!/^[a-z0-9.-]+(:\d{1,5})?$/.test(a)) throw new Refusal("bad_input", `"${a}" is not an address a key may go to: a host, or host:port.`)
     const id = "acct_" + randomBytes(12).toString("base64url")
-    const link = await vault().link({ handle: id, kind: i.kind, title, service: service.href, allow, header: i.header, scope: i.scope, authorize: i.authorize, token: i.token, clients: await sharesAppWith(i.kind, name, forMember, id, [...(i.shareWith ?? []), ...familyOf(name)]), mark: business(), address: ctx.address() })
+    const link = await vault().link({ handle: id, kind: i.kind, title, service: service.href, allow, header: i.header, scope: i.scope, authorize: i.authorize, token: i.token, clients: await sharesAppWith(i.kind, name, forMember, id, [...(i.shareWith ?? []), ...(await familyOf(name))]), mark: business(), address: ctx.address() })
     await db().query("insert into accounts (id, name, title, kind, for_member, service, allow, made_by, label) values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)", [id, name, title, i.kind, forMember, service.href, JSON.stringify(allow), person.id, label])
     await remember([name])
     return { id, name, title, ...(label ? { label } : {}), link: link.link, endsAt: link.endsAt, message: `Open this link in your browser to sign in to ${title}. It works once, for ${LINK_MINUTES} minutes. Plugins name it as "${name}"${label ? `; a call picks this one as "${label}"` : ""}.` }
@@ -595,7 +595,7 @@ export default plugin({
         const r = await row(i.id)
         if (!r || (r.for_member && r.for_member !== tc.person.id && !isAdmin(tc.person))) throw new Refusal("bad_input", "There is no such account.")
         if (r.for_member ? r.for_member !== tc.person.id : !isAdmin(tc.person)) throw new Refusal("not_allowed", r.for_member ? `Only ${await nameOf(r.for_member)} signs in to their own account.` : "Only owners and admins sign in to an account for everyone.")
-        const link = await vault().link({ handle: r.id, kind: r.kind, title: r.title, service: r.service, allow: r.allow, clients: await sharesAppWith(r.kind, r.name, r.for_member, r.id, familyOf(r.name)), mark: business(), address: ctx.address() })
+        const link = await vault().link({ handle: r.id, kind: r.kind, title: r.title, service: r.service, allow: r.allow, clients: await sharesAppWith(r.kind, r.name, r.for_member, r.id, await familyOf(r.name)), mark: business(), address: ctx.address() })
         return { id: r.id, link: link.link, endsAt: link.endsAt, message: `Open this link in your browser to sign in to ${r.title} again. It works once, for ${LINK_MINUTES} minutes.` }
       },
     })

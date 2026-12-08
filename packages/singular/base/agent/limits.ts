@@ -7,10 +7,10 @@ import { Refusal } from "../../src/types.ts"
 export type Limits = {
   /**
    * Only these services, by key: a plugin's name ("notes", "skills") or an added service as "services.<name>"
-   * ("services.gmail"). Left out: every service the person reaches.
+   * ("services.mail"). Left out: every service the person reaches.
    */
   services?: string[]
-  /** Per account (by its name: "gmail", "google"), the one login its calls use, by the login's id. A lock. */
+  /** Per account (by its name: "mail"), the one login its calls use, by the login's id. A lock. */
   logins?: Record<string, string>
   /** Services this pass only views (their View tools). */
   viewOnly?: string[]
@@ -66,7 +66,7 @@ export function limitsFrom(input: unknown, choices: Choice[]): Limits | null {
   const keys = new Map(choices.map((c) => [c.key, c]))
   const strings = (v: unknown, field: string) => {
     if (v === undefined || v === null) return undefined
-    if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) throw new Refusal("bad_input", `limits.${field} is a list of services, like ["services.gmail", "notes"].`)
+    if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) throw new Refusal("bad_input", `limits.${field} is a list of services, like ["services.mail", "notes"].`)
     const out = [...new Set(v.map((x) => String(x).trim()).filter(Boolean))]
     const unknown = out.filter((x) => !keys.has(x))
     if (unknown.length) throw new Refusal("bad_input", `limits.${field} names ${list(unknown)}, which you cannot pick. You can pick: ${list([...keys.keys()])}.`, { choices: [...keys.keys()] })
@@ -80,7 +80,7 @@ export function limitsFrom(input: unknown, choices: Choice[]): Limits | null {
   }
   let logins: Record<string, string> | undefined
   if (i.logins !== undefined && i.logins !== null) {
-    if (typeof i.logins !== "object" || Array.isArray(i.logins)) throw new Refusal("bad_input", 'limits.logins is { account: login }, like { "gmail": "work" } (a label or a login\'s id).')
+    if (typeof i.logins !== "object" || Array.isArray(i.logins)) throw new Refusal("bad_input", 'limits.logins is { account: login }, like { "mail": "work" } (a label or a login\'s id).')
     logins = {}
     const reached = choices.filter((c) => !services || services.includes(c.key))
     for (const [name, v] of Object.entries(i.logins as Record<string, unknown>)) {

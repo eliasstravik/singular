@@ -1,5 +1,6 @@
 // Services: an outside service added at runtime, with no file in the repo. A tool server (its own sign-in, the
-// business's app entry, or a key, found by asking it), an API description with a key, and the catalog. Its tools show
+// business's app entry, or a key, found by asking it), an API description with a key, and a GraphQL API: the base names
+// no outside service, so each is added by its address. Its tools show
 // to the people who hold one of its accounts, labelled when several, and go through the vault. Real mode, with the
 // vault in the same process and stand-in services on 127.0.0.1.
 import assert from "node:assert/strict"
@@ -9,9 +10,8 @@ import os from "node:os"
 import path from "node:path"
 import { test } from "node:test"
 import { codeAt, stepNow } from "../base/members/secrets.ts"
-import { CATALOG, entry, familyOf } from "../base/services/catalog.ts"
 import { serve } from "../src/dev.ts"
-import { Loader } from "../src/loader.ts"
+import { DEV_OWNER, Loader } from "../src/loader.ts"
 import { enableParts } from "../src/new.ts"
 import { startVault, vaultClient } from "../src/vault.ts"
 import { Browser, repo, rm } from "./helpers.ts"
@@ -434,6 +434,12 @@ test("an API that signs in with the business's app entry: the addresses given, t
     assert.equal(go.status, 303, go.text)
     assert.match(go.location, /client_id=acme-app/)
     assert.match((await p2.go((await p2.go(go.location)).location.replace(/^http:\/\/[^/]+/, ""))).text, /Projects is connected/)
+    // Another API that signs in at the same place shares the app entry by itself, with no appFrom.
+    const same = await b.call("services.add", { graphql: `${api.url}/graphql`, title: "Boards", authorize: `${api.url}/oauth/authorize`, token: `${api.url}/oauth/token` })
+    assert.ok(same.ok, same.message)
+    const straight2 = await new Browser(a.server.address).go(same.result.link)
+    assert.equal(straight2.status, 303, straight2.text)
+    assert.match(straight2.location, /client_id=acme-app/)
     await b.call("services.list")
     assert.deepEqual(names(loader).filter((x) => x.startsWith("services.projects_")), ["services.projects_project", "services.projects_project_create", "services.projects_project_delete", "services.projects_projects"])
     assert.ok((await b.call("services.projects_projects")).ok)
@@ -516,68 +522,33 @@ test("a GraphQL API with a key: one tool per query and mutation, what each does,
   }
 })
 
-test("the catalog: one pick, the right way to sign in, its tools at once; Google's share one app entry; Gmail sends plain words", async () => {
+test("no catalog: the base names no outside service; one added from the old catalog keeps the tools it was given", async () => {
   const v = await vault()
   const root = repo({}, { people: true, services: true })
   let a: Awaited<ReturnType<typeof app>> | undefined
   try {
     a = await app(root)
-    const { b, loader, member } = a
+    const { b, loader } = a
     const list = (await b.call("services.list")).result
-    for (const id of ["gmail", "calendar", "drive", "slack", "github", "linear", "notion"]) assert.ok(list.catalog.some((c: any) => c.id === id), id)
-    // Gmail: the business's own Google app entry, asked once for every Google service; its tools are written here.
-    const gmail = await b.call("services.add", { catalog: "gmail", label: "work" })
-    assert.ok(gmail.ok, gmail.message)
-    assert.equal(gmail.result.kind, "app")
-    assert.match(gmail.result.message, /console\.cloud\.google\.com/)
-    const tools = names(loader).filter((t) => t.startsWith("services.gmail_"))
-    assert.ok(tools.includes("services.gmail_send_email") && tools.includes("services.gmail_list_messages"), tools.join(" "))
-    const does = Object.fromEntries(loader.tools().filter((t) => t.name.startsWith("services.gmail_")).map((t) => [t.name.slice(15), t.does]))
-    assert.equal(does.send_email, "Send")
-    assert.equal(does.list_messages, "View")
-    assert.equal(does.trash_message, "Delete")
-    assert.ok(!loader.tools().some((t) => t.name.startsWith("services.gmail_") && t.guessed), "every catalog tool says what it does")
-    // Not signed in yet: a call says where to sign in.
-    const early = await b.call("services.gmail_list_labels")
-    assert.equal(early.error, "needs_sign_in")
-    // Calendar shares Gmail's app entry: the vault is told so.
-    assert.deepEqual(familyOf("calendar").sort(), ["drive", "gmail"])
-    const cal = await b.call("services.add", { catalog: "calendar", label: "work" })
-    assert.ok(cal.ok, cal.message)
-    // A key service: its header is the catalog's.
-    const brave = await b.call("services.add", { catalog: "brave" })
-    assert.equal(brave.result.kind, "key")
-    assert.ok(names(loader).includes("services.brave_web_search"))
-    // Only some ways for each; and a member's catalog pick is their own.
-    assert.equal((await b.call("services.add", { catalog: "notion", kind: "key" })).error, "bad_input")
-    assert.equal((await b.call("services.add", { catalog: "nope" })).error, "bad_input")
-    const m = await member("maja@acme.example")
-    // The owner's Gmail is for everyone: a member sees its tools too, and is told it is not signed in yet.
-    assert.equal((await m.call("services.gmail_list_labels")).error, "needs_sign_in")
-    const mine = await m.call("services.add", { catalog: "github", for: "me" })
-    assert.ok(mine.ok, mine.message)
-    assert.equal(mine.result.kind, "key")
-    assert.ok(!(await b.call("services.list")).result.services.find((s: any) => s.name === "github").tools.length, "the owner holds no GitHub account: its tools are not theirs")
+    assert.equal(list.catalog, undefined)
+    const refused = await b.call("services.add", { catalog: "mail" })
+    assert.equal(refused.error, "bad_input")
+    // A row from an earlier version's catalog: an API with no description of its own, its tools kept with it.
+    const db = (loader as any).toolCtx((loader as any).entries.get("services"), DEV_OWNER, {}).db
+    const tools = { base: "https://api.example.com", tools: [{ name: "list_things", remote: "list_things", about: "Every thing.", does: "View", input: { type: "object", properties: {} }, method: "GET", path: "/things" }] }
+    await db.query("insert into services (name, title, catalog, way, address, tools, made_by) values ('old', 'Old', 'old', 'api', 'https://api.example.com', $1::jsonb, 'someone')", [JSON.stringify(tools)])
+    const r = await b.call("services.refresh", { name: "old" })
+    assert.ok(r.ok, r.message)
+    assert.deepEqual(r.result.tools, ["services.old_list_things"])
+    assert.equal(r.result.problem, undefined)
+    // The base's own files name no service it once had ready.
+    const src = fs.readdirSync(path.join(import.meta.dirname, "..", "base", "services")).filter((f) => /\.(ts|json)$/.test(f)).map((f) => fs.readFileSync(path.join(import.meta.dirname, "..", "base", "services", f), "utf8")).join("\n")
+    for (const word of ["gmail", "googleapis", "slack.com", "github.com", "linear.app", "notion", "stripe", "apify", "brave"]) assert.ok(!src.toLowerCase().includes(word), word)
   } finally {
     await a?.server.close()
     await a?.loader.stop()
     await v.close()
     rm(root)
-  }
-})
-
-test("Gmail's send takes plain words and makes the message; every catalog API names its tools once", () => {
-  const send = entry("gmail")!.extra!.send_email!.make({ to: ["anna@acme.example"], subject: "Hej då", text: "Vi ses." })
-  assert.equal(send.path, "/gmail/v1/users/me/messages/send")
-  const raw = Buffer.from((send.body as any).raw, "base64url").toString("utf8")
-  assert.match(raw, /^To: anna@acme\.example\r\n/)
-  assert.match(raw, /Subject: =\?UTF-8\?B\?/)
-  assert.equal(Buffer.from(raw.split("\r\n\r\n")[1]!, "base64").toString("utf8"), "Vi ses.")
-  for (const e of CATALOG) {
-    assert.match(e.id, /^[a-z][a-z0-9]{0,29}$/)
-    assert.ok(e.kinds.length && (!e.kinds.includes("app") || e.app), e.id)
-    assert.ok(/^https:\/\//.test(e.address) && /^https:\/\//.test(e.from), e.id)
-    assert.equal(!!e.spec, e.way === "api", e.id)
   }
 })
 

@@ -322,7 +322,7 @@ export type CallOpts = {
   link?: PrivateLink
   /** Which login of an account the call uses by default, by its label: { google: "work" }. */
   as?: RunsAs
-  /** A pass's locked logins, by the login's id: { gmail: "acc_…" }. The call uses only that one and may not pick another. */
+  /** A pass's locked logins, by the login's id: { mail: "acc_…" }. The call uses only that one and may not pick another. */
   lock?: RunsAs
   answers?: Answers
   pass?: Pass

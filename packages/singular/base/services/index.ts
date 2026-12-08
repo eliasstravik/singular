@@ -1,17 +1,16 @@
 // Services: an outside service added at runtime, with no file in the repo. An owner or admin adds one for everyone,
-// a member for themselves: from the catalog (one pick, one sign-in) or by its address (a tool server, an API's
-// description, or a GraphQL API). An API signs in with a key, or with the business's own app entry at the service (its
+// a member for themselves, by its address (a tool server, an API's description, or a GraphQL API). The base names no
+// outside service: the owner gives the address, or adds a plugin of their own that wraps one. An API signs in with a key, or with the business's own app entry at the service (its
 // sign-in and token addresses given here, kept for every further account of it; the vault renews its sign-in). Its sign-ins are Accounts' records named like the service, each for everyone or one member, labelled
-// when there are several ("gmail:work"); the vault holds every key. Its tools are services.<name>_<tool>: read once
+// when there are several ("books:work"); the vault holds every key. Its tools are services.<name>_<tool>: read once
 // someone signs in (and kept, so they stay while the service does not answer), shown only to the people who hold one
 // of its accounts, and every call goes through the vault as the person calling.
 import { brand } from "../../src/brand.ts"
 import { type Db, type Does, DOES, type Person, plugin, type PluginInfo, Refusal, type Schema, type ToolDef } from "../../src/index.ts"
 import { hostOf, type Kind, KINDS, LINK_MINUTES } from "../../src/keys.ts"
 import type { AccountsApi } from "../accounts/index.ts"
-import { callApi, type Listed, readApi, ToolServer, toolsOfSpec } from "../accounts/wraps.ts"
+import { callApi, type Listed, readApi, ToolServer } from "../accounts/wraps.ts"
 import { vaultClient } from "../../src/vault.ts"
-import { CATALOG, type CatalogEntry, entry, familyOf } from "./catalog.ts"
 import { callGraphql, INTROSPECTION, toolsOfGraphql } from "./graphql.ts"
 
 /** Where an API signs in with the business's own app entry, and the rights it asks for. */
@@ -73,19 +72,11 @@ export default plugin({
       servers.delete(name)
     }
 
-    /** What an answer of 200 that says it failed (Slack's { ok: false }) reads as. */
-    const failed = (s: Row, v: unknown) => {
-      const f = entry(s.catalog)?.okField
-      if (f && v && typeof v === "object" && (v as any)[f] === false) throw new Refusal("failed", `${s.title} said: ${(v as any).error ?? "it failed"}.`)
-      return v
-    }
-
     const register = (s: Row) => {
       unregister(s.name)
       const listed = s.tools?.tools ?? []
       const base = s.tools?.base ?? ""
       const own = new Set<string>()
-      const cat = entry(s.catalog)
       const add = (tool: string, def: ToolDef) => {
         const full = `${s.name}_${tool}`.slice(0, 90)
         if (own.has(full)) return
@@ -113,43 +104,13 @@ export default plugin({
           input,
           run: async (given, tc) => {
             const { handle, input } = await pick(given, asField, tc)
-            if (s.way === "server") return failed(s, await new ToolServer(s.address, through(tc)).call(handle, t.remote, input))
+            if (s.way === "server") return new ToolServer(s.address, through(tc)).call(handle, t.remote, input)
             if (s.way === "graphql") return callGraphql(s.address, t, input as Record<string, any>, handle, through(tc))
-            return failed(s, await callApi(base, t, input as Record<string, any>, handle, through(tc)))
-          },
-        })
-      }
-      // A catalog entry's own tools, made in code: they need no listing.
-      for (const [tool, x] of Object.entries(cat?.extra ?? {})) {
-        const { input, asField } = withAs(x.input)
-        add(tool, {
-          does: x.does,
-          about: `${x.about} (${s.title})`,
-          input,
-          run: async (given, tc) => {
-            const { handle, input } = await pick(given, asField, tc)
-            const m = x.make(input as Record<string, any>)
-            const url = s.address.replace(/\/$/, "") + m.path
-            const r = await through(tc)(handle, url, { method: m.method, headers: { accept: "application/json", ...(m.body !== undefined ? { "content-type": "application/json" } : {}) }, ...(m.body !== undefined ? { body: Buffer.from(JSON.stringify(m.body)).toString("base64") } : {}) })
-            const text = await r.text()
-            if (r.status >= 300) throw new Refusal("failed", `${new URL(url).host} answered ${r.status}: ${text.slice(0, 500)}`)
-            try {
-              return failed(s, JSON.parse(text))
-            } catch (e) {
-              if (e instanceof Refusal) throw e
-              return text
-            }
+            return callApi(base, t, input as Record<string, any>, handle, through(tc))
           },
         })
       }
       made.set(s.name, own)
-    }
-
-    /** The labels a catalog entry's description sets on its own calls. */
-    const specLabels = (cat: CatalogEntry | undefined): Record<string, Does> => {
-      const out: Record<string, Does> = {}
-      for (const item of Object.values(cat?.spec?.paths ?? {})) for (const o of Object.values<any>(item)) if (o?.operationId && o["x-does"]) out[o.operationId] = o["x-does"]
-      return out
     }
 
     /**
@@ -159,46 +120,42 @@ export default plugin({
     const refresh = async (name: string): Promise<Row | undefined> => {
       const s = await row(name)
       if (!s) return undefined
-      const cat = entry(s.catalog)
       const all = (await accounts().records()).filter((r) => r.name === name && r.state === "connected").sort((a, b) => (a.forMember === "" ? -1 : 0) - (b.forMember === "" ? -1 : 0))
       const lister = all[0]
       const send = (handle: string, url: string, init: { method?: string; headers?: Record<string, string>; body?: string }) => accounts().send(handle, url, init, { plugin: me() })
       try {
         let listed: Listed[]
         let base = ""
-        if (cat?.spec) {
-          listed = toolsOfSpec(cat.spec, { labels: specLabels(cat) })
-          base = s.address
+        // No account signed in yet, or an API with no description to read (one added from the old catalog of
+        // earlier versions): it keeps the tools it was given.
+        if (!lister || (s.way === "api" && !s.api)) {
+          register(s)
+          return s
+        }
+        if (s.way === "server") {
+          let server = servers.get(name)
+          if (!server) servers.set(name, (server = new ToolServer(s.address, send)))
+          listed = await server.list(lister.id, { labels: s.labels })
+        } else if (s.way === "graphql") {
+          // The API describes itself (introspection), asked with the account's key.
+          const r = await send(lister.id, s.address, { method: "POST", headers: { accept: "application/json", "content-type": "application/json" }, body: Buffer.from(JSON.stringify({ query: INTROSPECTION, operationName: "Describe" })).toString("base64") })
+          const text = await r.text()
+          let j: any
+          try {
+            j = JSON.parse(text)
+          } catch {
+            throw new Error(`${new URL(s.address).host} answered ${r.status}, not in JSON`)
+          }
+          if (!r.ok && !j?.data) throw new Error(`${new URL(s.address).host} answered ${r.status}${j?.errors?.[0]?.message ? `: ${j.errors[0].message}` : ""}`)
+          listed = toolsOfGraphql(j, s.labels)
         } else {
-          if (!lister) {
-            register(s)
-            return s
-          }
-          if (s.way === "server") {
-            let server = servers.get(name)
-            if (!server) servers.set(name, (server = new ToolServer(s.address, send)))
-            listed = await server.list(lister.id, { labels: s.labels })
-          } else if (s.way === "graphql") {
-            // The API describes itself (introspection), asked with the account's key.
-            const r = await send(lister.id, s.address, { method: "POST", headers: { accept: "application/json", "content-type": "application/json" }, body: Buffer.from(JSON.stringify({ query: INTROSPECTION, operationName: "Describe" })).toString("base64") })
-            const text = await r.text()
-            let j: any
-            try {
-              j = JSON.parse(text)
-            } catch {
-              throw new Error(`${new URL(s.address).host} answered ${r.status}, not in JSON`)
-            }
-            if (!r.ok && !j?.data) throw new Error(`${new URL(s.address).host} answered ${r.status}${j?.errors?.[0]?.message ? `: ${j.errors[0].message}` : ""}`)
-            listed = toolsOfGraphql(j, s.labels)
-          } else {
-            const api = await readApi("", { account: name, api: s.api!, base: s.address || undefined }, async (url) => {
-              const r = await send(lister.id, url, { method: "GET", headers: { accept: "application/json" } })
-              if (!r.ok) throw new Error(`${new URL(url).host} answered ${r.status}`)
-              return r.text()
-            })
-            listed = api.tools
-            base = api.base
-          }
+          const api = await readApi("", { account: name, api: s.api!, base: s.address || undefined }, async (url) => {
+            const r = await send(lister.id, url, { method: "GET", headers: { accept: "application/json" } })
+            if (!r.ok) throw new Error(`${new URL(url).host} answered ${r.status}`)
+            return r.text()
+          })
+          listed = api.tools
+          base = api.base
         }
         await db().query("update services set tools = $2::jsonb, listed_at = now(), problem = null where name = $1", [name, JSON.stringify({ base, tools: listed })])
       } catch (e: any) {
@@ -230,11 +187,23 @@ export default plugin({
       for (const s of await rows()) register(s)
       // Read the tools again in the background: a tool server may have new ones.
       void (async () => {
-        for (const s of await rows()) if (!entry(s.catalog)?.spec) await refresh(s.name).catch(() => undefined)
+        for (const s of await rows()) await refresh(s.name).catch(() => undefined)
       })()
     })
 
-    ctx.provide("services", { familyOf: (name: string) => familyOf(name) })
+    /**
+     * The other services that sign in at the same place with the business's own app entry (one sign-in and token
+     * address, like several APIs of one provider): their accounts lend theirs, so it is typed once. The vault checks
+     * the place again before it lends one.
+     */
+    const at = (a?: string) => a?.split("?")[0]
+    const familyOf = async (name: string): Promise<string[]> => {
+      const all = await rows()
+      const me = all.find((s) => s.name === name)?.sign_in
+      if (!me) return []
+      return all.filter((s) => s.name !== name && s.sign_in && s.sign_in.token === me.token && at(s.sign_in.authorize) === at(me.authorize)).map((s) => s.name)
+    }
+    ctx.provide("services", { familyOf })
 
     // ---------- what people see and do ----------
 
@@ -271,11 +240,9 @@ export default plugin({
 
     const view = (s: Row, recs: Awaited<ReturnType<AccountsApi["records"]>>, p: Person) => {
       const own = recs.filter((r) => r.name === s.name && (r.forMember === "" || r.forMember === p.id || isAdmin(p)))
-      const cat = entry(s.catalog)
       return {
         name: s.name,
         title: s.title,
-        ...(cat ? { catalog: cat.id } : {}),
         way: s.way,
         address: s.address,
         tools: (made.get(s.name)?.size ?? 0) > 0 && sees(s.name, p) ? [...made.get(s.name)!].map((t) => `services.${t}`) : [],
@@ -286,7 +253,7 @@ export default plugin({
 
     ctx.tool("list", {
       does: "View",
-      about: "The services added here (each one's accounts, whether they are signed in, and its tools you can call), and the catalog of ready ones to add.",
+      about: "The services added here: each one's accounts, whether they are signed in, and its tools you can call.",
       run: async (_i, tc) => {
         may(tc.person)
         await accounts().sync()
@@ -294,24 +261,22 @@ export default plugin({
         const recs = await accounts().records()
         const all = await rows()
         const services = all.filter((s) => isAdmin(tc.person) || holders.get(s.name)?.has("") || holders.get(s.name)?.has(tc.person.id)).map((s) => view(s, recs, tc.person))
-        const catalog = CATALOG.map((e) => ({ id: e.id, title: e.title, about: e.about, ways: e.kinds, from: e.from, added: all.some((s) => s.name === e.id) }))
-        return { services, catalog, mayAddForEveryone: isAdmin(tc.person), minutes: LINK_MINUTES }
+        return { services, mayAddForEveryone: isAdmin(tc.person), minutes: LINK_MINUTES }
       },
     })
 
     ctx.tool("add", {
       does: "Edit",
-      activity: (i: any, r: any) => `added the service ${r?.title ?? i.title ?? i.catalog}${i.for === "me" ? " for themselves" : ""}`,
+      activity: (i: any, r: any) => `added the service ${r?.title ?? i.title ?? i.server ?? i.api ?? i.graphql}${i.for === "me" ? " for themselves" : ""}`,
       about:
-        "Add an outside service and get its sign-in link, for the person to open in the browser (single use, 30 minutes): never ask for a key in the chat. Pick one from the catalog (catalog: gmail, calendar, drive, slack, github, linear, notion, stripe, apify, brave), or give a tool server's address (server), an API description's address (api) or a GraphQL API's address (graphql). An API signs in with a key, or with the business's own app entry there: give its sign-in and token addresses (authorize, token) and the rights to ask for (scope); the app entry's ID and secret are typed on the vault's page, or taken from another service's (appFrom). A second account of a service it has already: give it a label (work, personal). Owners and admins add for everyone; anyone adds their own with for: me. Its tools are then services.<name>_<tool>.",
+        "Add an outside service and get its sign-in link, for the person to open in the browser (single use, 30 minutes): never ask for a key in the chat. Give a tool server's address (server), an API description's address (api) or a GraphQL API's address (graphql). An API signs in with a key, or with the business's own app entry there: give its sign-in and token addresses (authorize, token) and the rights to ask for (scope); the app entry's ID and secret are typed on the vault's page, or taken from another service's (appFrom). A second account of a service it has already: give it a label (work, personal). Owners and admins add for everyone; anyone adds their own with for: me. Its tools are then services.<name>_<tool>.",
       input: {
         type: "object",
         properties: {
-          catalog: { type: "string", description: "A ready service, by its id: services.list names them." },
-          server: { type: "string", description: "A tool server's address (https://…/mcp), for one not in the catalog." },
-          api: { type: "string", description: "An API description's address (OpenAPI, JSON), for one not in the catalog." },
+          server: { type: "string", description: "A tool server's address (https://…/mcp)." },
+          api: { type: "string", description: "An API description's address (OpenAPI, JSON). One tool per operation." },
           graphql: { type: "string", description: "A GraphQL API's address (where its calls go: https://…/graphql). One tool per query and mutation." },
-          title: { type: "string", description: "What people call it, for one not in the catalog: Bookkeeping." },
+          title: { type: "string", description: "What people call it, like Bookkeeping. From the address when left out." },
           name: { type: "string", description: "Its name in tool names (lower case letters and digits). From the title when left out." },
           label: { type: "string", description: 'Which one of several of this service: "work", "personal".' },
           for: { type: "string", enum: ["everyone", "me"], description: "Everyone at the business, or only you. Owners and admins: everyone when left out." },
@@ -326,58 +291,45 @@ export default plugin({
       run: async (i: any, tc) => {
         may(tc.person)
         const person = tc.person
-        let cat: CatalogEntry | undefined
         let name: string
         let kind: Kind
         let reason = ""
         let hosts: string[] | undefined
         let signIn: SignIn | undefined
-        if (i.catalog) {
-          cat = entry(String(i.catalog))
-          if (!cat) throw new Refusal("bad_input", `There is no "${i.catalog}" in the catalog. It has: ${CATALOG.map((e) => e.id).join(", ")}.`)
-          if (i.kind && !cat.kinds.includes(i.kind)) throw new Refusal("bad_input", `${cat.title} signs in with ${cat.kinds.join(" or ")}, not ${i.kind}.`)
-          name = cat.id
-          kind = i.kind ?? cat.kinds[0]!
-          hosts = cat.addresses
-          const s = await row(name)
-          if (s && s.catalog !== cat.id) throw new Refusal("bad_input", `There is a service named "${name}" here already that is not ${cat.title}: remove it first.`)
-          if (!s) await db().query("insert into services (name, title, catalog, way, address, made_by) values ($1, $2, $3, $4, $5, $6)", [name, cat.title, cat.id, cat.way, cat.address, person.id])
+        if (i.catalog !== undefined) throw new Refusal("bad_input", "There is no catalog of ready services: give the service's address (server, api or graphql).")
+        const given = String(i.server ?? i.api ?? i.graphql ?? "").trim()
+        if (!given || [i.server, i.api, i.graphql].filter(Boolean).length > 1) throw new Refusal("bad_input", "Say what to add: server (a tool server's address), api (an API description's address) or graphql (a GraphQL API's address).")
+        let u: URL
+        try {
+          u = new URL(/^https?:\/\//.test(given) ? given : `https://${given}`)
+          if (!/^https?:$/.test(u.protocol)) throw new Error()
+        } catch {
+          throw new Refusal("bad_input", `"${given}" is not an address: it starts with https://.`)
+        }
+        const title = String(i.title ?? "").trim().slice(0, 80) || u.hostname.replace(/^(www|api|mcp)\./, "").split(".")[0]!.replace(/^./, (c) => c.toUpperCase())
+        name = nameOf(String(i.name ?? title))
+        if (!NAME.test(name)) throw new Refusal("bad_input", `"${i.name ?? title}" makes no name: give a name of lower case letters and digits.`)
+        const way = i.server ? "server" : i.graphql ? "graphql" : "api"
+        const s = await row(name)
+        if (s && (s.way !== way || (way === "api" ? s.api : s.address) !== u.href)) throw new Refusal("bad_input", `There is a service named "${name}" here already, at another address: give this one another name.`)
+        // The business's own app entry, signed in at the addresses given (kept from the first account of it).
+        signIn = signInOf(i, s?.sign_in ?? undefined)
+        const had = (await accounts().records()).find((r) => r.name === name)?.kind as Kind | undefined
+        const asked = i.authorize !== undefined || i.token !== undefined
+        if (way === "server") {
+          const p = i.kind || had || signIn ? undefined : await probe(u.href)
+          kind = i.kind ?? (asked ? "app" : (had ?? (signIn ? "app" : p!.kind)))
+          reason = p?.why ?? ""
         } else {
-          const given = String(i.server ?? i.api ?? i.graphql ?? "").trim()
-          if (!given || [i.server, i.api, i.graphql].filter(Boolean).length > 1) throw new Refusal("bad_input", "Say what to add: catalog (a ready one), server (a tool server's address), api (an API description's address) or graphql (a GraphQL API's address).")
-          let u: URL
-          try {
-            u = new URL(/^https?:\/\//.test(given) ? given : `https://${given}`)
-            if (!/^https?:$/.test(u.protocol)) throw new Error()
-          } catch {
-            throw new Refusal("bad_input", `"${given}" is not an address: it starts with https://.`)
-          }
-          const title = String(i.title ?? "").trim().slice(0, 80) || u.hostname.replace(/^(www|api|mcp)\./, "").split(".")[0]!.replace(/^./, (c) => c.toUpperCase())
-          name = nameOf(String(i.name ?? title))
-          if (!NAME.test(name)) throw new Refusal("bad_input", `"${i.name ?? title}" makes no name: give a name of lower case letters and digits.`)
-          if (entry(name) && !i.name) throw new Refusal("bad_input", `${entry(name)!.title} is in the catalog: add it with catalog: "${name}", or give this one another name.`)
-          const way = i.server ? "server" : i.graphql ? "graphql" : "api"
-          const s = await row(name)
-          if (s && (s.way !== way || (way === "api" ? s.api : s.address) !== u.href)) throw new Refusal("bad_input", `There is a service named "${name}" here already, at another address: give this one another name.`)
-          // The business's own app entry, signed in at the addresses given (kept from the first account of it).
-          signIn = signInOf(i, s?.sign_in ?? undefined)
-          const had = (await accounts().records()).find((r) => r.name === name)?.kind as Kind | undefined
-          const asked = i.authorize !== undefined || i.token !== undefined
-          if (way === "server") {
-            const p = i.kind || had || signIn ? undefined : await probe(u.href)
-            kind = i.kind ?? (asked ? "app" : (had ?? (signIn ? "app" : p!.kind)))
-            reason = p?.why ?? ""
-          } else {
-            // An API: a key, or that app entry.
-            kind = i.kind ?? (asked ? "app" : (had ?? (signIn ? "app" : "key")))
-            hosts = way === "api" ? await apiHosts(u) : [hostOf(u.href)]
-          }
-          if (kind !== "app") signIn = undefined
-          if (!s) await db().query("insert into services (name, title, catalog, way, address, api, made_by, sign_in) values ($1, $2, '', $3, $4, $5, $6, $7::jsonb)", [name, title, way, way === "api" ? "" : u.href, way === "api" ? u.href : null, person.id, signIn ? JSON.stringify(signIn) : null])
-          else if (signIn && JSON.stringify(signIn) !== JSON.stringify(s.sign_in)) {
-            if (!isAdmin(person)) throw new Refusal("not_allowed", `${s.title} signs in at its addresses already: only owners and admins change them.`)
-            await db().query("update services set sign_in = $2::jsonb where name = $1", [name, JSON.stringify(signIn)])
-          }
+          // An API: a key, or that app entry.
+          kind = i.kind ?? (asked ? "app" : (had ?? (signIn ? "app" : "key")))
+          hosts = way === "api" ? await apiHosts(u) : [hostOf(u.href)]
+        }
+        if (kind !== "app") signIn = undefined
+        if (!s) await db().query("insert into services (name, title, catalog, way, address, api, made_by, sign_in) values ($1, $2, '', $3, $4, $5, $6, $7::jsonb)", [name, title, way, way === "api" ? "" : u.href, way === "api" ? u.href : null, person.id, signIn ? JSON.stringify(signIn) : null])
+        else if (signIn && JSON.stringify(signIn) !== JSON.stringify(s.sign_in)) {
+          if (!isAdmin(person)) throw new Refusal("not_allowed", `${s.title} signs in at its addresses already: only owners and admins change them.`)
+          await db().query("update services set sign_in = $2::jsonb where name = $1", [name, JSON.stringify(signIn)])
         }
         // Another service's app entry, used here too: one the person may see.
         let appFrom: string[] = []
@@ -398,17 +350,14 @@ export default plugin({
               ...(i.label ? { label: String(i.label) } : {}),
               ...(i.for ? { for: i.for } : {}),
               ...(hosts?.length ? { addresses: hosts } : {}),
-              ...(kind === "key" && (i.header ?? cat?.header) ? { header: i.header ?? cat!.header } : {}),
-              ...(kind === "app" && cat?.app ? { authorize: cat.app.authorize, token: cat.app.token, scope: cat.app.scope } : {}),
-              ...(kind === "app" && !cat && signIn ? { authorize: signIn.authorize, token: signIn.token, ...(signIn.scope ? { scope: signIn.scope } : {}) } : {}),
-              shareWith: [...familyOf(svc.name), ...appFrom],
+              ...(kind === "key" && i.header ? { header: i.header } : {}),
+              ...(kind === "app" && signIn ? { authorize: signIn.authorize, token: signIn.token, ...(signIn.scope ? { scope: signIn.scope } : {}) } : {}),
+              shareWith: appFrom,
             },
             person,
           )
           await readHolders()
-          // A catalog API's tools are written here: they are there at once, for the people who hold an account.
-          if (cat?.spec) await refresh(svc.name)
-          const how = kind === "key" ? `paste its key there${cat ? ` (made at ${cat.from})` : ""}` : kind === "app" ? `type the business's app entry there once${cat ? ` (made at ${cat.from})` : ""}, then sign in` : "sign in there"
+          const how = kind === "key" ? "paste its key there" : kind === "app" ? "type the business's app entry there once, then sign in" : "sign in there"
           return {
             name: svc.name,
             title: svc.title,

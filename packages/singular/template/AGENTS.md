@@ -300,8 +300,8 @@ A Node plugin's code runs in its own process: `fetch` there reaches only the add
 own addresses through `ctx.accounts`), with no settings and no files outside its folder. An address on this machine
 or a private network needs `"permissions": ["local-network"]` in `plugin.json` and the owner's yes, once.
 
-For a service people only need the tools of (Gmail, Slack, GitHub, Linear, Notion, any tool server or API), no plugin
-is needed: `services.add` adds it at runtime, from the catalog (`{ "catalog": "gmail" }`) or by its address
+For a service people only need the tools of (any tool server, API or GraphQL API), no plugin is needed: Singular
+names no outside service itself, so `services.add` adds it at runtime by its address
 (`{ "server": "https://mcp.example.com/mcp", "title": "Bookkeeping" }`, `{ "api": ".../openapi.json" }`, or a GraphQL
 API, `{ "graphql": "https://api.example.com/graphql" }`), and answers with the sign-in link to give the person. An API
 takes a key, or the business's own app entry there: add its sign-in and token addresses (`"authorize"`, `"token"`,

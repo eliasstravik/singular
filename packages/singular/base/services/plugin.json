@@ -1,6 +1,6 @@
 {
   "name": "services",
   "title": "Services",
-  "about": "Outside services added at runtime, with no file in the repo: a tool server (signed in by its own sign-in, the business's app entry, or a key), an API or a GraphQL API (with a key or the business's app entry), or one from a small catalog (Gmail, Google Calendar, Google Drive, Slack, GitHub, Linear, Notion and a few with a key). Their tools show to the people who hold one of the service's accounts, everyone's or their own, labelled when there are several.",
+  "about": "Outside services added at runtime, with no file in the repo: a tool server (signed in by its own sign-in, the business's app entry, or a key), an API or a GraphQL API (with a key or the business's app entry). Their tools show to the people who hold one of the service's accounts, everyone's or their own, labelled when there are several.",
   "main": "index.ts"
 }
