@@ -39,6 +39,7 @@
   "plugins/002-permissions.sql": "b518b1fe2a0b4c44f45f4722c423d0d77f548ff92a3ad8ee58437849ebb70178",
   "plugins/003-permission-scope.sql": "4d68bc19e570003c77ec518c39b2fbdcb04df22608ce1e0ceb730ec30669b392",
   "services/001-services.sql": "906fe683c8b93970279f11238471c8594b6ba264c17cceaa53468e876b78afb1",
+  "services/002-sign-in-and-graphql.sql": "4f54c4e5266bbf3f6288f46d782a692916d39485f3aa4357f059c1015e040459",
   "skills/001-skills.sql": "b8d83d86d1e67a1ae6745521100b25fe62574a991754194a571a783a38fdc1b5",
   "skills/002-sources.sql": "8f71a13cdfc31d8c1c459030a570ed4783d0706bde48351d4dc8dbbd8eb8c7a9",
   "triggers/001-triggers.sql": "def1d162f71098b71c76dbfdc7e26f5cbd82e6c7697669885cfabcad76f54d19",

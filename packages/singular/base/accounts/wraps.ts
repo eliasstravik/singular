@@ -71,7 +71,17 @@ export function readWrap(dir: string, file: string, accounts: string[]): { wrap?
 }
 
 /** A tool as read from a service: kept as plain data, made into a tool when the plugin loads. */
-export type Listed = { name: string; remote: string; does: Does; guessed?: true; about: string; input?: Schema; call?: { method: string; path: string; params: { name: string; in: string }[]; body: boolean } }
+export type Listed = {
+  name: string
+  remote: string
+  does: Does
+  guessed?: true
+  about: string
+  input?: Schema
+  call?: { method: string; path: string; params: { name: string; in: string }[]; body: boolean }
+  /** A GraphQL API's field (Services): which operation, the field, its arguments with their GraphQL types, and the fields it gets back by default. */
+  graphql?: { op: "query" | "mutation"; field: string; args: { name: string; type: string }[]; select: string }
+}
 
 export function hashOf(dir: string, file: string, wrap: WrapFile): string {
   const h = createHash("sha256").update(JSON.stringify(wrap))

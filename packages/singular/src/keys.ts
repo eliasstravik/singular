@@ -533,9 +533,12 @@ export class Keys {
     if (own) return own
     for (const h of k.clients ?? []) {
       const x = this.s.keys[h]
-      // The same service, signed in at the same place (an account's own hint, like login_hint, may differ).
+      // Signed in at the same place (an account's own hint, like login_hint, may differ): the secret only ever goes to
+      // that one token address, whichever API of the service it is for (Gmail's, Calendar's, Tasks'). With no
+      // addresses given (the service says where), the same service.
       const at = (a?: string) => a?.split("?")[0]
-      if (!x || x.kind !== "app" || x.service !== k.service || x.token !== k.token || at(x.authorize) !== at(k.authorize)) continue
+      const place = x && (x.token ? x.token === k.token && at(x.authorize) === at(k.authorize) : !k.token && !k.authorize && !x.authorize && x.service === k.service)
+      if (!x || x.kind !== "app" || !place) continue
       const e = of(x)
       if (e) return e
     }

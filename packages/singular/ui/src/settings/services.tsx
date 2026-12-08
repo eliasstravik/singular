@@ -1,7 +1,8 @@
 // Settings, Services: outside services whose tools people and their agents use, added at runtime with no file in
 // the repo. The list shows each service, its accounts (for everyone, or one person's own, labelled when several)
 // and how many tools it gives. Add service is a page of its own (/settings/services/add): the catalog first, one pick
-// and a sign-in link; then another service by its address. Removing one is a page with a ConfirmCard
+// and a sign-in link; then another service by its address (a tool server, an API description or a GraphQL API; an API
+// signs in with a key, or with the business's own app entry at the addresses given). Removing one is a page with a ConfirmCard
 // (/settings/services/remove/<name>?account=…): no pop-ups.
 import * as React from "react"
 import { Badge } from "@/components/ui/badge"
@@ -21,7 +22,7 @@ import { Block } from "./parts"
 import { SignInLink } from "./accounts"
 
 type Account = { id: string; label: string; forWhom: "everyone" | "you" | "a member"; state: "waiting" | "connected" | "again" }
-type Service = { name: string; title: string; catalog?: string; way: "server" | "api"; address: string; tools: string[]; problem?: string; accounts: Account[] }
+type Service = { name: string; title: string; catalog?: string; way: "server" | "api" | "graphql"; address: string; tools: string[]; problem?: string; accounts: Account[] }
 type Pick = { id: string; title: string; about: string; ways: string[]; from: string; added: boolean }
 type List = { services: Service[]; catalog: Pick[]; mayAddForEveryone: boolean; minutes: number }
 type Made = { title: string; link: string; endsAt: string }
@@ -109,6 +110,11 @@ export function AddServicePage() {
   const [address, setAddress] = React.useState("")
   const [title, setTitle] = React.useState("")
   const [way, setWay] = React.useState("server")
+  // An API: a key, or the business's own app entry, signed in at these addresses.
+  const [signs, setSigns] = React.useState("key")
+  const [authorize, setAuthorize] = React.useState("")
+  const [token, setToken] = React.useState("")
+  const [scope, setScope] = React.useState("")
   const [label, setLabel] = React.useState("")
   const [who, setWho] = React.useState<string | null>(null)
   const [error, setError] = React.useState<string | null>(null)
@@ -130,7 +136,8 @@ export function AddServicePage() {
     setError(null)
     try {
       const where = /^https?:\/\//.test(address) ? address : `https://${address}`
-      const input = pick ? { catalog: pick.id } : way === "server" ? { server: where, ...(title.trim() ? { title } : {}) } : { api: where, ...(title.trim() ? { title } : {}) }
+      const app = way !== "server" && signs === "app" ? { authorize: authorize.trim(), token: token.trim(), ...(scope.trim() ? { scope: scope.trim() } : {}) } : {}
+      const input = pick ? { catalog: pick.id } : { [way]: where, ...(title.trim() ? { title } : {}), ...app }
       const r = await call("services.add", { ...input, ...(label.trim() ? { label } : {}), for: forWho })
       changed()
       setMade({ title: r.title, link: r.link, endsAt: r.endsAt })
@@ -192,6 +199,7 @@ export function AddServicePage() {
                 options={[
                   { value: "server", label: f.t("services.toolServer") },
                   { value: "api", label: f.t("services.apiDescription") },
+                  { value: "graphql", label: f.t("services.graphql") },
                 ]}
               />
             </Field>
@@ -203,6 +211,38 @@ export function AddServicePage() {
               <FieldLabel htmlFor="service-title">{f.t("services.name")}</FieldLabel>
               <Input id="service-title" name="service-title" placeholder={f.t("services.namePlaceholder")} value={title} onChange={(e) => setTitle(e.target.value)} className="max-sm:text-base" />
             </Field>
+            {way !== "server" && (
+              <Field>
+                <FieldLabel>{f.t("services.signsIn")}</FieldLabel>
+                <Segmented
+                  label={f.t("services.signsIn")}
+                  value={signs}
+                  onChange={setSigns}
+                  options={[
+                    { value: "key", label: f.t("services.withKey") },
+                    { value: "app", label: f.t("services.withAppEntry") },
+                  ]}
+                />
+                {signs === "app" && <FieldDescription>{f.t("services.appEntryHint")}</FieldDescription>}
+              </Field>
+            )}
+            {way !== "server" && signs === "app" && (
+              <>
+                <Field>
+                  <FieldLabel htmlFor="service-authorize">{f.t("services.authorize")}</FieldLabel>
+                  <Input id="service-authorize" name="service-authorize" type="url" placeholder={f.t("services.authorizePlaceholder")} value={authorize} onChange={(e) => setAuthorize(e.target.value)} required autoCapitalize="none" autoCorrect="off" spellCheck={false} className="max-sm:text-base" />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="service-token">{f.t("services.token")}</FieldLabel>
+                  <Input id="service-token" name="service-token" type="url" placeholder={f.t("services.tokenPlaceholder")} value={token} onChange={(e) => setToken(e.target.value)} required autoCapitalize="none" autoCorrect="off" spellCheck={false} className="max-sm:text-base" />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="service-scope">{f.t("services.scope")}</FieldLabel>
+                  <Input id="service-scope" name="service-scope" placeholder={f.t("services.scopePlaceholder")} value={scope} onChange={(e) => setScope(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} className="max-sm:text-base" />
+                  <FieldDescription>{f.t("services.scopeHint")}</FieldDescription>
+                </Field>
+              </>
+            )}
           </>
         )}
         {picked !== null && (
