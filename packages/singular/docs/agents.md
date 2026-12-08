@@ -208,6 +208,43 @@ through the dev running for the repo, or starts dev itself when none runs (and s
 connection): one copy, so every connection sees the same data and drafts, and a file changed in the repo reloads as it
 does in dev. Its links are whole addresses; `npx singular dev --address https://…` makes them the one other devices use.
 
+## Saved programs: schedules and webhooks without code
+
+An agent (or the person, in Settings, Saved programs) saves a small program for the sandbox and says when it runs: on
+a schedule, in a time zone, or when its own webhook address is called. Nothing goes into the repo and nothing waits
+for a yes.
+
+```js
+async () => tools.triggers.save_program({
+  title: "Morning summary",
+  schedule: "0 9 * * 1-5",            // every weekday at 09:00
+  timeZone: "Europe/Stockholm",       // default: the business's
+  code: "async () => { const open = await tools.crm.open_deals(); return { open: open.length } }",
+})
+```
+
+- **When**: `schedule` takes the five fields every agent knows (minute hour day month weekday). `webhook: true`
+  instead gives it an address, `<address>/_hook/triggers/<id>`, signed the Standard Webhooks way; a sender with its
+  own scheme gives `webhook: { header, algorithm, encoding, prefix?, timestamp? }` as a trigger does. The signature is
+  checked before anything else, and one delivery runs once. The secret is the vault's: no tool shows it. The person
+  presses Secret in Settings, Saved programs, which opens the vault's own page to see it once or paste the sender's.
+  The program gets what came in: `async (input) => …`, `input.body` and `input.headers`.
+- **As whom**: it runs as the person who saved it, under the pass they saved it through, as that pass is when it
+  runs: narrowed, the program can do less; ended (revoked, or the person cut off), it stops at once and says why.
+  Saved in the browser, it reaches what the person does. New code takes the pass that sent it; a new title, time or
+  time zone keeps the pass it had. A trigger's job does not save programs.
+- **Each run** is a background run (up to an hour, 1,000 tool calls, 64 MB): `job(id)` in a program reads it, and
+  the person's agent hears `job.done`. A failed run is tried again with growing waits, five times; the tool calls
+  it made before come back from its record, so only the call that failed and those after are made again. After the
+  last try it stops, and a line in Activity says why.
+- **Look after them**: `triggers.programs` (your own; the owner and admins see everyone's), `triggers.program`
+  (one, with its code), `triggers.program_runs` (its latest runs: answer, logs, error), `triggers.run_program` (now,
+  once), `triggers.pause_program`, `triggers.resume_program`, `triggers.delete_program`, and `save_program` with
+  `id` to change one. At most 50 a person. Guests and users have none.
+
+A saved program is for a small job that recurs. A lasting feature (its own table, screens, steps that wait, a check
+that tests it) belongs in the repo, as a plugin's trigger: merged means live there too.
+
 ## A plugin's programs: ctx.sandbox
 
 The same sandbox runs a plugin's own programs: a small JavaScript program the plugin keeps as data (a saved workflow,

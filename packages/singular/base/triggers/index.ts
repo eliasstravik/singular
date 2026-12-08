@@ -27,9 +27,18 @@ import { type Signature, signatureProblem, verify } from "./signature.ts"
 import type { QueueApi } from "../../src/queue.ts"
 import { smallSecrets } from "../../src/vault.ts"
 import { readConfig } from "../../src/config.ts"
+import type { ConnectionApi } from "../agent/index.ts"
+import type { Scope } from "../agent/scope.ts"
 
 /** A webhook's secret, by name in the vault. */
 const hookName = (plugin: string, trigger: string) => `hook:${plugin}/${trigger}`
+
+/** Saved programs' jobs and webhooks go under this plugin's own name: /_hook/triggers/<id>. */
+const SELF = "triggers"
+/** At most this many saved programs a person. */
+const SAVED_MAX = 50
+/** A saved program, as its table keeps it. */
+type Saved = { id: string; title: string; kind: "schedule" | "webhook"; spec: string; time_zone: string | null; code: string; member: string; link: string | null; scope: Scope; pass_name: string | null; state: "on" | "paused" | "stopped"; stopped_why: string | null; made_at: string; changed_at: string; last_at: string | null; last_ok: boolean | null; last_note: string | null }
 
 /** Tries for a failing step: the first, then five more, waiting longer each time. */
 export const RETRIES = 5
@@ -330,7 +339,21 @@ export default plugin({
           if (await blocked(d, r, await makerOf(d.plugin))) continue
           await enqueue(d, null, when.toISOString())
         }
+      // Saved programs on a schedule, once a minute (a run is due in the minute up to now, so none is missed).
+      const minute = Math.floor(at.getTime() / 60_000)
+      if (minute === lastSavedMinute) return
+      lastSavedMinute = minute
+      for (const s of await db().query<Saved>("select * from saved where kind = 'schedule' and state = 'on'")) {
+        let when: Date | undefined
+        try {
+          when = dueAt(parseCron(s.spec), at, s.time_zone || tz)
+        } catch {
+          continue
+        }
+        if (when) await enqueueSaved(s, null, when.toISOString())
+      }
     }
+    let lastSavedMinute = -1
 
     const eventHearers: ((plugin: string, event: string, data: unknown) => void)[] = []
     /** `person`: whose call told it, when one did. A member's call starts each job as them. */
@@ -371,6 +394,7 @@ export default plugin({
     // ---------- running a job ----------
 
     const runJob = async (j: JobRow) => {
+      if (j.plugin === SELF) return runSavedJob(j)
       const d = def(j.plugin, j.trigger)
       if (!d) {
         await db().query("update jobs set state = 'failed', error = $2, done_at = now() where id = $1", [j.id, "The trigger is no longer there."])
@@ -728,6 +752,11 @@ export default plugin({
             const sig = d.signature
             out.push({ plugin: d.plugin, name: d.name, title: d.title, kind: d.kind, does: d.does, state: r?.state ?? "on", ...(d.kind === "webhook" ? { signature: sig === "standard" || !sig ? "standard" : "plain", signedTime: sig === "standard" || !sig || !!(sig as any).timestamp } : {}) })
           }
+        // Saved programs: each may do what its pass reaches.
+        for (const s of await db().query<Saved>("select * from saved order by made_at")) {
+          const sig = s.kind === "webhook" ? (JSON.parse(s.spec) as Signature) : undefined
+          out.push({ plugin: SELF, name: s.id, title: `${s.title} (saved program)`, kind: s.kind, does: `what ${s.pass_name ?? "its person"} reaches`, state: s.state, ...(sig ? { signature: sig === "standard" ? "standard" : "plain", signedTime: sig === "standard" || !!(sig as any).timestamp } : {}) })
+        }
         return out
       },
       title: (id) => {
@@ -742,6 +771,7 @@ export default plugin({
           await db().query("update jobs set run_at = now() where state in ('ready', 'waiting') and run_at > now()")
         }
         await hurry()
+        lastSavedMinute = -1
         await schedules(opts.at ?? new Date())
         // Run what is due until nothing more is: each job to its end, or to its next wait.
         for (let i = 0; i < 50; i++) {
@@ -813,6 +843,14 @@ export default plugin({
         if (!isAdmin(c.person)) throw new Refusal("not_allowed", "Only owners and admins can retry these jobs.")
         const job = await db().one<JobRow>(`select * from jobs where id = $1 and (${needsAttention})`, [i.id])
         if (!job) throw new Refusal("bad_input", "That job is no longer failed or stuck.")
+        if (job.plugin === SELF) {
+          const sv = await savedRow(job.trigger)
+          if (!sv) throw new Refusal("bad_input", "Its saved program was deleted.")
+          if (job.state === "failed") await db().query("update jobs set state = 'ready', tries = 0, error = null, run_at = now(), done_at = null where id = $1 and state = 'failed'", [job.id])
+          if (sv.state === "stopped") await db().query("update saved set state = 'on', stopped_why = null where id = $1", [sv.id])
+          await kick(job.id)
+          return { job: job.id }
+        }
         const d = found(job.plugin, job.trigger)
         const current = await row(d.plugin, d.name)
         const failedHere = job.state === "failed" && current?.state === "stopped" && current.stopped_why?.startsWith("last run failed ")
@@ -865,11 +903,10 @@ export default plugin({
       does: "Edit",
       about: "A link, single use for 30 minutes, to the vault's own page for a webhook's secret: it shows the secret Singular made once, or takes the sender's own (its maker and admins, in the browser; never an agent).",
       input: obj(which),
-      activity: (i: any) => `opened the secret of the webhook ${def(i.plugin, i.trigger)?.title ?? i.trigger}`,
+      activity: (i: any) => `opened the secret of the webhook ${def(i.plugin, i.trigger)?.title ?? (i.plugin === SELF ? `of the saved program ${i.trigger}` : i.trigger)}`,
       run: async (i, c) => {
         personOnly(c.via)
-        await mayManage(c.person, String(i.plugin))
-        const d = found(i.plugin, i.trigger)
+        const d = String(i.plugin) === SELF ? await savedHook(c.person, i.trigger) : (await mayManage(c.person, String(i.plugin)), found(i.plugin, i.trigger))
         if (d.kind !== "webhook") throw new Refusal("bad_input", `${d.title} is not a webhook.`)
         if (!small.link) throw new Refusal("failed", "There is no vault here to show it: run singular dev, or the real one.")
         const l = await small.link({ name: hookName(d.plugin, d.name), title: d.title, mark: business(), address: ctx.address() })
@@ -880,11 +917,10 @@ export default plugin({
       does: "Edit",
       about: "Give a webhook the secret its sender signs with, when the sender makes its own (its maker and admins, as themselves; never an agent). The vault keeps it.",
       input: obj({ ...which, secret: { type: "string" } }),
-      activity: (i: any) => `changed the secret of the webhook ${def(i.plugin, i.trigger)?.title ?? i.trigger}`,
+      activity: (i: any) => `changed the secret of the webhook ${def(i.plugin, i.trigger)?.title ?? (i.plugin === SELF ? `of the saved program ${i.trigger}` : i.trigger)}`,
       run: async (i, c) => {
         personOnly(c.via)
-        await mayManage(c.person, String(i.plugin))
-        const d = found(i.plugin, i.trigger)
+        const d = String(i.plugin) === SELF ? await savedHook(c.person, i.trigger) : (await mayManage(c.person, String(i.plugin)), found(i.plugin, i.trigger))
         if (d.kind !== "webhook") throw new Refusal("bad_input", `${d.title} is not a webhook.`)
         const s = String(i.secret ?? "").trim()
         if (s.length < 16 || s.length > 500) throw new Refusal("bad_input", "A secret is at least 16 characters.")
@@ -893,12 +929,297 @@ export default plugin({
       },
     })
 
+    // ---------- saved programs: schedules and webhooks with no code in the repo ----------
+    // A person (or their agent) saves a small program for the sandbox and says when it runs: on a schedule, in a time
+    // zone, or when its webhook address is called (the signature checked first, the secret in the vault). Each run is a
+    // job here (the clock, the queue, the retries) and a background run of the Agent connection: as the person who
+    // saved it, under the pass they saved it through as that pass is now, with its limits. Lasting work belongs in the
+    // repo, as a trigger: a saved program is for a small job that recurs.
+
+    function conn() {
+      return ctx.need<ConnectionApi>("connection")
+    }
+    function savedRow(id: unknown) {
+      return typeof id === "string" && /^p[0-9a-f]{16}$/.test(id) ? db().one<Saved>("select * from saved where id = $1", [id]) : Promise.resolve(undefined)
+    }
+    /** A saved program's run, as a job: `slot` is a schedule's minute or a webhook's delivery, so it runs once. */
+    async function enqueueSaved(s: Saved, input: unknown, slot?: string, by?: Person): Promise<string | undefined> {
+      const r = await db().one<{ id: string }>("insert into jobs (id, plugin, trigger, slot, input, request_id, started_by) values ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb) on conflict do nothing returning id", [
+        newId(), SELF, s.id, slot ?? null, JSON.stringify(input ?? null), requestLog.getStore()?.requestId ?? null, by ? JSON.stringify(starterOf(by)) : null,
+      ])
+      if (r) await kick(r.id, undefined, s.kind === "schedule")
+      return r?.id
+    }
+    /** The background run of a saved program's job: its id, which job(id) reads. */
+    function runIdOf(job: string) {
+      return `job_${job.slice(2)}`
+    }
+    function noteOf(v: unknown) {
+      const t = typeof v === "string" ? v : JSON.stringify(v ?? null)
+      return t.length > 200 ? `${t.slice(0, 199)}…` : t
+    }
+    async function runSavedJob(j: JobRow) {
+      const s = await savedRow(j.trigger)
+      const fail = (why: string) => db().query("update jobs set state = 'failed', error = $2, done_at = now() where id = $1", [j.id, why])
+      if (!s) return void (await fail("Its saved program was deleted."))
+      const c = conn()
+      if (!c) return void (await fail("The Agent connection is not running here."))
+      let ran: Awaited<ReturnType<ConnectionApi["runSaved"]>>
+      try {
+        ran = await c.runSaved({ run: runIdOf(j.id), saved: s.id, member: s.member, link: s.link, scope: s.scope, code: s.code, input: j.input })
+      } catch (e: any) {
+        if (stopping || e?.code === "not_running") {
+          // Singular is stopping: the run is taken up again at the next start, its answered calls kept.
+          await db().query("update jobs set state = 'ready', run_at = now() where id = $1", [j.id])
+          await kick(j.id, new Date(), s.kind === "schedule")
+          return
+        }
+        ran = { ok: false, error: { code: typeof e?.code === "string" ? e.code : "failed", message: String(e?.message ?? e) }, logs: [] }
+      }
+      if (ran.ok) {
+        const note = noteOf(ran.result)
+        await db().query("update jobs set state = 'done', note = $2, error = null, done_at = now() where id = $1", [j.id, note])
+        await db().query("update saved set last_at = now(), last_ok = true, last_note = $2 where id = $1", [s.id, note])
+        return
+      }
+      const msg = String(ran.error.message).slice(0, 1000)
+      const tries = j.tries + 1
+      if (!("ended" in ran && ran.ended) && tries <= RETRIES) {
+        await db().query("update jobs set state = 'ready', tries = $2, error = $3, run_at = now() + make_interval(secs => $4) where id = $1", [j.id, tries, msg, WAIT_S(tries)])
+        await kick(j.id, new Date(Date.now() + WAIT_S(tries) * 1000), s.kind === "schedule")
+        return
+      }
+      // Its pass or person is gone, or it failed six times: it stops, and Activity says why.
+      const line = "ended" in ran && ran.ended ? msg : `failed ${tries} times: ${msg}`
+      await db().query("update jobs set state = 'failed', tries = $2, error = $3, done_at = now() where id = $1", [j.id, tries, msg])
+      await db().query("update saved set state = 'stopped', stopped_why = $2, last_at = now(), last_ok = false, last_note = $2 where id = $1", [s.id, `last run ${line}`.slice(0, 1000)])
+      await activity()?.write({ title: `${s.title} stopped`, detail: ["Saved program", line].join(" · "), member: s.member, ok: false })
+    }
+
+    const ownerOk = (p: Person) => (p.kind ?? "member") === "member" && p.role !== "Guest"
+    /** A saved program this person may change: their own, or any for the owner and admins. */
+    const mine = async (person: Person, id: unknown) => {
+      if (!ownerOk(person)) throw new Refusal("not_allowed", "Saved programs are for members.")
+      const s = await savedRow(id)
+      if (!s || (s.member !== person.id && !isAdmin(person))) throw new Refusal("bad_input", `There is no saved program "${id}" of yours. triggers.programs lists them.`)
+      return s
+    }
+    /** A saved webhook, for its secret's page: as a trigger's fields. */
+    async function savedHook(person: Person, id: unknown) {
+      const s = await mine(person, id)
+      return { kind: s.kind, title: s.title, plugin: SELF, name: s.id }
+    }
+    const savedWhen = async (s: Saved) => {
+      if (s.kind === "webhook") return `When a signed webhook comes in at /_hook/${SELF}/${s.id}`
+      return `${describe(parseCron(s.spec))} (${s.time_zone || (await timeZone())})`
+    }
+    const savedView = async (s: Saved, person: Person, full = false) => {
+      const who = s.member === person.id ? "You" : ((await people()?.person(s.member))?.name ?? "Someone who left")
+      return {
+        id: s.id,
+        title: s.title,
+        kind: s.kind,
+        when: await savedWhen(s),
+        ...(s.kind === "schedule" ? { schedule: s.spec, timeZone: s.time_zone || (await timeZone()) } : { address: `${ctx.address()}/_hook/${SELF}/${s.id}`, signature: JSON.parse(s.spec) }),
+        state: s.state === "on" ? "On" : s.state === "paused" ? "Paused" : "Stopped",
+        ...(s.stopped_why ? { why: s.stopped_why } : {}),
+        by: who,
+        pass: s.pass_name ?? (s.link ? "a pass" : "their own reach"),
+        ...(s.last_at ? { last: { at: new Date(s.last_at).toISOString(), ok: !!s.last_ok, ...(s.last_note ? { note: s.last_note } : {}) } } : {}),
+        changedAt: new Date(s.changed_at).toISOString(),
+        ...(full ? { code: s.code } : {}),
+      }
+    }
+    const zoneOk = (z: string) => {
+      try {
+        new Intl.DateTimeFormat("en", { timeZone: z })
+        return true
+      } catch {
+        return false
+      }
+    }
+    const savedInput = {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "To change one: its id (from triggers.programs). Leave out to save a new one." },
+        title: { type: "string", description: "Its name in a few words, like \"Morning summary\"." },
+        code: { type: "string", description: "Needed for a new one. The program, as execute takes it: async () => { … }, calling tools.<plugin>.<tool>(input). A webhook's program gets what came in: async (input) => …, input.body and input.headers." },
+        schedule: { type: "string", description: "When it runs: five fields (minute hour day month weekday), like \"0 9 * * 1-5\" for every weekday at 09:00." },
+        timeZone: { type: "string", description: "The schedule's time zone, like \"Europe/Stockholm\". Default: the business's." },
+        webhook: { description: "Instead of a schedule: true (signed the standard way, Standard Webhooks), or the sender's own way { header, algorithm, encoding, prefix?, timestamp? }." },
+      },
+      required: ["title"],
+    } satisfies Schema
+
+    ctx.tool("programs", {
+      does: "View",
+      about: "Your saved programs (the owner and admins: everyone's): small programs that run on a schedule or when their webhook address is called, as you, under the pass you saved them through. Each with when it runs, On, Paused or Stopped (and why), and its last run.",
+      run: async (_i, c) => {
+        if (!ownerOk(c.person)) return []
+        const rows = isAdmin(c.person) ? await db().query<Saved>("select * from saved order by made_at") : await db().query<Saved>("select * from saved where member = $1 order by made_at", [c.person.id])
+        return Promise.all(rows.map((s) => savedView(s, c.person)))
+      },
+    })
+    ctx.tool("program", {
+      does: "View",
+      about: "One saved program, with its code.",
+      input: obj({ id: { type: "string" } }),
+      run: async (i, c) => savedView(await mine(c.person, i.id), c.person, true),
+    })
+    ctx.tool("save_program", {
+      does: "Edit",
+      about: "Save a small program that runs by itself: on a schedule (with a time zone) or when its webhook address is called (the sender's signature checked first; the person reads the secret in Settings, Saved programs). It runs as you, under the pass you save it through (as that pass is then), with a background run's limits: no code in the repo, nothing waits for a yes. Change one by its id: new code runs under the pass that changed it. Lasting features belong in the repo, as a plugin's trigger.",
+      input: savedInput,
+      activity: (i: any) => `${i.id ? "changed" : "saved"} the program ${String(i.title ?? i.id).slice(0, 80)}`,
+      run: async (i: any, c) => {
+        if (!ownerOk(c.person)) throw new Refusal("not_allowed", "Saved programs are for members.")
+        if (c.trigger) throw new Refusal("not_allowed", "A trigger's job does not save programs.")
+        const was = i.id ? await mine(c.person, i.id) : undefined
+        const title = String(i.title ?? was?.title ?? "").trim()
+        if (!title || title.length > 120) throw new Refusal("bad_input", "Give it a title: a few words, at most 120 characters.")
+        const code = typeof i.code === "string" ? i.code : (was?.code ?? "")
+        if (!code.trim()) throw new Refusal("bad_input", "Send its code: an async function, like async () => tools.notes.list().")
+        if (code.length > 50_000) throw new Refusal("bad_input", "A program is at most 50,000 characters.")
+        const hasSchedule = i.schedule !== undefined && i.schedule !== null && i.schedule !== ""
+        const hasHook = i.webhook !== undefined && i.webhook !== null && i.webhook !== false
+        if (hasSchedule && hasHook) throw new Refusal("bad_input", "A saved program runs on a schedule or by a webhook, not both.")
+        let kind: Saved["kind"]
+        let spec: string
+        let zone: string | null = null
+        if (hasSchedule || (!hasHook && was?.kind === "schedule")) {
+          kind = "schedule"
+          const text = hasSchedule ? String(i.schedule) : was!.spec
+          try {
+            spec = parseCron(text).text
+          } catch (e) {
+            throw new Refusal("bad_input", e instanceof CronError ? e.message : String(e))
+          }
+          zone = i.timeZone !== undefined ? (String(i.timeZone ?? "").trim() || null) : (was?.time_zone ?? null)
+          if (zone && !zoneOk(zone)) throw new Refusal("bad_input", `"${zone}" is not a time zone: say one like "Europe/Stockholm" or "America/New_York".`)
+        } else if (hasHook || was?.kind === "webhook") {
+          kind = "webhook"
+          const sig = hasHook ? (i.webhook === true ? "standard" : i.webhook) : JSON.parse(was!.spec)
+          const problem = signatureProblem(sig)
+          if (problem) throw new Refusal("bad_input", problem)
+          spec = JSON.stringify(sig)
+        } else throw new Refusal("bad_input", 'Say when it runs: schedule: "0 9 * * 1-5" (with timeZone), or webhook: true.')
+        // New code runs under the pass that saved it; a new title or time alone keeps the pass it had.
+        const rebind = !was || (typeof i.code === "string" && i.code !== was.code)
+        const scope = rebind ? conn()?.scopeOf(c.pass, c.via) : was!.scope
+        if (!scope) throw new Refusal("failed", "The Agent connection is not running here.")
+        const link = rebind ? (scope.id?.startsWith("l_") ? scope.id : null) : was!.link
+        const passName = rebind ? (c.pass ? await c.pass.name().catch(() => "An agent") : c.via === "person" ? "Settings" : "An agent") : was!.pass_name
+        let id = was?.id
+        if (!was) {
+          const n = (await db().one<{ n: number }>("select count(*)::int as n from saved where member = $1", [c.person.id]))?.n ?? 0
+          if (n >= SAVED_MAX) throw new Refusal("too_many", `At most ${SAVED_MAX} saved programs a person: delete one first, or build it into a plugin.`)
+          id = "p" + randomBytes(8).toString("hex")
+          await db().query("insert into saved (id, title, kind, spec, time_zone, code, member, link, scope, pass_name) values ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)", [id, title, kind, spec, zone, code, c.person.id, link, JSON.stringify(scope), passName])
+        } else {
+          await db().query(
+            `update saved set title = $2, kind = $3, spec = $4, time_zone = $5, code = $6, member = $7, link = $8, scope = $9::jsonb, pass_name = $10, changed_at = now(),
+               state = case when state = 'stopped' then 'on' else state end, stopped_why = case when state = 'stopped' then null else stopped_why end where id = $1`,
+            [id, title, kind, spec, zone, code, rebind ? c.person.id : was.member, link, JSON.stringify(scope), passName],
+          )
+        }
+        // A webhook's secret is made in the vault, which checks signatures; the table never holds it.
+        if (kind === "webhook") await small.make(hookName(SELF, id!), "whsec")
+        const view = await savedView((await savedRow(id))!, c.person)
+        return { ...view, message: kind === "webhook" ? "Saved. The sender signs with the webhook's secret: the person sees it once (or pastes the sender's own) in Settings, Saved programs." : `Saved: it runs ${view.when.charAt(0).toLowerCase()}${view.when.slice(1)}.` }
+      },
+    })
+    const setState = (to: "on" | "paused", word: string) => async (i: any, c: { person: Person }) => {
+      const s = await mine(c.person, i.id)
+      await db().query("update saved set state = $2, stopped_why = null where id = $1", [s.id, to])
+      return { id: s.id, state: to === "on" ? "On" : "Paused", message: `${s.title} is ${word}.` }
+    }
+    ctx.tool("pause_program", { does: "Edit", about: "Pause a saved program: its schedule stops and its webhook says it is not taking any, until it is resumed.", input: obj({ id: { type: "string" } }), activity: (i: any) => `paused the saved program ${i.id}`, run: setState("paused", "paused") })
+    ctx.tool("resume_program", { does: "Edit", about: "Resume a saved program that was paused or stopped (once what failed is fixed).", input: obj({ id: { type: "string" } }), activity: (i: any) => `resumed the saved program ${i.id}`, run: setState("on", "on again") })
+    ctx.tool("delete_program", {
+      does: "Delete",
+      about: "Delete a saved program, with its webhook's secret. Its past runs stay in the work list for a while.",
+      input: obj({ id: { type: "string" } }),
+      activity: (i: any) => `deleted the saved program ${i.id}`,
+      run: async (i, c) => {
+        const s = await mine(c.person, i.id)
+        await db().query("delete from saved where id = $1", [s.id])
+        if (s.kind === "webhook") await small.remove(hookName(SELF, s.id))
+        return { id: s.id, message: `${s.title} is deleted.` }
+      },
+    })
+    ctx.tool("run_program", {
+      does: "Edit",
+      about: "Run a saved program now, once, as it would run on its own (as its person, under its pass); input is what a webhook would bring. Follow it with triggers.program_runs.",
+      input: obj({ id: { type: "string" }, input: { description: "What the program gets, as a webhook's { body, headers } would be." } }, ["id"]),
+      activity: (i: any) => `ran the saved program ${i.id} by hand`,
+      run: async (i, c) => {
+        const s = await mine(c.person, i.id)
+        const job = await enqueueSaved(s, i.input ?? null, undefined, actsAs(c.person))
+        return { id: s.id, job: job ? runIdOf(job) : undefined, message: `${s.title} runs now. triggers.program_runs shows how it went; job(id) in a program reads it too.` }
+      },
+    })
+    ctx.tool("program_runs", {
+      does: "View",
+      about: "A saved program's latest runs, newest first: when, how it went (its answer, or why it failed, and its logs), and tries.",
+      input: obj({ id: { type: "string" } }),
+      run: async (i, c) => {
+        const s = await mine(c.person, i.id)
+        const rows = await db().query<JobRow>("select * from jobs where plugin = $1 and trigger = $2 order by made_at desc limit 20", [SELF, s.id])
+        const out = []
+        for (const j of rows) {
+          const run = await conn()?.runOf(runIdOf(j.id))
+          out.push({
+            job: runIdOf(j.id),
+            state: j.state === "ready" && j.tries ? "retrying" : j.state,
+            at: new Date(j.made_at).toISOString(),
+            ...(j.done_at ? { endedAt: new Date(j.done_at).toISOString() } : {}),
+            tries: j.tries,
+            ...(j.started_by ? { startedBy: j.started_by.name } : {}),
+            ...(run?.state === "done" ? { result: run.result } : {}),
+            ...(j.error ? { error: j.error } : {}),
+            ...(run?.logs?.length ? { logs: run.logs } : {}),
+            ...(run ? { toolCalls: run.toolCalls } : {}),
+          })
+        }
+        return out
+      },
+    })
+
+    /** A saved program's webhook: the signature first, then a job. */
+    async function savedWebhook(req: http.IncomingMessage, res: http.ServerResponse, id: string) {
+      const s = await savedRow(id)
+      if (!s || s.kind !== "webhook") return sendJson(res, 404, { ok: false, error: "no_such_tool", message: "There is no webhook here." })
+      let body: Buffer
+      try {
+        body = await raw(req)
+      } catch {
+        return sendJson(res, 413, { ok: false, error: "bad_input", message: "It is too big: at most 1 MB." })
+      }
+      const name = hookName(SELF, s.id)
+      const v = await verify(JSON.parse(s.spec) as Signature, { mac: (data, text) => small.mac(name, data, { text }), standard: (data, h) => small.standard(name, data, h) }, req.headers, body)
+      if (!v.ok) return sendJson(res, 401, { ok: false, error: "not_allowed", message: v.why })
+      if (s.state !== "on") return sendJson(res, 503, { ok: false, error: "not_running", message: `It is not taking webhooks now: it is ${s.state}.` })
+      const type = String(req.headers["content-type"] ?? "")
+      let parsed: unknown = body.toString("utf8")
+      if (type.includes("json")) {
+        try {
+          parsed = JSON.parse(String(parsed) || "null")
+        } catch {
+          return sendJson(res, 400, { ok: false, error: "bad_input", message: "It says JSON and is not." })
+        }
+      }
+      const keep = Object.fromEntries(Object.entries(req.headers).filter(([k]) => !["cookie", "authorization", "proxy-authorization"].includes(k)))
+      const job = await enqueueSaved(s, { body: parsed, headers: keep }, v.slot)
+      return sendJson(res, 202, { ok: true, ...(job ? { job: runIdOf(job) } : { again: true, message: "It came in before; it runs once." }) })
+    }
+
     // ---------- webhooks: the signature before anything else ----------
 
     ctx.route("/_hook", async (req, res, url) => {
       const m = /^\/_hook\/([a-z][a-z0-9-]*)\/([a-z][a-z0-9_-]*)\/?$/.exec(url.pathname)
       if (!m) return false
       if (req.method !== "POST") return sendJson(res, 405, { ok: false, error: "bad_input", message: "A webhook is sent with POST." }, { allow: "POST" })
+      if (m[1] === SELF) return savedWebhook(req, res, m[2]!)
       const d = def(m[1]!, m[2]!)
       if (!d || d.kind !== "webhook") return sendJson(res, 404, { ok: false, error: "no_such_tool", message: "There is no webhook here." })
       let body: Buffer

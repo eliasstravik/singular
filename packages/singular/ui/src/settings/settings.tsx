@@ -1,9 +1,9 @@
 // Settings: a page with its own list of sections (You, Business, Appearance, Members, Users, Accounts, Services, Mail, System,
-// Clients, Skills, Calls, Activity),
+// Clients, Skills, Saved programs, Calls, Activity),
 // then under Plugins one page per plugin that has settings. On a phone the list is the first screen.
 import { format, useFormat } from "@/lib/format"
 import * as React from "react"
-import { Activity as ActivityIcon, ArrowLeft, BookOpen, Plug, Building2, ChevronRight, Contact, History, KeyRound, LifeBuoy, Mail as MailIcon, Palette, Server, Smartphone, User, Users as UsersIcon } from "lucide-react"
+import { Activity as ActivityIcon, ArrowLeft, BookOpen, CalendarClock, Plug, Building2, ChevronRight, Contact, History, KeyRound, LifeBuoy, Mail as MailIcon, Palette, Server, Smartphone, User, Users as UsersIcon } from "lucide-react"
 import { cn } from "cn"
 import { Button } from "@/components/ui/button"
 import { inChat } from "@/lib/api"
@@ -25,8 +25,9 @@ import { Users, UsersPage } from "./users"
 import { Mail } from "./mail"
 import { Clients, ClientsPage } from "./clients"
 import { Skills, SkillsPage } from "./skills"
+import { Programs, ProgramsPage } from "./programs"
 
-const ICONS: Record<string, React.ReactNode> = { help: <LifeBuoy />, you: <User />, business: <Building2 />, appearance: <Palette />, members: <UsersIcon />, users: <Contact />, mail: <MailIcon />, accounts: <KeyRound />, services: <Plug />, system: <Server />, clients: <Smartphone />, skills: <BookOpen />, calls: <History />, activity: <ActivityIcon /> }
+const ICONS: Record<string, React.ReactNode> = { help: <LifeBuoy />, you: <User />, business: <Building2 />, appearance: <Palette />, members: <UsersIcon />, users: <Contact />, mail: <MailIcon />, accounts: <KeyRound />, services: <Plug />, system: <Server />, clients: <Smartphone />, skills: <BookOpen />, programs: <CalendarClock />, calls: <History />, activity: <ActivityIcon /> }
 
 /** The sections this person may open: the server's, with Business and Appearance added after You. */
 export function sectionsOf(frame: Frame): Section[] {
@@ -121,6 +122,8 @@ export function SettingsPage({ section, page, id: sub }: { section?: string; pag
             <Clients />
           ) : id === "skills" && !s?.plugin ? (
             <Skills />
+          ) : id === "programs" && !s?.plugin ? (
+            <Programs />
           ) : id === "calls" && !s?.plugin ? (
             <Calls />
           ) : id === "activity" && !s?.plugin ? (
@@ -159,6 +162,7 @@ export function SettingsSubPage({ section, page, id }: { section: string; page: 
   if (section === "system") return <SystemPage page={page} />
   if (section === "clients") return <ClientsPage page={page} id={id} />
   if (section === "skills") return <SkillsPage page={page} id={id} />
+  if (section === "programs") return <ProgramsPage page={page} id={id} />
   if (section === "you") return <YouPage page={page} id={id} />
   return <Problem title={format().t("settings.noSuchPage")} />
 }

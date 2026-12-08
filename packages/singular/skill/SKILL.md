@@ -44,6 +44,9 @@ Read the repo's `AGENTS.md` first: it shows every part of a plugin with code. In
   a table (`migrations/NNN-name.sql`, numbered, only adding), tools (`tools/<tool>.ts`, each View, Edit, Send, Spend or Delete),
   triggers (`triggers/`), Site pages (`public/` for anyone, `users/` for signed-in users), live channels
   (`channels/`), its own checks (`checks/`), seed data, skills for agents.
+- A small recurring job needs no code: `triggers.save_program` runs a saved program on a schedule (with a time zone)
+  or when its webhook address is called, as you under your pass (`docs/agents`, Saved programs). Lasting work goes in
+  the repo, as a trigger.
 - Members work at the business; users are the people it serves (`places.users.tools`, own rows through `"tables"`).
   `search` with `{ "read": "docs/outside" }` has Users, the Site, Live and users' agents.
 - The private Singular source includes a full example in `examples/suggestions/`. With access, copy it into

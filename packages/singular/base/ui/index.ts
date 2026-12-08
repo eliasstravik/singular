@@ -98,6 +98,7 @@ const SECTIONS = [
   { id: "system", title: serverText("server.ui.system") },
   { id: "clients", title: serverText("server.ui.clients") },
   { id: "skills", title: serverText("server.ui.skills") },
+  { id: "programs", title: serverText("server.ui.programs") },
   { id: "calls", title: serverText("server.ui.calls") },
   { id: "activity", title: serverText("server.ui.activity") },
 ]
@@ -297,7 +298,7 @@ export default plugin({
       const out: BasePage[] = []
       if (has("plugins")) out.push({ name: "plugins", title: serverText("server.ui.plugins"), path: "/plugins" })
       for (const s of SECTIONS) {
-        const open = s.id === "you" || (s.id === "members" || s.id === "services" ? has(s.id) && person.role !== "Guest" : s.id === "system" ? isAdmin(person) : s.id === "clients" ? has("clients") && isAdmin(person) : s.id === "skills" ? has("skills") && person.role !== "Guest" && person.kind !== "user" : s.id === "calls" ? has("agent") && person.kind !== "user" : has(s.id) && (s.id !== "activity" || isAdmin(person)))
+        const open = s.id === "you" || (s.id === "members" || s.id === "services" ? has(s.id) && person.role !== "Guest" : s.id === "system" ? isAdmin(person) : s.id === "clients" ? has("clients") && isAdmin(person) : s.id === "skills" ? has("skills") && person.role !== "Guest" && person.kind !== "user" : s.id === "programs" ? has("triggers") && has("agent") && person.role !== "Guest" && person.kind !== "user" : s.id === "calls" ? has("agent") && person.kind !== "user" : has(s.id) && (s.id !== "activity" || isAdmin(person)))
         if (open) out.push({ name: s.id === "you" ? "settings" : s.id, title: s.id === "you" ? serverText("server.ui.settings") : s.title, path: `/settings/${s.id}` })
       }
       return out
@@ -381,6 +382,8 @@ export default plugin({
         if (s.id === "clients") return has("clients") && isAdmin(person)
         // The business's own skills for agents: the team reads them, the owner and admins change them.
         if (s.id === "skills") return has("skills") && person.role !== "Guest" && person.kind !== "user"
+        // Saved programs: each member's own (the owner and admins see everyone's).
+        if (s.id === "programs") return has("triggers") && has("agent") && person.role !== "Guest" && person.kind !== "user"
         // Each person's own agent calls (owners and admins see everyone's there).
         if (s.id === "calls") return has("agent") && person.kind !== "user"
         return has(s.id) && (s.id !== "activity" || isAdmin(person))

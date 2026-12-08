@@ -26,6 +26,6 @@ const ask = (kind, arg) =>
 const ran = runHere
   ? workerData.give
     ? await runHere(workerData.code, { call: (name, args) => ask("fn", { name, args }), job: () => ask("none", {}) }, workerData.limits, workerData.give)
-    : await runHere(workerData.code, { call: (tool, input, answers) => ask("call", { tool, input: input ?? null, answers: answers ?? null }), job: (id) => ask("job", { id }) }, workerData.limits)
+    : await runHere(workerData.code, { call: (tool, input, answers) => ask("call", { tool, input: input ?? null, answers: answers ?? null }), job: (id) => ask("job", { id }) }, workerData.limits, undefined, workerData.input)
   : { ok: false, error: { code: "failed", message: "The sandbox could not start on its own thread." }, logs: [] }
 parentPort.postMessage({ t: "done", ran })

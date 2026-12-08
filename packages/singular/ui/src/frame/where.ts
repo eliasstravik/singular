@@ -59,6 +59,12 @@ export const SETTINGS_PAGES: Record<string, Record<string, string>> = {
     "source": "page.skills.source",
     "unsource": "page.skills.unsource"
   },
+  "programs": {
+    "new": "page.programs.new",
+    "edit": "page.programs.edit",
+    "runs": "page.programs.runs",
+    "delete": "page.programs.delete"
+  },
   "you": {
     "link": "page.you.link",
     "end": "page.you.end",

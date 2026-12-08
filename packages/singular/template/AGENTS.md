@@ -370,6 +370,9 @@ export default trigger({
   `triggers.start` starts it again after it stopped.
 - In a check, `await s.loader.need("triggers").settle({ at: new Date(...), hurry: true })` runs what is due (schedules at
   that time; every wait over) to its end.
+- A small job that recurs needs no file: an agent saves a program with `triggers.save_program` (a schedule with a
+  time zone, or a webhook), and it runs as its person under the pass it was saved through (search
+  `{ "read": "docs/agents" }`, Saved programs). Build anything lasting here, as a trigger, so it is in the repo.
 
 Every change, send, spend and delete is one line in Activity (Settings, Activity, for owners and admins): who, or whose
 agent, or which trigger. A tool may say its own line after who did it: ``activity: (input, result) => `sent ${result.n} invoices` ``.
