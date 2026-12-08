@@ -300,8 +300,8 @@ A Node plugin's code runs in its own process: `fetch` there reaches only the add
 own addresses through `ctx.accounts`), with no settings and no files outside its folder. An address on this machine
 or a private network needs `"permissions": ["local-network"]` in `plugin.json` and the owner's yes, once.
 
-For a service people only need the tools of (Gmail, Slack, GitHub, Linear, Notion, any tool server or API), no plugin
-is needed: `services.add` adds it at runtime, from the catalog (`{ "catalog": "gmail" }`) or by its address
+For a service people only need the tools of (any tool server, API or GraphQL API), no plugin is needed: Singular
+names no outside service itself, so `services.add` adds it at runtime by its address
 (`{ "server": "https://mcp.example.com/mcp", "title": "Bookkeeping" }`, `{ "api": ".../openapi.json" }`, or a GraphQL
 API, `{ "graphql": "https://api.example.com/graphql" }`), and answers with the sign-in link to give the person. An API
 takes a key, or the business's own app entry there: add its sign-in and token addresses (`"authorize"`, `"token"`,
@@ -318,10 +318,10 @@ wraps/bank.json    { "account": "bank", "api": "./openapi.json", "labels": { "pa
 Each tool says what it does: a GET or a read-only hint is View, a DELETE or a destructive hint Delete, and everything
 else Send. The label shows in Activity and keeps read-only links to View; it never makes a call wait. `labels` sets one (`"note_invoice": "Edit"`); `singular
 check` lists every tool nobody labelled, so set them once. `prefix` keeps two services' tools apart. `check` names an
-address that says who the account is signed in as (`"check": "https://slack.com/api/auth.test"`): `accounts.check`
+address that says who the account is signed in as (`"check": "https://api.books.example/whoami"`): `accounts.check`
 reads it with the key and answers the email, name or login, never the key.
 
-A tool server that lets no client sign up by itself (Slack's): make the business's own app at the service once, add
+A tool server that lets no client sign up by itself: make the business's own app at the service once, add
 the account as kind `app` with the tool server's address, and type the app's client ID and secret on the vault's page.
 The sign-in names the tool server it is for, and the vault renews it. A key may go to a private address (another
 machine on your own network) when it is in the account's addresses.

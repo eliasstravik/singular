@@ -6,6 +6,17 @@ version once, by 0.0.1, and writes each entry from the merged pull requests' tit
 
 ## [Unreleased]
 
+- Services: the base names no outside service. The catalog (Gmail, Google Calendar, Google Drive, Slack, GitHub,
+  Linear, Notion, Stripe, Apify, Brave Search) is gone, with its picks on Add service and `services.add { catalog }`:
+  add each by its address (`server`, `api` or `graphql`), or as a plugin in your own repo. One added from the catalog
+  before keeps working with the tools it had; Gmail's `send_email` and `draft_email` (made in code) are gone, and an
+  API from the catalog is not read again. APIs that sign in at the same place share the business's app entry by
+  themselves (`appFrom` still names one outright).
+- Agent links: the old, hidden way of narrowing a link (plugins, tools or view only set on the link itself) is gone;
+  limited passes replace it. On update, a link that reached only some plugins keeps that as its limits (view only too,
+  where it only viewed); a link narrowed to some tools, or view only over everything, ends, so nothing reaches more
+  than before: make a limited pass in its place (Settings, You, or `tools.agent.make_pass` with `limits`).
+
 ## [0.1.28] - 2026-12-08
 
 - Services: an API that signs in with the business's app entry, and a GraphQL API, added without code (#33)

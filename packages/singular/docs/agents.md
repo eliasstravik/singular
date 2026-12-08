@@ -55,7 +55,7 @@ delete they did not ask for.
 Every call an agent makes through `/mcp` is one row in the call history: `search`, `execute`, `show`, each tool a
 program calls (by `call` too), and a background run's end (`background run`, its whole length). Each row says who,
 through which pass (the link's name, the app that signed in, the key, or "This machine's agent" for `singular mcp`),
-which tool and service (a service's name in Services, like `gmail` for `services.gmail_send`; any other tool's plugin),
+which tool and service (a service's name in Services, like `mail` for `services.mail_send`; any other tool's plugin),
 the logins it used (as Accounts names them, "Google · work"), ok or failed with the error (its code and message, cut
 at 300 characters), how long it took and when; a background run's rows carry its job. Never what went in or came out.
 The chat page's own tools (`screen`, `opened`, `next`, `embed`) are not written. Rows are kept 30 days, then cleared
@@ -72,7 +72,7 @@ sends, spends and deletes, for owners and admins; the call history adds the view
 
 The person signs in to the running app and allows the connection to use it as them. Their current role,
 shared plugins and record permissions apply to searches, calls and screens.
-Old grants keep their existing limits. Code changes go through the team’s GitHub repository.
+A pass narrows only by its limits (below); the old way of narrowing a link itself is gone (the changelog says how it carried over). Code changes go through the team’s GitHub repository.
 
 A named link for a machine can be made with `tools.agent.make_link({ name, days })`. Its address is
 `<address>/mcp/l/<id>`. The person using it signs in with their own account.
@@ -90,7 +90,7 @@ link: **Only the services I pick**). A change holds at once for every agent thro
 and its background runs going now.
 
 - **Services**: only the ones ticked. A service is a plugin of the business's (`notes`), an added service
-  (`services.gmail`, one choice each), or a part of Singular itself (`members`, `accounts`, `skills`, …). Its tools,
+  (`services.mail`, one choice each), or a part of Singular itself (`members`, `accounts`, `skills`, …). Its tools,
   screens, events and skills are all an agent sees of it; the rest are not in `search` and are refused in `execute`.
   Every pass still reads skills (`tools.agent.skills`), sends feedback, reads its own calls (`tools.agent.calls`)
   and `tools.members.me`.

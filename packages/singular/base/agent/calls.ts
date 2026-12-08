@@ -36,7 +36,7 @@ export const passIdOf = (scope: Scope): string | null => (scope.grant?.key ? sco
 export const isNarrow = (scope: Scope) => !!(scope.plugins || scope.tools || scope.limits?.services)
 
 /**
- * The service a tool belongs to: a service added in Services by its name (services.gmail_send: gmail), any other
+ * The service a tool belongs to: a service added in Services by its name (services.mail_send: mail), any other
  * plugin's tool by its plugin; none for search, execute and show.
  */
 export function serviceOf(tool: string): string | null {

@@ -405,12 +405,28 @@ test("one consent uses the app as the person, even with old form fields; revokin
     // A pre-upgrade grant keeps its original limits, including on an already-issued bearer.
     const internals = loader as any
     const db = internals.toolCtx(internals.entries.get("agent"), DEV_OWNER, {}).db
-    await db.query("update links set as_person = false, build = true, read_only = true where id = $1", [made.result.id])
+    await db.query("update links set as_person = false, build = true where id = $1", [made.result.id])
     assert.ok(!(await names(office.access_token, path)).tools.includes("agent.make_link"))
     assert.ok(!(await names(office.access_token, path)).tools.includes("plugins.write_file"))
     assert.ok(!(await names(office.access_token, path)).tools.includes("hosting.set_time_zone"))
-    assert.ok((await execute(office.access_token, "async () => tools.crm.add()", path)).error)
     assert.ok((await execute(office.access_token, "async () => tools.plugins.write_file({})", path)).error)
+
+    // The old, hidden way of narrowing a link (plugins, tools, read_only on the link itself) becomes a limited pass:
+    // some plugins, view only, carry over as limits; what limits cannot say ends the link. Nothing reaches more.
+    await db.query("update links set plugins = '[\"crm\"]'::jsonb, read_only = true where id = $1", [made.result.id])
+    await db.query("insert into links (id, name, made_by, tools, as_person) values ('l_oldtools1', 'Old tools', $1, '[\"crm.count\"]'::jsonb, true), ('l_oldview01', 'Old view', $1, null, true)", [DEV_OWNER.id])
+    await db.query("update links set read_only = true where id = 'l_oldview01'")
+    const sql = fs.readFileSync(new URL("../base/agent/migrations/019-old-link-narrowing.sql", import.meta.url), "utf8")
+    for (const statement of sql.replace(/^--.*$/gm, "").split(";").map((x) => x.trim()).filter(Boolean)) await db.query(statement)
+    const rows = await db.query("select id, plugins, tools, read_only, limits, ends_at from links where id = any($1::text[]) order by id", [[made.result.id, "l_oldtools1", "l_oldview01"]])
+    const byId = Object.fromEntries(rows.map((r: any) => [r.id, r]))
+    assert.deepEqual(byId[made.result.id].limits, { services: ["crm"], viewOnly: ["crm"] })
+    assert.equal(byId[made.result.id].ends_at, null)
+    assert.ok(byId.l_oldtools1.ends_at && byId.l_oldview01.ends_at, "a link limits cannot describe ends")
+    assert.ok(rows.every((r: any) => r.plugins === null && r.tools === null && r.read_only === false))
+    assert.equal(await execute(office.access_token, "async () => tools.crm.count()", path), 3)
+    assert.ok((await execute(office.access_token, "async () => tools.crm.add()", path)).error)
+    assert.ok((await execute(office.access_token, "async () => tools.notes.clear()", path)).error)
 
     // Revoke: the link ends, and every agent through it, at once.
     assert.ok(((await b.call("agent.revoke", { link: made.result.id })) as any).ok)

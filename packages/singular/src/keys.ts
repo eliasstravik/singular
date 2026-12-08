@@ -534,7 +534,7 @@ export class Keys {
     for (const h of k.clients ?? []) {
       const x = this.s.keys[h]
       // Signed in at the same place (an account's own hint, like login_hint, may differ): the secret only ever goes to
-      // that one token address, whichever API of the service it is for (Gmail's, Calendar's, Tasks'). With no
+      // that one token address, whichever API of the service it is for (its mail's, its calendar's). With no
       // addresses given (the service says where), the same service.
       const at = (a?: string) => a?.split("?")[0]
       const place = x && (x.token ? x.token === k.token && at(x.authorize) === at(k.authorize) : !k.token && !k.authorize && !x.authorize && x.service === k.service)

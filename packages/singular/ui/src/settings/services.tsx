@@ -1,8 +1,8 @@
 // Settings, Services: outside services whose tools people and their agents use, added at runtime with no file in
 // the repo. The list shows each service, its accounts (for everyone, or one person's own, labelled when several)
-// and how many tools it gives. Add service is a page of its own (/settings/services/add): the catalog first, one pick
-// and a sign-in link; then another service by its address (a tool server, an API description or a GraphQL API; an API
-// signs in with a key, or with the business's own app entry at the addresses given). Removing one is a page with a ConfirmCard
+// and how many tools it gives. Add service is a page of its own (/settings/services/add): a service by its address (a
+// tool server, an API description or a GraphQL API; an API signs in with a key, or with the business's own app entry at
+// the addresses given), then its sign-in link. The base names no outside service: there is no list to pick from. Removing one is a page with a ConfirmCard
 // (/settings/services/remove/<name>?account=…): no pop-ups.
 import * as React from "react"
 import { Badge } from "@/components/ui/badge"
@@ -22,9 +22,8 @@ import { Block } from "./parts"
 import { SignInLink } from "./accounts"
 
 type Account = { id: string; label: string; forWhom: "everyone" | "you" | "a member"; state: "waiting" | "connected" | "again" }
-type Service = { name: string; title: string; catalog?: string; way: "server" | "api" | "graphql"; address: string; tools: string[]; problem?: string; accounts: Account[] }
-type Pick = { id: string; title: string; about: string; ways: string[]; from: string; added: boolean }
-type List = { services: Service[]; catalog: Pick[]; mayAddForEveryone: boolean; minutes: number }
+type Service = { name: string; title: string; way: "server" | "api" | "graphql"; address: string; tools: string[]; problem?: string; accounts: Account[] }
+type List = { services: Service[]; mayAddForEveryone: boolean; minutes: number }
 type Made = { title: string; link: string; endsAt: string }
 
 const BACK = {
@@ -101,12 +100,11 @@ export function Services() {
   )
 }
 
-/** Add service: the catalog, one pick; or another service by its address. Then its sign-in link, on the page. */
+/** Add service: a service by its address. Then its sign-in link, on the page. */
 export function AddServicePage() {
   const f = useFormat()
   const l = useTool<List>("services.list")
   const { go } = useNav()
-  const [picked, setPicked] = React.useState<string | null>(null)
   const [address, setAddress] = React.useState("")
   const [title, setTitle] = React.useState("")
   const [way, setWay] = React.useState("server")
@@ -130,14 +128,13 @@ export function AddServicePage() {
         <SignInLink made={made} minutes={v.minutes} onDone={() => go(BACK.to)} />
       </SubPage>
     )
-  const pick = v.catalog.find((c) => c.id === picked)
   const add = async () => {
     setBusy(true)
     setError(null)
     try {
       const where = /^https?:\/\//.test(address) ? address : `https://${address}`
       const app = way !== "server" && signs === "app" ? { authorize: authorize.trim(), token: token.trim(), ...(scope.trim() ? { scope: scope.trim() } : {}) } : {}
-      const input = pick ? { catalog: pick.id } : { [way]: where, ...(title.trim() ? { title } : {}), ...app }
+      const input = { [way]: where, ...(title.trim() ? { title } : {}), ...app }
       const r = await call("services.add", { ...input, ...(label.trim() ? { label } : {}), for: forWho })
       changed()
       setMade({ title: r.title, link: r.link, endsAt: r.endsAt })
@@ -145,13 +142,6 @@ export function AddServicePage() {
       setError(err.message)
     } finally {
       setBusy(false)
-    }
-  }
-  const host = (u: string) => {
-    try {
-      return new URL(u).host
-    } catch {
-      return u
     }
   }
   return (
@@ -164,116 +154,84 @@ export function AddServicePage() {
         }}
       >
         <Field>
-          <FieldLabel>{f.t("services.catalog")}</FieldLabel>
-          <ul className="grid gap-2 sm:grid-cols-2" aria-label={f.t("services.catalog")}>
-            {[...v.catalog.map((c) => ({ id: c.id, title: c.title, about: c.about, added: c.added })), { id: "", title: f.t("services.other"), about: f.t("services.otherHint"), added: false }].map((c) => {
-              const on = (picked ?? "") === c.id && picked !== null
-              return (
-                <li key={c.id || "other"}>
-                  <button
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => setPicked(c.id)}
-                    className="flex h-full w-full flex-col items-start gap-0.5 rounded-lg border p-3 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 aria-pressed:border-primary aria-pressed:bg-accent"
-                  >
-                    <span className="flex w-full items-center gap-2 text-base font-medium sm:text-sm">
-                      <span className="flex-1">{c.title}</span>
-                      {c.added && <Badge variant="outline">{f.t("services.added")}</Badge>}
-                    </span>
-                    <span className="text-base text-pretty text-muted-foreground sm:text-sm">{c.about}</span>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-          {pick && <FieldDescription>{f.t("services.from", { host: host(pick.from) })}</FieldDescription>}
+          <FieldLabel>{f.t("accounts.how")}</FieldLabel>
+          <Segmented
+            label={f.t("accounts.how")}
+            value={way}
+            onChange={setWay}
+            options={[
+              { value: "server", label: f.t("services.toolServer") },
+              { value: "api", label: f.t("services.apiDescription") },
+              { value: "graphql", label: f.t("services.graphql") },
+            ]}
+          />
         </Field>
-        {picked === "" && (
+        <Field>
+          <FieldLabel htmlFor="service-address">{f.t("services.address")}</FieldLabel>
+          <Input id="service-address" name="service-address" placeholder={f.t("services.addressPlaceholder")} value={address} onChange={(e) => setAddress(e.target.value)} required autoCapitalize="none" autoCorrect="off" spellCheck={false} className="max-sm:text-base" />
+          <FieldDescription>{f.t("services.otherHint")}</FieldDescription>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="service-title">{f.t("services.name")}</FieldLabel>
+          <Input id="service-title" name="service-title" placeholder={f.t("services.namePlaceholder")} value={title} onChange={(e) => setTitle(e.target.value)} className="max-sm:text-base" />
+        </Field>
+        {way !== "server" && (
+          <Field>
+            <FieldLabel>{f.t("services.signsIn")}</FieldLabel>
+            <Segmented
+              label={f.t("services.signsIn")}
+              value={signs}
+              onChange={setSigns}
+              options={[
+                { value: "key", label: f.t("services.withKey") },
+                { value: "app", label: f.t("services.withAppEntry") },
+              ]}
+            />
+            {signs === "app" && <FieldDescription>{f.t("services.appEntryHint")}</FieldDescription>}
+          </Field>
+        )}
+        {way !== "server" && signs === "app" && (
           <>
             <Field>
-              <FieldLabel>{f.t("accounts.how")}</FieldLabel>
-              <Segmented
-                label={f.t("accounts.how")}
-                value={way}
-                onChange={setWay}
-                options={[
-                  { value: "server", label: f.t("services.toolServer") },
-                  { value: "api", label: f.t("services.apiDescription") },
-                  { value: "graphql", label: f.t("services.graphql") },
-                ]}
-              />
+              <FieldLabel htmlFor="service-authorize">{f.t("services.authorize")}</FieldLabel>
+              <Input id="service-authorize" name="service-authorize" type="url" placeholder={f.t("services.authorizePlaceholder")} value={authorize} onChange={(e) => setAuthorize(e.target.value)} required autoCapitalize="none" autoCorrect="off" spellCheck={false} className="max-sm:text-base" />
             </Field>
             <Field>
-              <FieldLabel htmlFor="service-address">{f.t("services.address")}</FieldLabel>
-              <Input id="service-address" name="service-address" placeholder={f.t("services.addressPlaceholder")} value={address} onChange={(e) => setAddress(e.target.value)} required autoCapitalize="none" autoCorrect="off" spellCheck={false} className="max-sm:text-base" />
+              <FieldLabel htmlFor="service-token">{f.t("services.token")}</FieldLabel>
+              <Input id="service-token" name="service-token" type="url" placeholder={f.t("services.tokenPlaceholder")} value={token} onChange={(e) => setToken(e.target.value)} required autoCapitalize="none" autoCorrect="off" spellCheck={false} className="max-sm:text-base" />
             </Field>
             <Field>
-              <FieldLabel htmlFor="service-title">{f.t("services.name")}</FieldLabel>
-              <Input id="service-title" name="service-title" placeholder={f.t("services.namePlaceholder")} value={title} onChange={(e) => setTitle(e.target.value)} className="max-sm:text-base" />
+              <FieldLabel htmlFor="service-scope">{f.t("services.scope")}</FieldLabel>
+              <Input id="service-scope" name="service-scope" placeholder={f.t("services.scopePlaceholder")} value={scope} onChange={(e) => setScope(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} className="max-sm:text-base" />
+              <FieldDescription>{f.t("services.scopeHint")}</FieldDescription>
             </Field>
-            {way !== "server" && (
-              <Field>
-                <FieldLabel>{f.t("services.signsIn")}</FieldLabel>
-                <Segmented
-                  label={f.t("services.signsIn")}
-                  value={signs}
-                  onChange={setSigns}
-                  options={[
-                    { value: "key", label: f.t("services.withKey") },
-                    { value: "app", label: f.t("services.withAppEntry") },
-                  ]}
-                />
-                {signs === "app" && <FieldDescription>{f.t("services.appEntryHint")}</FieldDescription>}
-              </Field>
-            )}
-            {way !== "server" && signs === "app" && (
-              <>
-                <Field>
-                  <FieldLabel htmlFor="service-authorize">{f.t("services.authorize")}</FieldLabel>
-                  <Input id="service-authorize" name="service-authorize" type="url" placeholder={f.t("services.authorizePlaceholder")} value={authorize} onChange={(e) => setAuthorize(e.target.value)} required autoCapitalize="none" autoCorrect="off" spellCheck={false} className="max-sm:text-base" />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="service-token">{f.t("services.token")}</FieldLabel>
-                  <Input id="service-token" name="service-token" type="url" placeholder={f.t("services.tokenPlaceholder")} value={token} onChange={(e) => setToken(e.target.value)} required autoCapitalize="none" autoCorrect="off" spellCheck={false} className="max-sm:text-base" />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="service-scope">{f.t("services.scope")}</FieldLabel>
-                  <Input id="service-scope" name="service-scope" placeholder={f.t("services.scopePlaceholder")} value={scope} onChange={(e) => setScope(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} className="max-sm:text-base" />
-                  <FieldDescription>{f.t("services.scopeHint")}</FieldDescription>
-                </Field>
-              </>
-            )}
           </>
         )}
-        {picked !== null && (
-          <>
-            <Field>
-              <FieldLabel htmlFor="service-label">{f.t("accounts.label")}</FieldLabel>
-              <Input id="service-label" name="service-label" placeholder={f.t("accounts.labelPlaceholder")} value={label} onChange={(e) => setLabel(e.target.value)} autoCapitalize="none" className="max-sm:text-base" />
-              <FieldDescription>{f.t("services.labelHint")}</FieldDescription>
-            </Field>
-            {v.mayAddForEveryone && (
-              <Field>
-                <FieldLabel>{f.t("accounts.for")}</FieldLabel>
-                <Segmented
-                  label={f.t("accounts.for")}
-                  value={forWho}
-                  onChange={setWho}
-                  options={[
-                    { value: "everyone", label: f.t("accounts.everyone") },
-                    { value: "me", label: f.t("accounts.onlyMe") },
-                  ]}
-                />
-              </Field>
-            )}
-          </>
+        <Field>
+          <FieldLabel htmlFor="service-label">{f.t("accounts.label")}</FieldLabel>
+          <Input id="service-label" name="service-label" placeholder={f.t("accounts.labelPlaceholder")} value={label} onChange={(e) => setLabel(e.target.value)} autoCapitalize="none" className="max-sm:text-base" />
+          <FieldDescription>{f.t("services.labelHint")}</FieldDescription>
+        </Field>
+        {v.mayAddForEveryone && (
+          <Field>
+            <FieldLabel>{f.t("accounts.for")}</FieldLabel>
+            <Segmented
+              label={f.t("accounts.for")}
+              value={forWho}
+              onChange={setWho}
+              options={[
+                { value: "everyone", label: f.t("accounts.everyone") },
+                { value: "me", label: f.t("accounts.onlyMe") },
+              ]}
+            />
+          </Field>
         )}
         {error && <p className="text-base text-destructive sm:text-sm">{error}</p>}
         <PageFooter>
           <Button type="button" variant="outline" onClick={() => go(BACK.to)}>
             {f.t("common.cancel")}
           </Button>
-          <Button type="submit" disabled={busy || picked === null}>
+          <Button type="submit" disabled={busy}>
             {busy && <Spinner />}
             {f.t("accounts.makeLink")}
           </Button>

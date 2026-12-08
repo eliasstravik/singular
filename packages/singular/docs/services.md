@@ -1,18 +1,14 @@
 # Services: an outside service, added without code
 
-A service is an outside service whose tools people and their agents use: Gmail, Slack, GitHub, any tool server, an API
-with a key or a sign-in, or a GraphQL API. It is added at runtime, from Settings, Services or by an agent's call, with
-no file in the repo and no change to review. (A plugin that wants a service's tools as its own still uses a `wraps/`
+A service is an outside service whose tools people and their agents use: any tool server, an API with a key or a
+sign-in, or a GraphQL API. Singular names no outside service itself (there is no catalog of ready ones): the owner
+adds each by its address, or from their own repo as a plugin. It is added at runtime, from Settings, Services or by an
+agent's call, with no file in the repo and no change to review. (A plugin that wants a service's tools as its own still uses a `wraps/`
 file: see a new repo's AGENTS.md.) `base:services` is on in a new repo; `singular enable services` adds it to an older
 one, right after `base:accounts`, which it needs.
 
 ## Adding one
 
-- **From the catalog**: one pick and one sign-in. `services.add { "catalog": "gmail" }`. The catalog: Gmail, Google
-  Calendar, Google Drive (the business's own Google app entry, typed once for all three), Slack (the business's own
-  Slack app, or a bot token), GitHub (a personal access token, or the business's own GitHub app), Linear and Notion
-  (their own sign-in), Stripe and Apify (a key, to their tool servers) and Brave Search (a key). `services.list` names
-  each one and where its key or app entry is made.
 - **A tool server by its address**: `services.add { "server": "https://mcp.example.com/mcp", "title": "Bookkeeping" }`.
   The vault asks the server how it signs in, from its public description of itself: its own sign-in when it lets a new
   client sign up by itself (discovery and dynamic client registration), else the business's own app entry there,
@@ -33,8 +29,8 @@ one, right after `base:accounts`, which it needs.
   the vault's page the link opens. The addresses are kept with the service, so a second account of it (a member's own,
   or a labelled one) is only the service's sign-in. The vault keeps the refresh key and renews the sign-in before it
   runs out, and once more when the service says no; when it cannot, the account says "sign in again". Another service
-  that signs in at the same addresses uses the same app entry with `"appFrom": "tasks"`: its link goes straight to
-  the service's sign-in. Only owners and admins change where a service signs in.
+  that signs in at the same addresses uses the same app entry by itself (or name it, `"appFrom": "tasks"`): its link
+  goes straight to the service's sign-in. Only owners and admins change where a service signs in.
 - **A GraphQL API**: `services.add { "graphql": "https://api.example.com/graphql", "title": "Deploys" }`, with a key,
   or with a sign-in as above. Its tools are read from the API's own description of itself (introspection, asked with
   the account): one per query and mutation, `services.deploys_projects`, `services.deploys_project_create`. A tool's
@@ -47,19 +43,39 @@ use, 30 minutes): the key, or the app entry's ID and secret, is typed on the vau
 the chat.
 
 Owners and admins add one for everyone; anyone adds their own (`"for": "me"`). A second account of a service it has
-already takes a label: `{ "catalog": "gmail", "label": "personal" }`. Its sign-ins are Accounts' records named like
-the service, so Settings, Accounts lists them too, "used by Services".
+already takes a label: `{ "api": "https://mail.example.com/openapi.json", "label": "personal" }`. Its sign-ins are
+Accounts' records named like the service, so Settings, Accounts lists them too, "used by Services".
+
+### A provider with several APIs behind one sign-in
+
+A mail, a calendar and a files API from one provider, all signing in at the same place: add each by its description's
+address with the same `authorize` and `token` (and each one's own `scope`). The first asks for the business's app
+entry there; every next one that signs in at the same addresses uses it, so it is typed once (`appFrom` says so
+outright). One account of each per person or for everyone, labelled when there are several:
+
+```json
+{ "api": "https://mail.example.com/openapi.json", "title": "Mail",
+  "authorize": "https://accounts.example.com/authorize", "token": "https://accounts.example.com/token", "scope": "mail" }
+{ "api": "https://calendar.example.com/openapi.json", "title": "Calendar",
+  "authorize": "https://accounts.example.com/authorize", "token": "https://accounts.example.com/token", "scope": "calendar" }
+```
+
+A provider that publishes no description of its API: write a small OpenAPI file with the calls agents need (each with
+an `operationId`, a `summary` and `x-does`: View, Edit, Send, Spend or Delete), put it where the app can read it (the
+repo's own site, or any https address) and add it with `api`. A call that needs work before it goes (a message built
+from plain words) is a plugin of the owner's own that wraps the API (`wraps/`, a new repo's AGENTS.md).
 
 ## Its tools
 
-A service's tools are `services.<name>_<tool>`: `services.gmail_send_email`, `services.linear_list_issues`. They show
+A service's tools are `services.<name>_<tool>`: `services.mail_send`, `services.tasks_list_tasks`. They show
 in `search` and run in `execute` for the people who hold one of the service's accounts (everyone's, or their own); a
 guest and a user never see them. A tool server's, an API's and a GraphQL API's are read once someone signs in, and
 kept, so they are there while it does not answer and after a restart; `services.refresh` reads them again (a server
-that added some). A catalog API's are written here and are there at once.
+that added some). A service added from the catalog of an earlier version keeps the tools it had (an API's without its
+description: they are not read again).
 
-With several accounts of one service, a call picks one by its label: `services.gmail_list_messages({ as: "work", q:
-"is:unread" })`; an agent link's runs-as (`{ gmail: "work" }`) sets the default. With none picked, the person's own
+With several accounts of one service, a call picks one by its label: `services.mail_list_messages({ as: "work", q:
+"is:unread" })`; an agent link's runs-as (`{ mail: "work" }`) sets the default. With none picked, the person's own
 comes first, then everyone's; with several of those, the call says which labels there are.
 
 Every call goes through the vault, as the person calling, and is a line in Activity. Each tool says what it does: a
@@ -69,7 +85,7 @@ View.
 
 ## Removing one
 
-`services.remove { "name": "gmail", "label": "work" }` removes that account and its key in the vault; the service and
+`services.remove { "name": "mail", "label": "work" }` removes that account and its key in the vault; the service and
 its tools go with its last account (`"all": true`, owners and admins: every account of it). Removing and labelling
 are for the person's own browser (Settings, Services), never through an agent. Take back its access at the service
 too if it should stop working there.
