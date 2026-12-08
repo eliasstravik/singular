@@ -81,6 +81,30 @@ A named link for a machine can be made with `tools.agent.make_link({ name, days 
 made ahead; `tools.agent.revoke({ connection })` ends one app's sign-in at once, `tools.agent.revoke({ link })` a link
 and every agent through it. Settings, You shows the same, with Revoke.
 
+## Limited passes
+
+A pass is an agent link made ahead (with its keys, and every agent app signed in through it). Made with no limits it
+reaches everything its person reaches, as every pass made before limits did. Limits are picked when it is made and
+changed later on the same pass, with no new link or key: Settings, You, Agent links, Limits (or New pass, New agent
+link: **Only the services I pick**). A change holds at once for every agent through it, its next search, its next call
+and its background runs going now.
+
+- **Services**: only the ones ticked. A service is a plugin of the business's (`notes`), an added service
+  (`services.gmail`, one choice each), or a part of Singular itself (`members`, `accounts`, `skills`, …). Its tools,
+  screens, events and skills are all an agent sees of it; the rest are not in `search` and are refused in `execute`.
+  Every pass still reads skills (`tools.agent.skills`), sends feedback and reads `tools.members.me`.
+- **One login per account** (a lock, not a default): its calls use only that login, whatever the agent asks; a call
+  that picks another (`as: "home"`) is refused with `not_allowed`. Different from `runsAs`, which only sets the login a
+  call uses when it picks none.
+- **View only** per service: only its tools that view.
+
+`tools.agent.pass_choices({ link? })` lists what can be picked (each service, the accounts it uses, the person's own
+and everyone's logins for each, and whether it changes anything), and with `link` that pass's limits now.
+`make_link`, `make_pass` take `limits: { services, logins, viewOnly }` (logins by label or id) and
+`tools.agent.limit_pass({ link, limits })` changes them (`null`: everything again). Making or changing a pass is for
+the person's own browser or `singular mcp` on the repo's machine, never through an agent link: an agent cannot widen
+its own pass. The same shape and checks (`base/agent/limits.ts`) are what any other place that limits an agent uses.
+
 ## The business's own skills (base:skills)
 
 Skills an agent follows that belong to no plugin (how the business writes its weekly report, a client's tone of

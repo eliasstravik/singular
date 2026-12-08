@@ -76,7 +76,7 @@ export const showsPage = (s: Scope, _page: string) => !s.plugins && !s.tools && 
 /** In a sentence: what it reaches. */
 export function describe(s: Scope, choices?: Choice[]): string {
   const narrowed = s.limits ? describeLimits(s.limits, choices) : []
-  const parts = [s.plugins ? `only ${list(s.plugins)}` : s.limits?.services ? undefined : "every plugin you use", ...narrowed, ...(s.tools ? [`only the tools ${list(s.tools)}`] : []), s.readOnly ? "view only" : "views and changes", "no building", ...Object.entries(s.runsAs ?? {}).map(([k, v]) => `runs as ${k} "${v}"`)]
+  const parts = [s.plugins ? `only ${list(s.plugins)}` : s.limits?.services ? undefined : "every plugin you use", ...narrowed, ...(s.tools ? [`only the tools ${list(s.tools)}`] : []), s.readOnly ? "view only" : s.limits ? undefined : "views and changes", "no building", ...Object.entries(s.runsAs ?? {}).map(([k, v]) => `runs as ${k} "${v}"`)]
   return parts.filter(Boolean).join(" · ")
 }
 

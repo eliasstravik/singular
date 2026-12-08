@@ -47,8 +47,8 @@ export const isWide = (l: Limits | undefined | null) => !l || (!l.services && !O
 export type Choice = {
   key: string
   title: string
-  /** "plugin" (the business's own or Singular's) or "service" (added at runtime). */
-  kind: "plugin" | "service"
+  /** "service" (added at runtime), "plugin" (the business's own) or "singular" (a part of Singular itself: Members, Accounts, …). */
+  kind: "service" | "plugin" | "singular"
   /** Whether it has tools that change something (else view only is all it does anyway). */
   changes: boolean
   accounts: { name: string; title: string; logins: { id: string; label: string; title: string; whose: "yours" | "everyone"; state: string }[] }[]

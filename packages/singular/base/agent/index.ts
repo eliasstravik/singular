@@ -185,13 +185,15 @@ export default plugin({
     /** Each agent app signed in as this person, and each key: one row each, with its link and what that reaches. */
     const connectedWithLinks = async (member: string) => {
       const out = []
+      const me = await people()?.person(member)
+      const choices = me ? await passChoices(me).catch(() => undefined) : undefined
       for (const k of (await signIns()?.keys({ member })) ?? []) {
         const l = await db().one<LinkRow>("select * from links where id = $1", [k.link])
-        out.push({ id: k.id, app: `Key: ${k.name}`, lastUsed: new Date(k.used_at ?? k.ends_at).toISOString(), link: l?.name ?? "a link that ended", reaches: l ? describeScope(scopeOf(l)) : "nothing", key: true, endsAt: new Date(k.ends_at).toISOString() })
+        out.push({ id: k.id, app: `Key: ${k.name}`, lastUsed: new Date(k.used_at ?? k.ends_at).toISOString(), link: l?.name ?? "a link that ended", reaches: l ? describeScope(scopeOf(l), choices) : "nothing", key: true, endsAt: new Date(k.ends_at).toISOString() })
       }
       for (const c of (await signIns()?.connections(member)) ?? []) {
         const l = c.link ? await db().one<LinkRow>("select * from links where id = $1", [c.link]) : undefined
-        out.push({ id: c.id, app: c.name, lastUsed: new Date(c.last).toISOString(), link: l?.name ?? (l ? "made when it signed in" : "everything you can do"), reaches: describeScope(l ? scopeOf(l) : {}) })
+        out.push({ id: c.id, app: c.name, lastUsed: new Date(c.last).toISOString(), link: l?.name ?? (l ? "made when it signed in" : "everything you can do"), reaches: describeScope(l ? scopeOf(l) : {}, choices) })
       }
       return out
     }
@@ -717,12 +719,14 @@ export default plugin({
             const logins = held.filter((r) => r.name === name).map((r) => ({ id: r.id, label: r.label, title: r.title, whose: r.forMember ? ("yours" as const) : ("everyone" as const), state: r.state }))
             return { name, title: logins[0]?.title ?? name, logins }
           })
-          c = { key, title, kind: svc ? "service" : "plugin", changes: false, accounts }
+          const kind = svc ? "service" : ctx.plugins().find((p) => p.name === key)?.from === "base" ? "singular" : "plugin"
+          c = { key, title, kind, changes: false, accounts }
           out.set(key, c)
         }
         if (t.does !== "View") c.changes = true
       }
-      return [...out.values()].sort((a, b) => (a.kind === b.kind ? a.title.localeCompare(b.title) : a.kind === "service" ? -1 : 1))
+      const order = { service: 0, plugin: 1, singular: 2 }
+      return [...out.values()].sort((a, b) => order[a.kind] - order[b.kind] || a.title.localeCompare(b.title))
     }
     const mayUsePlugin = async (person: Person, plugin: string) => !(await ctx.need<{ isOff: (name: string) => Promise<boolean> }>("plugins")?.isOff(plugin)) && (person.kind === "user" ? true : ((await people()?.mayUse(person, plugin)) ?? true))
 

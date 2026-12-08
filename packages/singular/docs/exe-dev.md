@@ -13,9 +13,10 @@ through an agent link itself ([agents.md](agents.md)).
 
 A pass is one agent link and one key, both named after the VM:
 
-- The link says what the VM's agent reaches. Made by `make_pass` it reaches what you reach (never members, accounts or
-  the system: no agent link does); narrow it like any link, and `runsAs` picks which labelled account its calls use
-  (`{ "google": "work" }`).
+- The link says what the VM's agent reaches. Made by `make_pass` with no limits it reaches what you reach; limit it
+  when you make it or later (Settings, You, Agent links, **Limits**): only the services you tick, one locked login per
+  account, view only per service ([agents.md](agents.md#limited-passes)). `runsAs` only sets a default login
+  (`{ "google": "work" }`) that a call may change; a locked login it may not.
 - The key acts as you through that link only. It is shown once, kept only as a hash, and ends after 365 days unless you
   say fewer (`days`, 1 to 365).
 - One pass per VM: each VM gets its own, so ending one leaves the others working.
@@ -23,7 +24,8 @@ A pass is one agent link and one key, both named after the VM:
 ## Steps
 
 1. **Make the pass**, in one of three ways (`office-vm` is the VM's name as exe.dev shows it):
-   - Settings, You, Agent links, **New pass for an exe.dev VM**: type the VM's name, Make pass.
+   - Settings, You, Agent links, **New pass for an exe.dev VM**: type the VM's name, tick **Only the services I
+     pick** to limit it, Make pass.
    - On the repo's machine: `singular key vm office-vm` (`--days 90` for fewer days). Against a deployed one it
      runs on the server, as its signed-up owner.
    - `tools.agent.make_pass({ vm: "office-vm" })`, as yourself (`singular mcp` on the repo's machine): never through
