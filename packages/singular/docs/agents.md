@@ -92,7 +92,8 @@ and its background runs going now.
 - **Services**: only the ones ticked. A service is a plugin of the business's (`notes`), an added service
   (`services.gmail`, one choice each), or a part of Singular itself (`members`, `accounts`, `skills`, …). Its tools,
   screens, events and skills are all an agent sees of it; the rest are not in `search` and are refused in `execute`.
-  Every pass still reads skills (`tools.agent.skills`), sends feedback and reads `tools.members.me`.
+  Every pass still reads skills (`tools.agent.skills`), sends feedback, reads its own calls (`tools.agent.calls`)
+  and `tools.members.me`.
 - **One login per account** (a lock, not a default): its calls use only that login, whatever the agent asks; a call
   that picks another (`as: "home"`) is refused with `not_allowed`. Different from `runsAs`, which only sets the login a
   call uses when it picks none.
