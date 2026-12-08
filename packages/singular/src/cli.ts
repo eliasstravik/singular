@@ -38,6 +38,16 @@ const HELP = `${brand.command} <command>
                              dev running for this repo, or it starts dev itself (one copy, one data)
   deploy                     make the real one: this machine or another over SSH (asks
                              where, who can reach it, the backup folder and passphrase, the time zone)
+  owner new <name>           a new owner's ${brand.name} in one go, on Railway: a repo from the template
+                             (with Skills) on GitHub, a Railway project (Postgres, the vault and
+                             ${brand.name}, each with its own disk), the owner's skills repo (made private
+                             when it is not there) and general skills repos as skill sources, and the
+                             first sign-in link; asks for what is missing, prints no key
+    --repo <owner/name>      the new repo on GitHub (your GitHub account's <name> by default)
+    --workspace <name|id>    the Railway workspace it goes in
+    --skills <owner/name>    the owner's own skills repo (<repo>-skills by default)
+    --shared-skills <a/b,…>  general skills repos every owner gets (owner/name[/folder][@ref])
+    --title, --time-zone, the backup passphrase on standard input (--passphrase-stdin)
   backup [--check]           a backup of the real one now: database and files, locked (and copied off the
                              machine when SINGULAR_BACKUP_S3 is set); --check: the restore check instead
   restore <file>             put a backup back (the real one stops for it, then starts again)
@@ -84,6 +94,7 @@ export const FLAGS: Record<string, boolean> = {
   where: true, reach: true, backups: true, "time-zone": true, "passphrase-stdin": false, image: true, database: true, copies: true,
   name: true, days: true, check: false, "second-step": false, with: true, "before-update": false, resume: false,
   at: true, for: true, plugins: true, to: true, prefix: true, server: true,
+  repo: true, workspace: true, skills: true, "shared-skills": true,
 }
 export { HELP }
 
@@ -101,6 +112,7 @@ export const COMMAND_FLAGS: Record<string, readonly string[]> = {
   update: ["no-install", "dry-run"], rollback: ["resume", "dry-run"], "owner-link": [], revoke: ["dry-run"],
   safe: ["off", "port", "address"], start: [], migrate: ["second-step"], vault: [], "vault rotate": ["dry-run"],
   key: [], "key new": ["name", "days"], "key vm": ["days"], "key list": [], "key revoke": [], audit: [],
+  owner: [], "owner new": ["title", "repo", "workspace", "skills", "shared-skills", "time-zone", "passphrase-stdin", "dry-run"],
   skills: [], "skills sync": ["at", "to", "prefix", "server", "dry-run"], "skills read": ["at"],
 }
 
@@ -265,6 +277,9 @@ export async function main(argv: string[], io: { cwd?: string; write?: (s: strin
       return mcp(cwd, flags.get("port") ? Number(flags.get("port")) : undefined, fail)
     case "deploy":
       return deployCmd(cwd, out, flags, dryRun, fail)
+    case "owner":
+      if (rest[0] !== "new") return fail(`Use ${brand.command} owner new <name>. ${brand.command} owner-link is a new one-time owner link.`)
+      return ownerNewCmd(cwd, rest[1], out, flags, dryRun, fail)
     case "backup":
     case "owner-link":
     case "restore":
@@ -724,6 +739,39 @@ async function stdinText(): Promise<string> {
   const chunks: Buffer[] = []
   for await (const c of process.stdin) chunks.push(c as Buffer)
   return Buffer.concat(chunks).toString("utf8").split(/\r?\n/)[0] ?? ""
+}
+
+async function ownerNewCmd(cwd: string, name: string | undefined, out: Out, flags: Map<string, string>, dryRun: boolean, fail: (m: string, extra?: Record<string, unknown>) => number): Promise<number> {
+  const o = await import("./owner-new.ts")
+  const { titleOf } = await import("./new.ts")
+  const ask = !out.json && !flags.has("passphrase-stdin")
+  if (!name && ask) name = await prompt("The new repo's name, lower case letters, digits and dashes (like acme):")
+  if (!name || !/^[a-z][a-z0-9-]*$/.test(name)) return fail(`Say what to call it, in lower case letters, digits and dashes: ${brand.command} owner new acme.`)
+  const login = flags.has("repo") ? undefined : await o.githubLogin(o.realRun)
+  const pick = async (flag: string, question: string, fallback?: string) => flags.get(flag) || (ask ? await prompt(question, fallback ? { fallback } : {}) : fallback)
+  const title = (await pick("title", "The owner's name, as the app shows it:", titleOf(name)))!
+  const repo = await pick("repo", "The new repo on GitHub (owner/name):", login ? `${login}/${name}` : undefined)
+  const workspace = await pick("workspace", "The Railway workspace it goes in (its name or id):")
+  const skills = await pick("skills", "The owner's own skills repo (owner/name; made private when it is not there):", repo ? `${repo}-skills` : undefined)
+  const shared = flags.has("shared-skills") ? flags.get("shared-skills")! : ask ? ((await prompt("General skills repos every owner gets (owner/name, comma-separated; none: leave empty):")) ?? "") : ""
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
+  const timeZone = (await pick("time-zone", "The owner's time zone:", zone))!
+  const passphrase = dryRun ? "-".repeat(12) : process.env.SINGULAR_BACKUP_PASSPHRASE || (flags.has("passphrase-stdin") ? await stdinText() : ask ? await prompt("A passphrase that locks every backup (at least 12 characters; keep it in the owner's password manager):", { hidden: true }) : undefined)
+  const answers = { name, title, repo: repo ?? "", workspace: workspace ?? "", skills: skills ?? "", shared: shared.split(",").map((s) => s.trim()).filter(Boolean), timeZone, passphrase: passphrase ?? "" }
+  const bad = o.checkAnswers(answers)
+  if (bad.length) return fail(`owner new needs: ${bad.join("; ")}.`, { error: "bad_input", missing: bad })
+  const r = await o.ownerNew(answers, { cwd, dryRun, say: (l) => out.print(l) })
+  if (out.json) {
+    out.data(r)
+    return r.ok ? 0 : 1
+  }
+  if (!r.ok) return fail(r.message)
+  out.print(`\n✓ ${r.message}`)
+  if (r.ownerLink) out.print(`Owner link (works once, for 30 minutes; the owner opens it to become the owner):\n  ${r.ownerLink}`)
+  if (r.mcp) out.print(`Agents connect to: ${r.mcp}`)
+  if (r.skillSources) out.print(`Skill sources: ${r.skillSources.split(",").join(", ")}`)
+  for (const n of r.next ?? []) out.print(`· ${n}`)
+  return 0
 }
 
 async function deployCmd(cwd: string, out: Out, flags: Map<string, string>, dryRun: boolean, fail: (m: string, extra?: Record<string, unknown>) => number): Promise<number> {
