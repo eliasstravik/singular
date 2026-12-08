@@ -117,7 +117,7 @@ test("owner new: the answers it checks, the skill sources it writes, and the Rai
   assert.match(files.Dockerfile!, /caddy postgresql-client-18/)
   // The command line: asked nothing with --json, it names what is missing.
   let said = ""
-  const code = await main(["owner", "new", "acme", "--json"], { write: (s) => void (said += s) })
+  const code = await main(["owner", "new", "acme", "--repo", "maker/acme", "--json"], { write: (s) => void (said += s) })
   assert.equal(code, 1)
   assert.match(JSON.parse(said).message, /--workspace/)
 })

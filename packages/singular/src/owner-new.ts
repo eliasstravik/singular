@@ -395,7 +395,8 @@ export async function ownerNew(a: OwnerAnswers, o: Steps & { cwd: string; dryRun
     undo.push(`gh repo delete ${a.skills} --yes`)
   }
 
-  // 3. The Railway project, from .railway/railway.ts.
+  // 3. The Railway project, from .railway/railway.ts. Making it links the folder to it: every railway step after runs there
+  // (its --project would also want --environment).
   say(`Making the Railway project "${a.title}"…`)
   const init = await run("railway", ["init", "--name", a.title, "--workspace", a.workspace, "--json"], { cwd: dir })
   const project = lastJson(init.out)
@@ -412,25 +413,26 @@ export async function ownerNew(a: OwnerAnswers, o: Steps & { cwd: string; dryRun
     ["SINGULAR_VAULT_TOKEN", token],
     ["SINGULAR_BACKUP_PASSPHRASE", a.passphrase],
   ] as const) {
-    const set = await run("railway", ["variable", "set", key, "--stdin", "--service", "vault", "--project", projectId, "--skip-deploys", "--json"], { cwd: dir, input: value })
+    const set = await run("railway", ["variable", "set", key, "--stdin", "--service", "vault", "--skip-deploys"], { cwd: dir, input: value })
+    // Only its error is read: what it prints on success may hold the value.
     if (set.code !== 0) return fail(`Railway did not take ${key}: ${(set.err || "").trim().split("\n").pop() || `exit ${set.code}`}`)
   }
 
   // 5. Its public address, then both boxes built and started.
-  const domain = await run("railway", ["domain", "--service", "singular", "--port", "3000", "--project", projectId, "--json"], { cwd: dir })
+  const domain = await run("railway", ["domain", "--service", "singular", "--port", "3000", "--json"], { cwd: dir })
   const host = /([a-z0-9-]+(?:\.[a-z0-9-]+)*\.up\.railway\.app)/.exec(domain.out)?.[1]
   if (domain.code !== 0 || !host) return fail(`Railway gave no address: ${short(domain)}`)
   const address = `https://${host}`
   // Started again from main with the keys and the address in place (what the apply started had neither).
   for (const service of ["vault", "singular"]) {
-    const up = await run("railway", ["redeploy", "--from-source", "--service", service, "--project", projectId, "--yes", "--json"], { cwd: dir })
+    const up = await run("railway", ["redeploy", "--from-source", "--service", service, "--yes", "--json"], { cwd: dir })
     if (up.code !== 0) return fail(`Railway did not start ${service}: ${short(up)}`)
   }
   say(`Waiting for ${address} to answer (Railway builds the box first: a few minutes)…`)
   if (!(await (o.waitReady ?? pollReady)(address))) return fail(`${address} did not answer within 20 minutes. Railway's build log says why: railway logs --build --service singular.`)
 
   // 6. The first sign-in link, asked of the running box through Railway's own way in.
-  const link = await run("railway", ["ssh", "--project", projectId, "--service", "singular", "--", "sh", "-c", `cd /app/repo && ${brand.command} owner-link --json`], { cwd: dir })
+  const link = await run("railway", ["ssh", "--service", "singular", "--", "sh", "-c", `cd /app/repo && ${brand.command} owner-link --json`], { cwd: dir })
   const got = lastJson(link.out)
   if (link.code !== 0 || !got?.link) return fail(`${address} runs, but it gave no owner link: ${short(link)}. Ask again: railway ssh --service singular -- ${brand.command} owner-link`)
   return {
