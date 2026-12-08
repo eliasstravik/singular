@@ -9,7 +9,8 @@
   and checked by the vault; each code works once) with ten recovery codes (the engine's backup codes: made only after
   the password is said again, kept encrypted with the engine's secret, each taken out with a compare-and-swap as it is
   checked, so one works once even when two tries race; the engine's own code-app step stays off, since it takes one
-  code twice in its window), passkeys, a reset link
+  code twice in its window), passkeys (made, listed or removed only by a session all the way in: a password still
+  waiting for its code cannot add one), a reset link
   by mail (the same answer whether or not the email is a member's), and work accounts kept by the vault (Google, Microsoft or a company login: the app entry's secret and the code's trade
   stay in the vault, through openid-client, the certified OpenID Connect library: PKCE, state, nonce and the ID token's
   issuer, audience and times checked). Links (owner,
@@ -26,7 +27,8 @@
   (agents.md, Call history).
 - **Agent links.** No agent link reaches admin, the widest included (`singular mcp` too): members and roles, removing accounts,
   hosting, deleting Activity, webhook secrets, the business's settings and where event notices may go are for
-  the person's own browser. Groups and Share are reachable. So is
+  the person's own browser, as are Mail's mailbox (reset links and invitations caught before a sending service is set
+  up) and its events secret. Groups and Share are reachable. So is
   starting an account (`accounts.add`, `accounts.again`): the person types the key or signs in on the
   vault's own page, which lists every address it may go to; the agent never sees a key. Connecting an agent is one yes: Allow lets it use
   every plugin the person uses, as them (Cancel says no). A link or pass made ahead in Settings can be limited, when
@@ -157,3 +159,31 @@ Read for the launch: sign-in, sessions, Share, the vault, public pages, and buil
 | The command's own way in (`singular call`, `mcp`) on the real one. | Nothing to fix: it listens on the box's 127.0.0.1 only, behind a key in the data folder. |
 | Dev answered to any host name: a website could point its own name at 127.0.0.1 and, since you are the owner in dev without signing in, run any tool as you (DNS rebinding). | Every request's host is checked first: only this computer's names, the Singular's own address and `SINGULAR_HOSTS`; anything else gets 421. |
 | Sign-in links' pages on a host with no web proxy in front. | Nothing to fix: Singular passes `/_vault/` through without cookies or authorization. |
+
+## The sign-in review
+
+Read every way into a public Singular: `/mcp` and its OAuth for agent apps, agent passes and their limits, member
+sign-in, webhooks, the vault and its links, live lines, and what answers without a sign-in.
+
+| Found | Fixed |
+| --- | --- |
+| Someone with an owner's or admin's password but not their code app could add a passkey of their own while the sign-in waited for the code, then sign in with it: the code step skipped. The engine counts a session waiting for its code as signed in. | Every passkey step but signing in with one needs a session all the way in. |
+| An agent of an owner or admin could read Mail's mailbox: before a sending service is set up it holds reset links and invitations, so the agent could ask for a member's reset and set their password. It could also open the mail events secret. | `mail.mailbox` and `mail.events_secret` are for the person's own browser, as `triggers.secret_page` is. |
+| A pass's limits (view only, chosen services) were checked only when the tool was listed at that moment: a call that came while its plugin reloaded waited for the reload and ran unchecked. | The pass checks again at the one place every call runs, once the tool is found. |
+| A live line let a member hear any plugin's channels, also one not shared with them. | A member joins a plugin's channel only while the plugin is shared with them. |
+| A request written with a host in its address (`//elsewhere/…`, `http://elsewhere/…`) read as that host where a handler made a URL of it: the vault's pass-through sent it there. | Only a path is a request's address (anything else gets 400), and the pass-through sends only the path and query to the vault. |
+| Tokens and link secrets in the log. | Nothing to fix: the log keeps a path without its query, with agent links, file links, vault links, sign-in links and invitations hidden; errors name a code, never a token. |
+| Guessing a token, a key or a link. | Nothing to fix: each is long and random; a wrong password, code or pairing code waits (counted in the database). |
+
+Chosen not to fix, and why:
+
+- A work account (Google, Microsoft, a company login) signs an owner in without the code app: that service does its
+  own second step, and the owner chooses to switch one on.
+- Owners and admins read the mailbox in their own browser, reset links included: they are trusted with who gets in,
+  and an owner's or admin's account still needs its code after a reset.
+- Webhook addresses, `/mcp` and the HTTP door answer a wrong signature or token without a per-address limit: each
+  check is one cheap comparison, the secrets are too long to guess, and a flood is the host's edge's to stop.
+- Users' engine answers its own `/account/api/oauth2/*` addresses (its apps and consents) to a signed-in user: they
+  are that user's own, and its tokens reach only the Site's agent door.
+- A vault link given to an agent (`accounts.add`) can be opened by that agent: by design the person types the key or
+  signs in there, and the agent never sees a key that is already kept.

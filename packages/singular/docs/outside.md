@@ -32,7 +32,8 @@ own pages), hear changes on the **Live** line and may connect their own agent. A
   consent and carries a one-click unsubscribe. A plugin sends only from a tool that says Send or a trigger its
   maker said yes to, at most 200 an hour (`SINGULAR_MAIL_HOURLY`). A queue with steady retries, and a do-not-send list fed by bounces.
 - Until a sending service is set up, mails are caught in the mailbox (always in dev). Settings, Mail (owners and admins)
-  shows how mail is sent, the last mails, the mailbox and the do-not-send list; `mail.set` picks the service by name:
+  shows how mail is sent, the last mails, the mailbox and the do-not-send list (the mailbox holds reset links and
+  invitations, so it and the events secret are for the person's own browser, never an agent); `mail.set` picks the service by name:
   `json` (any service that takes Mail's own JSON), `resend` or `postmark`, each a small file in `base/mail/senders/`
   that shapes the mail the service's way. Its key is the account named `mail`, with the header `mail.status` names.
 - Members' invitations and reset links go out through Mail, and are given to copy too.
@@ -84,6 +85,7 @@ export default channel({
 
 A tool sends with `await ctx.live.send("table.7", "moved", { to: "e4" })`; a page hears with
 `useChannel("tables.table.7", (event, data) => …)` from the kit. `join` runs as the person asking, so own rows hold.
+A member hears a plugin's channels only while the plugin is shared with them (Share), as with its tools.
 An event carries at most 7000 bytes: send what changed, and let the page call a tool for the rest. The team's own
 screens read again by themselves when anyone changes something. Between several boxes events go through Postgres.
 
