@@ -299,8 +299,10 @@ or a private network needs `"permissions": ["local-network"]` in `plugin.json` a
 
 For a service people only need the tools of (Gmail, Slack, GitHub, Linear, Notion, any tool server or API), no plugin
 is needed: `services.add` adds it at runtime, from the catalog (`{ "catalog": "gmail" }`) or by its address
-(`{ "server": "https://mcp.example.com/mcp", "title": "Bookkeeping" }`, or `{ "api": ".../openapi.json" }`), and
-answers with the sign-in link to give the person. Its tools are then `services.<name>_<tool>` (several accounts of one
+(`{ "server": "https://mcp.example.com/mcp", "title": "Bookkeeping" }`, `{ "api": ".../openapi.json" }`, or a GraphQL
+API, `{ "graphql": "https://api.example.com/graphql" }`), and answers with the sign-in link to give the person. An API
+takes a key, or the business's own app entry there: add its sign-in and token addresses (`"authorize"`, `"token"`,
+`"scope"`); the vault renews the sign-in. Its tools are then `services.<name>_<tool>` (several accounts of one
 service: `as: "work"`). See the docs' services page.
 
 Or make a service's tools the plugin's own, with one file in `wraps/`:

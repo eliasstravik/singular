@@ -280,6 +280,229 @@ test("how a tool server signs in is found by asking it: an app entry when it tak
   }
 })
 
+/**
+ * A stand-in API that signs in with the business's own app entry (its sign-in and token addresses named nowhere, so
+ * they are given), with a REST description and a GraphQL endpoint. Its sign-ins last a second, so each call renews.
+ */
+async function signedApi() {
+  const seen: { auth: string; query?: string; variables?: any; operationName?: string }[] = []
+  const tokens: { grant: string; client: string; secret: string }[] = []
+  let n = 0
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url ?? "/", "http://x")
+    const origin = `http://${req.headers.host}`
+    const chunks: Buffer[] = []
+    for await (const c of req) chunks.push(c as Buffer)
+    const body = Buffer.concat(chunks).toString()
+    const json = (status: number, v: unknown) => {
+      res.writeHead(status, { "content-type": "application/json" })
+      res.end(JSON.stringify(v))
+    }
+    const auth = String(req.headers.authorization ?? "")
+    if (url.pathname === "/oauth/authorize") {
+      const back = new URL(url.searchParams.get("redirect_uri")!)
+      back.searchParams.set("code", "code-1")
+      back.searchParams.set("state", url.searchParams.get("state")!)
+      res.writeHead(302, { location: back.href })
+      return res.end()
+    }
+    if (url.pathname === "/oauth/token") {
+      const f = new URLSearchParams(body)
+      tokens.push({ grant: f.get("grant_type")!, client: f.get("client_id")!, secret: f.get("client_secret") ?? "" })
+      if (f.get("client_secret") !== "api-secret-1") return json(401, { error: "invalid_client" })
+      return json(200, { access_token: `tok-${++n}-abcdef`, refresh_token: `refresh-${n}`, expires_in: 1 })
+    }
+    const signedIn = /^Bearer tok-\d+-abcdef$/.test(auth) && auth === `Bearer tok-${n}-abcdef`
+    if (url.pathname === "/openapi.json") return json(200, { openapi: "3.0.0", servers: [{ url: `${origin}/v1` }], paths: { "/tasks": { get: { operationId: "listTasks", summary: "Every task." } } } })
+    if (url.pathname === "/v1/tasks") {
+      seen.push({ auth })
+      return signedIn ? json(200, [{ id: "t1", title: "Call Anna" }]) : json(401, { error: "sign in" })
+    }
+    if (url.pathname === "/graphql" && req.method === "POST") {
+      const q = JSON.parse(body)
+      seen.push({ auth, query: q.query, variables: q.variables, operationName: q.operationName })
+      if (!signedIn && auth !== "Bearer gql-key-123456") return json(401, { errors: [{ message: "not signed in" }] })
+      if (/__schema/.test(q.query)) return json(200, { data: { __schema: GRAPHQL_SCHEMA } })
+      if (/projectDelete/.test(q.query)) return json(200, { data: { projectDelete: true } })
+      if (/projectCreate/.test(q.query)) return json(200, { data: { projectCreate: { id: "p9", name: q.variables.input.name } } })
+      if (/projects/.test(q.query)) return json(200, { data: { projects: { edges: [{ node: { id: "p1", name: "Website" } }] } } })
+      if (/project\(/.test(q.query)) return q.variables.id === "p1" ? json(200, { data: { project: { id: "p1", name: "Website" } } }) : json(200, { data: { project: null }, errors: [{ message: "Project not found" }] })
+      return json(200, { errors: [{ message: "unknown" }] })
+    }
+    json(404, { error: "not here" })
+  })
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()))
+  const port = (server.address() as any).port
+  return { url: `http://127.0.0.1:${port}`, seen, tokens, close: () => new Promise<void>((r) => (server.closeAllConnections(), server.close(() => r()))) }
+}
+
+const t = (kind: string, name: string | null, ofType: any = null) => ({ kind, name, ofType })
+const nn = (x: any) => t("NON_NULL", null, x)
+const scalar = (name: string) => t("SCALAR", name)
+const obj = (name: string) => t("OBJECT", name)
+/** The stand-in's description of itself: Relay-style projects, one project by ID, and two mutations. */
+const GRAPHQL_SCHEMA = {
+  queryType: { name: "Query" },
+  mutationType: { name: "Mutation" },
+  types: [
+    { kind: "OBJECT", name: "Query", fields: [
+      { name: "projects", description: "Every project.", args: [{ name: "first", type: scalar("Int"), defaultValue: null }], type: nn(obj("ProjectConnection")) },
+      { name: "project", description: "One project.", args: [{ name: "id", type: nn(scalar("ID")), defaultValue: null }], type: obj("Project") },
+    ] },
+    { kind: "OBJECT", name: "Mutation", fields: [
+      { name: "projectCreate", description: "Make a project.", args: [{ name: "input", type: nn(t("INPUT_OBJECT", "ProjectCreateInput")), defaultValue: null }], type: nn(obj("Project")) },
+      { name: "projectDelete", description: null, args: [{ name: "id", type: nn(scalar("ID")), defaultValue: null }], type: nn(scalar("Boolean")) },
+    ] },
+    { kind: "OBJECT", name: "ProjectConnection", fields: [{ name: "edges", args: [], type: nn(t("LIST", null, nn(obj("ProjectEdge")))) }] },
+    { kind: "OBJECT", name: "ProjectEdge", fields: [{ name: "node", args: [], type: nn(obj("Project")) }] },
+    { kind: "OBJECT", name: "Project", fields: [
+      { name: "id", args: [], type: nn(scalar("ID")) },
+      { name: "name", args: [], type: nn(scalar("String")) },
+      { name: "state", args: [], type: t("ENUM", "State") },
+      { name: "services", args: [{ name: "first", type: nn(scalar("Int")), defaultValue: null }], type: obj("ProjectConnection") },
+    ] },
+    { kind: "INPUT_OBJECT", name: "ProjectCreateInput", inputFields: [{ name: "name", type: nn(scalar("String")), defaultValue: null }, { name: "state", type: t("ENUM", "State"), defaultValue: null }] },
+    { kind: "ENUM", name: "State", enumValues: [{ name: "ACTIVE" }, { name: "PAUSED" }] },
+    { kind: "SCALAR", name: "ID" }, { kind: "SCALAR", name: "String" }, { kind: "SCALAR", name: "Int" }, { kind: "SCALAR", name: "Boolean" },
+  ],
+}
+
+test("an API that signs in with the business's app entry: the addresses given, the entry typed once on the vault's page, sign-ins renewed", async () => {
+  const api = await signedApi()
+  const v = await vault()
+  const root = repo({}, { people: true, services: true })
+  let a: Awaited<ReturnType<typeof app>> | undefined
+  try {
+    a = await app(root)
+    const { b, loader, member } = a
+    // Half the addresses is refused; then the API, its sign-in and token addresses, and the rights to ask for.
+    assert.equal((await b.call("services.add", { api: `${api.url}/openapi.json`, title: "Tasks", authorize: `${api.url}/oauth/authorize` })).error, "bad_input")
+    const add = await b.call("services.add", { api: `${api.url}/openapi.json`, title: "Tasks", authorize: `${api.url}/oauth/authorize`, token: `${api.url}/oauth/token`, scope: "tasks" })
+    assert.ok(add.ok, add.message)
+    assert.equal(add.result.kind, "app")
+    assert.match(add.result.message, /app entry/)
+    // The vault's page takes the app entry's ID and secret, then sends the person to the service, with the rights asked.
+    const page = new Browser(a.server.address)
+    assert.match((await page.go(add.result.link)).text, /Client secret/)
+    const toService = await page.go(add.result.link, { client_id: "acme-app", client_secret: "api-secret-1" })
+    assert.equal(toService.status, 303, toService.text)
+    const to = new URL(toService.location)
+    assert.equal(to.pathname, "/oauth/authorize")
+    assert.equal(to.searchParams.get("scope"), "tasks")
+    const back = await page.go(toService.location)
+    assert.match((await page.go(back.location.replace(/^http:\/\/[^/]+/, ""))).text, /Tasks is connected/)
+    await b.call("services.list")
+    assert.deepEqual(names(loader), ["services.tasks_list_tasks"])
+    // Its sign-in lasts a second: the vault renews it with the refresh key before the call, and the call goes through.
+    assert.deepEqual(await (await b.call("services.tasks_list_tasks")).result, [{ id: "t1", title: "Call Anna" }])
+    assert.equal(api.tokens[0]!.grant, "authorization_code")
+    assert.ok(api.tokens.some((x) => x.grant === "refresh_token" && x.client === "acme-app"), JSON.stringify(api.tokens))
+    assert.match(api.seen.at(-1)!.auth, /^Bearer tok-\d+-abcdef$/)
+
+    // A second account of it, a member's own: the same addresses, kept; only the service's sign-in, the entry not typed again.
+    const m = await member("maja@acme.example")
+    const own = await m.call("services.add", { api: `${api.url}/openapi.json`, title: "Tasks", for: "me" })
+    assert.ok(own.ok, own.message)
+    assert.equal(own.result.kind, "app")
+    const straight = await new Browser(a.server.address).go(own.result.link)
+    assert.equal(straight.status, 303, straight.text)
+    assert.match(straight.location, /client_id=acme-app/)
+    assert.match(straight.location, /scope=tasks/)
+    // A member does not move where it signs in.
+    assert.equal((await m.call("services.add", { api: `${api.url}/openapi.json`, title: "Tasks", for: "me", label: "x", authorize: `${api.url}/elsewhere`, token: `${api.url}/oauth/token` })).error, "not_allowed")
+
+    // A GraphQL API of the same service, signing in with the Tasks app entry: no form, straight to the sign-in.
+    const gql = await b.call("services.add", { graphql: `${api.url}/graphql`, title: "Projects", authorize: `${api.url}/oauth/authorize`, token: `${api.url}/oauth/token`, appFrom: "tasks" })
+    assert.ok(gql.ok, gql.message)
+    assert.equal(gql.result.kind, "app")
+    assert.equal((await b.call("services.add", { graphql: `${api.url}/graphql`, title: "Other", authorize: `${api.url}/oauth/authorize`, token: `${api.url}/oauth/token`, appFrom: "nothing" })).error, "bad_input")
+    const p2 = new Browser(a.server.address)
+    const go = await p2.go(gql.result.link)
+    assert.equal(go.status, 303, go.text)
+    assert.match(go.location, /client_id=acme-app/)
+    assert.match((await p2.go((await p2.go(go.location)).location.replace(/^http:\/\/[^/]+/, ""))).text, /Projects is connected/)
+    await b.call("services.list")
+    assert.deepEqual(names(loader).filter((x) => x.startsWith("services.projects_")), ["services.projects_project", "services.projects_project_create", "services.projects_project_delete", "services.projects_projects"])
+    assert.ok((await b.call("services.projects_projects")).ok)
+    assert.match(api.seen.at(-1)!.auth, /^Bearer tok-\d+-abcdef$/)
+  } finally {
+    await a?.server.close()
+    await a?.loader.stop()
+    await v.close()
+    await api.close()
+    rm(root)
+  }
+})
+
+test("a GraphQL API with a key: one tool per query and mutation, what each does, the fields to get back, through an agent", async () => {
+  const api = await signedApi()
+  const v = await vault()
+  const root = repo({}, { people: true, services: true })
+  let a: Awaited<ReturnType<typeof app>> | undefined
+  try {
+    a = await app(root)
+    const { b, loader } = a
+    const add = await b.call("services.add", { graphql: `${api.url}/graphql`, title: "Deploys" })
+    assert.ok(add.ok, add.message)
+    assert.equal(add.result.kind, "key")
+    // Another address under the same name, or two ways at once, is refused.
+    assert.equal((await b.call("services.add", { graphql: `${api.url}/other`, title: "Deploys" })).error, "bad_input")
+    assert.equal((await b.call("services.add", { graphql: `${api.url}/graphql`, api: `${api.url}/openapi.json` })).error, "bad_input")
+    assert.match((await paste(add.result.link, "gql-key-123456")).text, /is connected/)
+    await b.call("services.list")
+    const tools = Object.fromEntries(loader.tools().filter((x) => x.name.startsWith("services.deploys_")).map((x) => [x.name.slice(17), x]))
+    assert.deepEqual(Object.keys(tools).sort(), ["project", "project_create", "project_delete", "projects"])
+    // A query is View; a mutation Send, or Delete when named so; both guessed until someone labels them.
+    assert.deepEqual(Object.fromEntries(Object.entries(tools).map(([k, x]) => [k, [x.does, !!x.guessed]])), { projects: ["View", false], project: ["View", false], project_create: ["Send", true], project_delete: ["Delete", true] })
+    // Its input is the field's arguments, input objects and enums included, plus the fields to get back.
+    const create = tools.project_create!.input as any
+    assert.deepEqual(create.required, ["input"])
+    assert.deepEqual(create.properties.input.properties.state.enum, ["ACTIVE", "PAUSED"])
+    assert.deepEqual(create.properties.input.required, ["name"])
+    assert.match(create.properties.select.description, /id name state/)
+    assert.equal(tools.project_delete!.input!.properties!.select, undefined, "a field that returns a plain value has nothing to select")
+
+    // A call: the field with its arguments as variables, and the plain fields a few levels down (not one that needs an argument).
+    const listed = await b.call("services.deploys_projects", { first: 5 })
+    assert.ok(listed.ok, listed.message)
+    assert.deepEqual(listed.result, { edges: [{ node: { id: "p1", name: "Website" } }] })
+    const sent = api.seen.at(-1)!
+    assert.equal(sent.auth, "Bearer gql-key-123456")
+    assert.equal(sent.query, "query Call($first: Int) { projects(first: $first) { edges { node { id name state } }\n} }")
+    assert.deepEqual(sent.variables, { first: 5 })
+    assert.equal(sent.operationName, "Call")
+    // The fields asked for; and a selection that would end the field (a mutation behind a View tool) is refused.
+    assert.ok((await b.call("services.deploys_project", { id: "p1", select: 'id name # }' })).ok)
+    assert.equal(api.seen.at(-1)!.query, 'query Call($id: ID!) { project(id: $id) { id name # }\n} }')
+    for (const bad of ["id } } mutation M { projectDelete(id: \"p1\") } query Q { projects { edges", "id }", 'id name(x: "}")  }']) assert.equal((await b.call("services.deploys_project", { id: "p1", select: bad })).error, "bad_input", bad)
+    assert.ok((await b.call("services.deploys_project", { id: "p1", select: 'id name(format: "{")' })).ok, "a brace inside a string is no brace")
+    // The API's own errors come back as the call's.
+    const missing = await b.call("services.deploys_project", { id: "nope" })
+    assert.equal(missing.error, "failed")
+    assert.match(missing.message!, /Project not found/)
+    const made = await b.call("services.deploys_project_create", { input: { name: "Docs", state: "ACTIVE" } })
+    assert.deepEqual(made.result, { id: "p9", name: "Docs" })
+    assert.match(api.seen.at(-1)!.query!, /^mutation Call\(\$input: ProjectCreateInput!\) \{ projectCreate\(input: \$input\) \{ id name state\n\} \}$/)
+    assert.equal((await b.call("services.deploys_project_create", { input: { state: "ACTIVE" } })).error, "bad_input", "the input is checked before it goes")
+
+    // Through an agent: search finds them, execute runs them.
+    const person = await loader.need<any>("people").person((await b.call("members.me")).result.id)
+    const found = await loader.need<any>("connection").rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "search", arguments: { words: "project" } } }, person, { scope: {} })
+    assert.match(JSON.stringify(found.result.structuredContent), /services\.deploys_projects/)
+    const ran = await loader.need<any>("connection").rpc({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "execute", arguments: { code: `async () => (await tools.services.deploys_project({ id: "p1", select: "name" })).name` } } }, person, { scope: {} })
+    assert.equal(ran.result.structuredContent.result, "Website")
+    // A label moves what one does.
+    assert.ok((await b.call("services.label", { name: "deploys", tool: "project_create", does: "Edit" })).ok)
+    assert.equal(loader.tools().find((x) => x.name === "services.deploys_project_create")!.does, "Edit")
+  } finally {
+    await a?.server.close()
+    await a?.loader.stop()
+    await v.close()
+    await api.close()
+    rm(root)
+  }
+})
+
 test("the catalog: one pick, the right way to sign in, its tools at once; Google's share one app entry; Gmail sends plain words", async () => {
   const v = await vault()
   const root = repo({}, { people: true, services: true })
