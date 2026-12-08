@@ -1,4 +1,5 @@
 import { Refusal } from "../../src/types.ts"
+import { type Choice, describeLimits, type Limits, limitRefusal, limitsShow } from "./limits.ts"
 
 export type Scope = {
   /** Reference to the current credential for outstanding work. Never the bearer secret. */
@@ -14,8 +15,10 @@ export type Scope = {
   readOnly?: boolean
   /** Only these tools, by their full name. */
   tools?: string[]
-  /** Which labelled account of a kind its calls use: { google: "work" }. */
+  /** Which labelled account of a kind its calls use: { google: "work" }. A default: a call may pick another. */
   runsAs?: Record<string, string>
+  /** A pass's limits (limits.ts): its services, its locked logins, what it only views. */
+  limits?: Limits
   /** A connector's own opening words for the agent (its client.json "words"). */
   words?: string
 }
@@ -38,7 +41,7 @@ const ADMIN_TOOLS = ["services.remove", "services.label", "activity.delete", "tr
 /** Building: changing a plugin's code, or which plugins run. */
 const BUILD = ["hosting.update", "plugins.browse", "plugins.look", "plugins.read_file", "plugins.versions", "plugins.write_file", "plugins.remove_file", "plugins.discard", "plugins.save", "plugins.add", "plugins.switch", "plugins.remove", "plugins.roll_back"]
 /** A client cannot delegate access or mint credentials, even when it acts as the owner. */
-const DELEGATION = ["agent.make_link", "agent.make_key", "agent.make_pass", "clients.make_key", "clients.permit"]
+const DELEGATION = ["agent.make_link", "agent.make_key", "agent.make_pass", "agent.limit_pass", "clients.make_key", "clients.permit"]
 
 /** The call history's own tool: every pass may read its own calls. */
 const OWN_CALLS = "agent.calls"
@@ -56,20 +59,25 @@ export function refused(s: Scope, tool: string, does: string): Refusal | undefin
   if (s.plugins && !s.plugins.includes(plugin)) return new Refusal("not_allowed", `${what} reaches only ${list(s.plugins)}, not ${plugin}.${s.name && !s.id?.startsWith("client:") ? ` (the link "${s.name}")` : ""}`)
   if (s.tools && !s.tools.includes(tool)) return new Refusal("not_allowed", `${what} reaches only the tools ${list(s.tools)}, not ${tool}.`)
   if (s.readOnly && does !== "View") return new Refusal("not_allowed", `${what} only views: ${tool} ${does.toLowerCase()}s.`)
+  if (s.limits) {
+    const no = limitRefusal(s.limits, tool, does, s.name ? `The pass "${s.name}"` : "This pass")
+    if (no) return no
+  }
   if (BUILD.includes(tool)) return new Refusal("not_allowed", `Plugin code is managed in the repository.`)
   return undefined
 }
 
 /** Whether this link may show this plugin's screens. */
-export const showsPlugin = (s: Scope, plugin: string) => !s.plugins || s.plugins.includes(plugin)
+export const showsPlugin = (s: Scope, plugin: string) => (!s.plugins || s.plugins.includes(plugin)) && limitsShow(s.limits, plugin)
 
 /** The frame's own pages a narrow link may show: none. */
-export const showsPage = (s: Scope, _page: string) => !s.plugins && !s.tools
+export const showsPage = (s: Scope, _page: string) => !s.plugins && !s.tools && !s.limits?.services
 
 /** In a sentence: what it reaches. */
-export function describe(s: Scope): string {
-  const parts = [s.plugins ? `only ${list(s.plugins)}` : "every plugin you use", ...(s.tools ? [`only the tools ${list(s.tools)}`] : []), s.readOnly ? "view only" : "views and changes", "no building", ...Object.entries(s.runsAs ?? {}).map(([k, v]) => `runs as ${k} "${v}"`)]
-  return parts.join(" · ")
+export function describe(s: Scope, choices?: Choice[]): string {
+  const narrowed = s.limits ? describeLimits(s.limits, choices) : []
+  const parts = [s.plugins ? `only ${list(s.plugins)}` : s.limits?.services ? undefined : "every plugin you use", ...narrowed, ...(s.tools ? [`only the tools ${list(s.tools)}`] : []), s.readOnly ? "view only" : "views and changes", "no building", ...Object.entries(s.runsAs ?? {}).map(([k, v]) => `runs as ${k} "${v}"`)]
+  return parts.filter(Boolean).join(" · ")
 }
 
 const list = (xs: string[]) => (xs.length ? xs.join(", ") : "nothing")

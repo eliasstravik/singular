@@ -1064,6 +1064,7 @@
   "server.agent.daysIsFromTo": "days is from 1 to 3650.",
   "server.agent.madeTheKey": "made the key \"{name}\"",
   "server.agent.madeThePass": "made a pass for the VM \"{name}\"",
+  "server.agent.limitedThePass": "changed what the pass \"{link}\" reaches",
   "server.agent.vmNameIsNotOne": "Give the VM's name as exe.dev shows it: lower-case letters, digits and dashes, up to 40.",
   "server.agent.aKeyIsAlwaysTiedTo": "A key is always tied to an agent link made ahead: make one with make_link, then give its id.",
   "server.agent.theLinkIsNotYours": "The link \"{name}\" is not yours.",

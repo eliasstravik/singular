@@ -13,6 +13,7 @@ import { type WebSocket, WebSocketServer } from "ws"
 import { type ChannelDef, type Db, type Person, plugin, Refusal, type Via } from "../../src/index.ts"
 import { baseOf, knownHost } from "../../src/page.ts"
 import type { StorageApi } from "../storage/index.ts"
+import { showsPlugin } from "../agent/scope.ts"
 
 /** Per person, per box: open pages, channels on one page, and what one page may say a second. */
 export const LIVE_LIMITS = { connections: 10, channels: 50, perSecond: 20, payload: 7000 }
@@ -23,7 +24,7 @@ export const CHANGES = "singular.changes"
 /** A device's own channel, with its id after: the orders plugins send it. */
 export const DEVICE_ORDERS = "clients.device"
 
-type Who = { person: Person; via: Via; kind: "member" | "user" | "device" | "public"; scope?: { plugins?: string[] } }
+type Who = { person: Person; via: Via; kind: "member" | "user" | "device" | "public"; scope?: { plugins?: string[]; limits?: { services?: string[] } } }
 type Conn = { id: string; ws: WebSocket; who: Who; channels: Set<string>; said: number[]; alive: boolean }
 type PeopleApi = { who: (req: http.IncomingMessage) => Promise<Person | undefined> }
 const STRANGER: Person = { id: "outside", name: "Someone outside", role: "Guest" }
@@ -102,7 +103,7 @@ export default plugin({
       if (!def) return { ok: false, why: `There is no channel "${m[1]}.${m[2]}": a plugin names one in its channels/ folder.` }
       const who_ = def.who ?? ["members"]
       // A client's sign-in reaches only its plugins: its line hears only theirs.
-      if (who.scope?.plugins && !who.scope.plugins.includes(m[1]!)) return { ok: false, why: "This app does not reach that." }
+      if (who.scope && !showsPlugin(who.scope, m[1]!)) return { ok: false, why: "This app does not reach that." }
       const allowed = who.kind === "member" ? who_.includes("members") : who.kind === "user" ? who_.includes("users") || who_.includes("public") : who.kind === "device" ? who_.includes("devices") : who_.includes("public")
       if (!allowed) return { ok: false, why: who.kind === "public" ? "Sign in to hear this." : "This channel is not open to you." }
       if ((await ctx.need<{ isOff?: (n: string) => Promise<boolean> }>("plugins")?.isOff?.(m[1]!))) return { ok: false, why: "This is not available." }
@@ -164,7 +165,7 @@ export default plugin({
       const w = await ctx.need<{ who: (r: http.IncomingMessage, at?: string) => Promise<any> }>("connection")?.who(req, at).catch(() => undefined)
       if (!w) return undefined
       const kind = (w.person.kind ?? "member") as "member" | "user" | "device"
-      return { person: w.person, via: "person", kind, ...(w.scope?.plugins ? { scope: { plugins: w.scope.plugins } } : {}) }
+      return { person: w.person, via: "person", kind, ...(w.scope?.plugins || w.scope?.limits?.services ? { scope: { ...(w.scope.plugins ? { plugins: w.scope.plugins } : {}), ...(w.scope.limits?.services ? { limits: { services: w.scope.limits.services } } : {}) } } : {}) }
     }
     const upgrade = (req: http.IncomingMessage, socket: Duplex, head: Buffer) => {
       const url = new URL(req.url ?? "/", "http://x")

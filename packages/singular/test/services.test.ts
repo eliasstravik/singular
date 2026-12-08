@@ -212,6 +212,19 @@ test("a tool server added at runtime: its own sign-in found by asking it, tools 
     const removeViaAgent = await loader.need<any>("connection").rpc({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "execute", arguments: { code: `async () => tools.services.remove({ name: "books", all: true })` } } }, person, { scope: {} })
     assert.match(JSON.stringify(removeViaAgent), /never through an agent/)
 
+    // A pass limited to this service: its view tools only, on its one locked login; the Services plugin's own tools are left out.
+    const choice = (await b.call("agent.pass_choices")).result.choices.find((c: any) => c.key === "services.books")
+    assert.ok(choice, "an added service is a choice of its own")
+    assert.equal(choice.kind, "service")
+    const login = choice.accounts[0].logins.find((l: any) => l.whose === "everyone")
+    const pass = await b.call("agent.make_link", { name: "Books VM", limits: { services: ["services.books"], logins: { books: login.id }, viewOnly: ["services.books"] } })
+    assert.ok(pass.ok, pass.message)
+    const via = async (code: string) => (await loader.need<any>("connection").rpc({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "execute", arguments: { code } } }, person, { scope: { asPerson: true, id: pass.result.id, name: "Books VM" } })).result
+    assert.equal((await via(`async () => (await tools.services.books_list_customers()).called`)).structuredContent.result, "listCustomers")
+    assert.match((await via(`async () => tools.services.books_list_customers({ as: "mine" })`)).content[0].text, /may not pick "mine"/)
+    assert.match((await via(`async () => tools.services.books_send_reminder({ to: "a@b.example" })`)).content[0].text, /only views services\.books/)
+    assert.match((await via(`async () => tools.services.list()`)).content[0].text, /reaches only services\.books, not services/)
+
     // Remove: the member's own goes; everyone's stays. The owner removes the rest and the tools go with it.
     const mine = await m.call("services.remove", { name: "books", label: "mine" })
     assert.ok(mine.ok, mine.message)

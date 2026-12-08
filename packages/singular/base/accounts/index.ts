@@ -62,7 +62,7 @@ export type AccountsApi = {
   /** Every record, for another base plugin (Services): never a key. */
   records: () => Promise<{ id: string; name: string; title: string; kind: string; forMember: string; label: string; state: string; service: string }[]>
   /** The record a person's call uses (their own of that name, else everyone's; by label when several): refused with the way to sign in when it is missing or not signed in. */
-  pick: (name: string, person: Person | undefined, label?: string) => Promise<{ id: string; title: string }>
+  pick: (name: string, person: Person | undefined, label?: string, call?: { as?: Record<string, string>; lock?: Record<string, string> }) => Promise<{ id: string; title: string }>
   /** One request with a record's key, through the vault, written down as one use of that plugin. */
   send: (handle: string, url: string, init: { method?: string; headers?: Record<string, string>; body?: string }, by: { plugin: PluginInfo; person?: Person; via?: Via; trigger?: string; pass?: Pass }) => Promise<Response>
   /** Run when the records change (added, removed, signed in, signed out): the account names it touched, or all. One per plugin. */
@@ -162,6 +162,25 @@ export default plugin({
       return find()
     }
 
+    /**
+     * The record a call uses: a pass's locked login when it has one for this account (asking for another is refused),
+     * else the one asked for by label, else the pass's default (runs as), else the person's own, then everyone's.
+     */
+    const chosen = async (name: string, person: Person | undefined, asked: string | undefined, call?: { as?: Record<string, string>; lock?: Record<string, string> }): Promise<Row | undefined> => {
+      const lock = call?.lock?.[name]
+      if (lock === undefined) return recordFor(name, person, asked ?? call?.as?.[name])
+      const find = () => db().one<Row>("select * from accounts where id = $1 and name = $2 and (for_member = '' or for_member = $3)", [lock, name, person?.id ?? ""])
+      let r = await find()
+      if (!r) throw new Refusal("not_allowed", `This pass uses only one ${name} login, and it is gone. The person picks another for the pass in Settings, You.`, { account: name, locked: true })
+      if (asked !== undefined && asked !== r.label) throw new Refusal("not_allowed", `This pass uses only the ${r.title} login${r.label ? ` "${r.label}"` : ""}: it may not pick "${asked}".`, { account: name, locked: true, ...(r.label ? { label: r.label } : {}) })
+      if (!r.for_member && (await serviceOf(name))?.own_only) throw new Refusal("not_allowed", `${name} takes only each member's own login here, and this pass is locked to everyone's.`, { account: name, locked: true })
+      if (r.state !== "connected") {
+        await sync()
+        r = (await find()) ?? r
+      }
+      return r
+    }
+
     const settingsLink = (id?: string) => `/settings/accounts${id ? `?again=${encodeURIComponent(id)}` : ""}`
 
     // ---------- the switches: own logins only, a service cut off, a member cut off ----------
@@ -224,10 +243,9 @@ export default plugin({
 
     // ---------- using an account ----------
 
-    const use = async (p: PluginInfo, person: Person | undefined, via: Via | undefined, trigger: string | undefined, asked: string, url: string, init: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array; as?: string } = {}, runsAs?: Record<string, string>, pass?: Pass) => {
+    const use = async (p: PluginInfo, person: Person | undefined, via: Via | undefined, trigger: string | undefined, asked: string, url: string, init: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array; as?: string } = {}, runsAs?: Record<string, string>, pass?: Pass, lock?: Record<string, string>) => {
       // "google:work": the account named google, labelled work.
       const [name, fromName] = String(asked).split(":") as [string, string | undefined]
-      const label = init.as ?? fromName ?? runsAs?.[name]
       if (!manifestOf(p)?.accounts?.includes(name)) {
         // Another plugin's account: refused, and written down.
         await ctx
@@ -238,7 +256,7 @@ export default plugin({
       }
       // Someone outside, on a public page: only an account the manifest names for its public pages.
       if (via === "public" && !((manifestOf(p)?.places?.public as any)?.accounts ?? []).includes(name)) throw new Refusal("not_allowed", `${p.title}'s public pages may not use ${name}: name it in places.public.accounts.`)
-      const r = await recordFor(name, person, label)
+      const r = await chosen(name, person, init.as ?? fromName, { as: runsAs, lock })
       if (!r) throw new Refusal("needs_sign_in", `There is no ${name} account here yet. Add it in Settings, Accounts.`, { account: name, link: `${ctx.address()}${settingsLink()}` })
       if (r.state !== "connected") throw new Refusal("needs_sign_in", `${r.title} needs sign-in again. Sign in in Settings, Accounts.`, { account: name, link: `${ctx.address()}${settingsLink(r.id)}` })
       // A limit named like the account (plugin.json's "limits"): wait for a turn, shared by every job and box.
@@ -249,11 +267,11 @@ export default plugin({
 
     ctx.give("accounts", (p, call): AccountsCtx => {
       const given: AccountsCtx = {
-        fetch: (name, url, init) => use(p, call?.person, call?.via, call?.trigger, name, url, init, call?.as, call?.pass),
+        fetch: (name, url, init) => use(p, call?.person, call?.via, call?.trigger, name, url, init, call?.as, call?.pass, call?.lock),
         ready: async (asked) => {
           const [name, label] = String(asked).split(":") as [string, string | undefined]
           try {
-            const r = await recordFor(name, call?.person, label ?? call?.as?.[name])
+            const r = await chosen(name, call?.person, label, call)
             return r?.state === "connected" && !(await stopped(r, call?.person))
           } catch {
             return false
@@ -324,7 +342,7 @@ export default plugin({
                 const { as: label, ...rest } = (given ?? {}) as Record<string, unknown>
                 const input = asField ? rest : given
                 if (tc.via === "public" && !((m?.places?.public as any)?.accounts ?? []).includes(wrap.account)) throw new Refusal("not_allowed", `${p.title}'s public pages may not use ${wrap.account}: name it in places.public.accounts.`)
-                const r = await recordFor(wrap.account, tc.person, (asField ? (label as string | undefined) : undefined) ?? (tc as any).as?.[wrap.account])
+                const r = await chosen(wrap.account, tc.person, asField ? (label as string | undefined) : undefined, tc as any)
                 if (!r) throw new Refusal("needs_sign_in", `There is no ${wrap.account} account here yet. Add it in Settings, Accounts.`, { account: wrap.account, link: `${ctx.address()}${settingsLink()}` })
                 if (r.state !== "connected") throw new Refusal("needs_sign_in", `${r.title} needs sign-in again. Sign in in Settings, Accounts.`, { account: wrap.account, link: `${ctx.address()}${settingsLink(r.id)}` })
                 await ctx.need<LimitsApi>("limits")?.wait(p, wrap.account, { ifNamed: true })
@@ -765,8 +783,8 @@ export default plugin({
       sync,
       add: (i, person) => addAccount(i, person),
       records: async () => (await rows()).map((r) => ({ id: r.id, name: r.name, title: r.title, kind: r.kind, forMember: r.for_member, label: r.label, state: r.state, service: r.service })),
-      pick: async (name, person, label) => {
-        const r = await recordFor(name, person, label)
+      pick: async (name, person, label, call) => {
+        const r = await chosen(name, person, label, call)
         if (!r) throw new Refusal("needs_sign_in", `There is no ${name} account here yet. Add it in Settings, Services.`, { account: name, link: `${ctx.address()}/settings/services` })
         if (r.state !== "connected") throw new Refusal("needs_sign_in", `${r.title} needs sign-in again. Sign in in Settings, Accounts.`, { account: name, link: `${ctx.address()}${settingsLink(r.id)}` })
         return { id: r.id, title: r.title }
