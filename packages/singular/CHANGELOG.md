@@ -14,6 +14,8 @@ version once, by 0.0.1, and writes each entry from the merged pull requests' tit
   only where set; picked when it is made and changed later on the same pass (Settings, You, Limits;
   `tools.agent.pass_choices`, `tools.agent.limit_pass`), held in search, execute and background runs. Passes from
   before reach everything, as they did.
+- `singular owner new <name>`: a new owner's Singular in one go on Railway (repo, project, skills, first sign-in link).
+- Skills: `SINGULAR_SKILL_SOURCES` gives a new Singular its skill repos, each added once.
 
 ## [0.1.27] - 2026-12-07
 
