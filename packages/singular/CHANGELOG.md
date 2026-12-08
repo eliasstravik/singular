@@ -6,6 +6,10 @@ version once, by 0.0.1, and writes each entry from the merged pull requests' tit
 
 ## [Unreleased]
 
+## [0.1.30] - 2026-12-08
+
+- Security review of sign-in (#40)
+
 - Sign-in review (docs/security.md, The sign-in review): a password still waiting for its code no longer adds a
   passkey; agents no longer read Mail's mailbox or its events secret; a pass's limits hold for a call that comes while
   its plugin reloads; a member hears only the live channels of plugins shared with them; a request whose address names
