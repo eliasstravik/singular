@@ -1151,7 +1151,7 @@ export default plugin({
       const answers: Record<string, Record<string, string>> = args?.answers && typeof args.answers === "object" && !Array.isArray(args.answers) ? { ...args.answers } : {}
       for (let i = 0; ; i++) {
         try {
-          result = await ctx.call(tool, input, person, { via: "agent", pass: { ...passOf(person, scope), used: (l) => void (logins.includes(l) || logins.push(l)) }, ...(now.runsAs ? { as: now.runsAs } : {}), ...(now.limits?.logins ? { lock: now.limits.logins } : {}), ...(Object.keys(answers).length ? { answers } : {}) })
+          result = await ctx.call(tool, input, person, { via: "agent", check: (name, does) => { const no = refused(now, name, does); if (no) throw no }, pass: { ...passOf(person, scope), used: (l) => void (logins.includes(l) || logins.push(l)) }, ...(now.runsAs ? { as: now.runsAs } : {}), ...(now.limits?.logins ? { lock: now.limits.logins } : {}), ...(Object.keys(answers).length ? { answers } : {}) })
           break
         } catch (e: any) {
           // The tool asks the person something: in a chat that can ask, asked there, and the call runs again with the answer.

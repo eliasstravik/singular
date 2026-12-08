@@ -501,6 +501,13 @@ function answer(loader: Loader, key: string, opts: { command?: boolean } = {}): 
     res.once("close", () => loader.log("Request completed", "info", {
       ...request, method, path, status: res.writableFinished ? res.statusCode : 499, durationMs: Math.round(performance.now() - started),
     }))
+    // Only an address's path ("/…"): a request written with a host in it ("//elsewhere/…", "http://elsewhere/…") would
+    // read as that host wherever a handler makes a URL of it, and a pass-through would send it there.
+    if (!/^\/(?!\/)/.test(req.url ?? "")) {
+      res.writeHead(400, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" })
+      res.end("Send the address's path only.\n")
+      return
+    }
     // HEAD is GET without the body: Node already leaves the body out of a HEAD's answer, so the rest answers it as GET.
     if (req.method === "HEAD") req.method = "GET"
     requestLog.run(request, () => {

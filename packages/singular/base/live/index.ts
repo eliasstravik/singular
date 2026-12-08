@@ -26,7 +26,7 @@ export const DEVICE_ORDERS = "clients.device"
 
 type Who = { person: Person; via: Via; kind: "member" | "user" | "device" | "public"; scope?: { plugins?: string[]; limits?: { services?: string[] } } }
 type Conn = { id: string; ws: WebSocket; who: Who; channels: Set<string>; said: number[]; alive: boolean }
-type PeopleApi = { who: (req: http.IncomingMessage) => Promise<Person | undefined> }
+type PeopleApi = { who: (req: http.IncomingMessage) => Promise<Person | undefined>; mayUse?: (person: Person, plugin: string) => Promise<boolean> }
 const STRANGER: Person = { id: "outside", name: "Someone outside", role: "Guest" }
 
 /** What Live offers the base's other code, as need("live"). */
@@ -107,6 +107,8 @@ export default plugin({
       const allowed = who.kind === "member" ? who_.includes("members") : who.kind === "user" ? who_.includes("users") || who_.includes("public") : who.kind === "device" ? who_.includes("devices") : who_.includes("public")
       if (!allowed) return { ok: false, why: who.kind === "public" ? "Sign in to hear this." : "This channel is not open to you." }
       if ((await ctx.need<{ isOff?: (n: string) => Promise<boolean> }>("plugins")?.isOff?.(m[1]!))) return { ok: false, why: "This is not available." }
+      // A member hears only a plugin shared with them, as its tools answer only them (Share).
+      if (who.kind === "member" && !((await ctx.need<PeopleApi>("people")?.mayUse?.(who.person, m[1]!)) ?? true)) return { ok: false, why: "This channel is not open to you." }
       try {
         const tc = ctx.toolCtx(m[1]!, who.person, { via: who.via })
         if (def.join && !(await def.join(m[3] !== undefined ? { id: m[3] } : {}, tc))) return { ok: false, why: "This channel is not open to you." }

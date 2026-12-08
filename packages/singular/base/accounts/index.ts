@@ -800,10 +800,11 @@ export default plugin({
 
     // The sign-in link's pages are the vault's: here (dev, and a Singular without the web proxy in front) they are
     // passed through untouched. The real one's web proxy sends /_vault/ straight to the vault.
-    ctx.route("/_vault/", async (req, res) => {
+    ctx.route("/_vault/", async (req, res, url) => {
       const v = process.env.SINGULAR_VAULT
       if (!v) return false
-      const target = new URL(req.url ?? "/", v)
+      // Only the path and query go on, always to the vault.
+      const target = new URL(`${url.pathname}${url.search}`, v)
       const headers = { ...req.headers }
       delete headers.cookie
       delete headers.authorization

@@ -6,6 +6,11 @@ version once, by 0.0.1, and writes each entry from the merged pull requests' tit
 
 ## [Unreleased]
 
+- Sign-in review (docs/security.md, The sign-in review): a password still waiting for its code no longer adds a
+  passkey; agents no longer read Mail's mailbox or its events secret; a pass's limits hold for a call that comes while
+  its plugin reloads; a member hears only the live channels of plugins shared with them; a request whose address names
+  another host gets 400.
+
 ## [0.1.29] - 2026-12-08
 
 - Named services out of base (#39)

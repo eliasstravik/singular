@@ -448,8 +448,8 @@ member's agent by its own name (`search({ read: "weekly-report" })`, `skill://we
 from GitHub repos, read every hour (`tools.skills.add_source({ repo, folder, ref, account })`). See docs/agents.md.
 
 People sign in with email and password (owners and admins add a code app, with recovery codes in Settings, You), a
-passkey (made in Settings, You; a passkey needs a name, so none on a bare address like 127.0.0.1: localhost or a
-domain), or with a work account once the owner
+passkey (made in Settings, You, once fully signed in: a password still waiting for its code makes none; a passkey
+needs a name, so none on a bare address like 127.0.0.1: localhost or a domain), or with a work account once the owner
 switches one on in Settings, Members: Google, Microsoft (the business's own directory) or a company login. The owner
 makes the business's own app entry at that service, with `<its address>/sign-in/work/back` as the address to send
 people back to, and types its client ID and secret on the vault's page (Settings, Members, Work accounts gives the link in
