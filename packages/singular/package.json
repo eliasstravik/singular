@@ -1,6 +1,6 @@
 {
   "name": "@eliasstravik/singular",
-  "version": "0.1.28",
+  "version": "0.1.29",
   "description": "Singular: the framework for a business's own app. The loader, the base pack and the singular command, in one package.",
   "license": "MIT",
   "repository": {

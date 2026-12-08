@@ -6,6 +6,10 @@ version once, by 0.0.1, and writes each entry from the merged pull requests' tit
 
 ## [Unreleased]
 
+## [0.1.29] - 2026-12-08
+
+- Named services out of base (#39)
+
 - Services: the base names no outside service. The catalog (Gmail, Google Calendar, Google Drive, Slack, GitHub,
   Linear, Notion, Stripe, Apify, Brave Search) is gone, with its picks on Add service and `services.add { catalog }`:
   add each by its address (`server`, `api` or `graphql`), or as a plugin in your own repo. One added from the catalog
