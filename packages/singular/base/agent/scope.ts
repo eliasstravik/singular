@@ -37,7 +37,11 @@ const SHARING = ["members.groups", "members.group_make", "members.group_add", "m
  * app's view calls through the agent link too): it adds only a missing key, to where the plugin's plugin.json says.
  */
 const ACCOUNTS = ["accounts.list", "accounts.check", "accounts.add", "accounts.again", "accounts.key", "accounts.mine"]
-const ADMIN_TOOLS = ["services.remove", "services.label", "activity.delete", "triggers.set_secret", "triggers.secret_page", "ui.business", "agent.event_hosts"]
+/**
+ * Mail's mailbox holds what was caught instead of sent: reset links, invitations, users' sign-in codes. Read through
+ * an agent, one would let it set a member's password; the events secret is a webhook secret like Triggers'.
+ */
+const ADMIN_TOOLS = ["services.remove", "services.label", "activity.delete", "triggers.set_secret", "triggers.secret_page", "ui.business", "agent.event_hosts", "mail.mailbox", "mail.events_secret"]
 /** Building: changing a plugin's code, or which plugins run. */
 const BUILD = ["hosting.update", "plugins.browse", "plugins.look", "plugins.read_file", "plugins.versions", "plugins.write_file", "plugins.remove_file", "plugins.discard", "plugins.save", "plugins.add", "plugins.switch", "plugins.remove", "plugins.roll_back"]
 /** A client cannot delegate access or mint credentials, even when it acts as the owner. */

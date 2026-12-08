@@ -352,6 +352,7 @@ export class Loader {
     if (e.state !== "running") throw new Refusal("not_running", `${e.name} is not running: ${e.problem}`)
     const via = opts.via ?? "person"
     if (via === "agent" && t.def.roles && !t.def.roles.includes(person.role)) throw new Refusal("not_allowed", "Your role cannot use this action.")
+    opts.check?.(name, t.def.does)
     const c: CallInfo = { tool: name, plugin: info(e), does: t.def.does, about: t.def.about, person, via, ...(opts.trigger ? { trigger: opts.trigger } : {}), ...(opts.link ? { link: opts.link } : {}), input }
     for (const g of this.guards) await g.value(c)
     // No input is an empty one, for a tool that takes none or whose input is an object (its required fields still say).

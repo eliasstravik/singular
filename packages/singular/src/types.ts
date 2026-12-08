@@ -326,6 +326,11 @@ export type CallOpts = {
   lock?: RunsAs
   answers?: Answers
   pass?: Pass
+  /**
+   * The caller's own last say, once the tool is found (and any reload of its plugin is over): throw to refuse. An
+   * agent's pass checks its limits here, so a tool that was not listed a moment before is checked all the same.
+   */
+  check?: (tool: string, does: Does) => void
 }
 
 /** The agent pass a call came through (an agent link, an app's sign-in, a key, a client): its id, and its name when asked. */
