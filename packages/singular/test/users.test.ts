@@ -173,7 +173,9 @@ test("a user's cookie never reaches the team's app, and a user runs only tools o
     for (const t of s.loader.tools()) {
       const open = ["bookings.classes", "bookings.book", "bookings.mine", "bookings.cancel", "bookings.note", "bookings.notes", "users.me", "users.my_data", "users.rename"]
       if (open.includes(t.name)) continue
-      await assert.rejects(s.loader.call(t.name, {}, a), (e: any) => e.code === "not_shared", t.name)
+      // A tool hidden from users is not there for them at all.
+      const hidden = ["agent.calls"].includes(t.name)
+      await assert.rejects(s.loader.call(t.name, {}, a), (e: any) => e.code === (hidden ? "no_such_tool" : "not_shared"), t.name)
     }
     await s.loader.call("bookings.book", { id: 1 }, a)
     await s.loader.call("bookings.book", { id: 1 }, bo)
