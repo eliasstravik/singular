@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
       - name: Types
         run: npm run typecheck && npm run typecheck:ui -w packages/singular
@@ -53,7 +53,7 @@ jobs:
       matrix:
         share: [1, 2, 3, 4]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
       # bubblewrap: the system's own sandbox the real mode walls plugin processes in.
       - run: sudo apt-get install -y --no-install-recommends bubblewrap
@@ -78,7 +78,7 @@ jobs:
     env:
       SINGULAR_TEST_DATABASE_URL: postgres://singular:singular@127.0.0.1:5432/singular
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
       - run: sudo apt-get install -y --no-install-recommends bubblewrap
       # pg_dump and pg_restore of the server's version, for the restore test (the box has the same).
@@ -97,7 +97,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
       - run: node --no-wasm-code-gc --import ./packages/singular/src/register.js --test packages/singular/test/packed.smoke.ts
 
@@ -109,7 +109,7 @@ jobs:
     env:
       SINGULAR_GATE_HEAVY: ${{ (github.event_name == 'schedule' || inputs.heavy) && '1' || '0' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
       - run: sudo apt-get install -y --no-install-recommends bubblewrap
       # The large drills hold a 1.5 GB file, a 3 GB backup and a scratch restore at once: more than a runner has free.
